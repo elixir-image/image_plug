@@ -211,7 +211,7 @@ A few things worth knowing before pointing real traffic at this:
 
 * **Cold-cache stampede.** When a popular URL is first requested by N concurrent clients, all N hit your origin if the CDN doesn't coalesce. CloudFront, Fastly, and Cloudflare all coalesce by default (it's called "request collapsing"). nginx requires `proxy_cache_lock on`. Without coalescing, your origin gets hammered on every cold cache.
 
-* **`max_pixels`.** `Image.Plug.init/1` accepts `:max_pixels` (default 25 million). Requests asking for more pixels than that fail fast, before libvips allocates the buffer. Tune it to whatever your hosting tier can comfortably encode without OOM-ing.
+* **`max_pixels`.** `Image.Plug.init/1` accepts `:max_pixels` (default 25 million). Requests asking for a larger output fail fast with a 413, before libvips allocates the buffer; `:max_source_pixels` (default 250 million) does the same for oversized sources. Tune both to whatever your hosting tier can comfortably encode without OOM-ing.
 
 * **`request_timeout`.** Per-request budget (default 10 seconds). Very large sources or expensive ops (full segmentation, large rotations) can exceed this; the request fails with a timeout error and the client sees the configured `:on_error` response. If your CDN has a shorter idle timeout than this, set the two to match.
 

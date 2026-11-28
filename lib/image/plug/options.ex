@@ -37,6 +37,7 @@ defmodule Image.Plug.Options do
           variant_store_options: keyword(),
           on_error: Image.Plug.Pipeline.on_error(),
           max_pixels: pos_integer(),
+          max_source_pixels: pos_integer(),
           request_timeout: pos_integer(),
           telemetry_prefix: [atom(), ...],
           signing: signing_options()
@@ -51,6 +52,7 @@ defmodule Image.Plug.Options do
             variant_store_options: [],
             on_error: :auto,
             max_pixels: 25_000_000,
+            max_source_pixels: 250_000_000,
             request_timeout: 10_000,
             telemetry_prefix: [:image_plug],
             signing: nil
@@ -79,8 +81,18 @@ defmodule Image.Plug.Options do
   * `:on_error` — error policy atom or `{:status, code}` tuple.
     Defaults to `:auto`.
 
-  * `:max_pixels` — soft upper bound on the output pixel count.
-    Defaults to `25_000_000`.
+  * `:max_pixels` — the largest image, in pixels, that a transform may
+    produce. A request whose resize, pad, border, rotation or overlay
+    size would exceed it is refused with a 413 (`:output_too_large`)
+    before libvips allocates the image. Transforms that keep or reduce
+    the size are never refused. Defaults to `25_000_000`.
+
+  * `:max_source_pixels` — the largest source image, in pixels, that
+    will be decoded, including overlay sources. A larger source is
+    refused with a 413 (`:source_too_large`) after its header is read
+    and before any pixels are decoded. Defaults to `250_000_000`,
+    which admits every current phone camera and refuses decompression
+    bombs.
 
   * `:request_timeout` — total per-request budget in milliseconds.
     Defaults to `10_000`.
@@ -134,11 +146,23 @@ defmodule Image.Plug.Options do
       variant_store: store_mod,
       variant_store_options: store_opts,
       on_error: on_error,
-      max_pixels: Keyword.get(options, :max_pixels, 25_000_000),
+      max_pixels: pixel_limit!(options, :max_pixels, 25_000_000),
+      max_source_pixels: pixel_limit!(options, :max_source_pixels, 250_000_000),
       request_timeout: Keyword.get(options, :request_timeout, 10_000),
       telemetry_prefix: Keyword.get(options, :telemetry_prefix, [:image_plug]),
       signing: validate_signing!(Keyword.get(options, :signing))
     }
+  end
+
+  defp pixel_limit!(options, key, default) do
+    case Keyword.get(options, key, default) do
+      limit when is_integer(limit) and limit > 0 ->
+        limit
+
+      other ->
+        raise ArgumentError,
+              "Image.Plug: #{inspect(key)} must be a positive integer, got: #{inspect(other)}"
+    end
   end
 
   defp validate_signing!(nil), do: nil

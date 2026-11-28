@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.2.2] — Unreleased
+
+### Fixed
+
+* `:max_pixels` is now enforced: a resize, pad, border, rotation or overlay size that would exceed it gets a 413 `:output_too_large` before libvips allocates, in every provider grammar. A new `:max_source_pixels` option (default 250 MP) refuses oversized sources the same way.
+
 ## [v0.2.1] — 2026-08-19
 
 ### Added

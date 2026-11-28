@@ -129,7 +129,8 @@ For server-rendered components — `<.image>` and `<.picture>` — see the compa
 | `:source_resolver` | _required_ | `{module, opts}` for an `Image.Plug.SourceResolver`. |
 | `:variant_store` | `{Image.Plug.VariantStore.ETS, []}` | `{module, opts}`. |
 | `:on_error` | `:auto` | `:auto` \| `:render_error_image` \| `:fallback_to_source` \| `:status_text` \| `:raise` \| `{:status, code}`. See "Error policy" below. |
-| `:max_pixels` | `25_000_000` | Soft upper bound on output pixel count. |
+| `:max_pixels` | `25_000_000` | Largest image a resize, pad, border, rotation or overlay may produce; larger requests get a 413. |
+| `:max_source_pixels` | `250_000_000` | Largest source image that will be decoded; larger sources get a 413. |
 | `:request_timeout` | `10_000` | Per-request budget in ms. |
 | `:telemetry_prefix` | `[:image_plug]` | Atom list prepended to telemetry event names. |
 

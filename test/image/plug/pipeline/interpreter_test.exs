@@ -302,4 +302,107 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert {:error, %Error{tag: :pipeline_failed}} = Interpreter.execute(pipeline, image)
     end
   end
+
+  describe ":max_pixels" do
+    # sample.jpg is 640x480 (307_200 pixels).
+    @limit [max_pixels: 400_000]
+
+    defp run(op, options \\ @limit) do
+      image = Image.open!(@fixture)
+
+      Pipeline.new()
+      |> Pipeline.append(op)
+      |> Interpreter.execute(image, options)
+    end
+
+    test "refuses a :contain resize that grows past the limit" do
+      assert {:error, %Error{tag: :output_too_large, details: details}} =
+               run(%Ops.Resize{width: 20_000, height: 20_000, fit: :contain})
+
+      assert %{op: "Resize", width: 20_000, height: 15_000, max_pixels: 400_000} = details
+    end
+
+    test "refuses a :pad resize, which always produces the target box" do
+      assert {:error, %Error{tag: :output_too_large, details: %{width: 3000, height: 3000}}} =
+               run(%Ops.Resize{width: 3000, height: 3000, fit: :pad})
+    end
+
+    test "refuses :cover and :squeeze resizes past the limit" do
+      for fit <- [:cover, :squeeze] do
+        assert {:error, %Error{tag: :output_too_large}} =
+                 run(%Ops.Resize{width: 1000, height: 1000, fit: fit})
+      end
+    end
+
+    test "refuses a width-only resize whose inferred height takes it past the limit" do
+      assert {:error, %Error{tag: :output_too_large, details: %{height: 1500}}} =
+               run(%Ops.Resize{width: 2000})
+    end
+
+    test "counts the device pixel ratio" do
+      assert {:error, %Error{tag: :output_too_large, details: %{width: 1200, height: 900}}} =
+               run(%Ops.Resize{width: 400, height: 300, dpr: 3})
+    end
+
+    test "refuses a percentage resize past the limit" do
+      assert {:error, %Error{tag: :output_too_large}} = run(%Ops.Resize{size_pct: 300})
+    end
+
+    test "allows a :contain resize that fits the limit" do
+      assert {:ok, resized} = run(%Ops.Resize{width: 700, height: 700, fit: :contain})
+      assert Image.width(resized) * Image.height(resized) <= 400_000
+    end
+
+    test "allows :scale_down and :crop with a huge box, since neither upscales" do
+      for fit <- [:scale_down, :crop] do
+        assert {:ok, resized} = run(%Ops.Resize{width: 20_000, height: 20_000, fit: fit})
+        assert Image.width(resized) <= 640
+      end
+    end
+
+    test "never refuses an op that keeps or reduces the size of a source over the limit" do
+      small = [max_pixels: 100_000]
+
+      assert {:ok, _} = run(%Ops.Blur{sigma: 2.0}, small)
+      assert {:ok, resized} = run(%Ops.Resize{width: 200, height: 200}, small)
+      assert Image.width(resized) == 200
+    end
+
+    test "refuses a border that grows past the limit" do
+      border = %Ops.Border{color: "#000000", top: 200, right: 200, bottom: 200, left: 200}
+
+      assert {:error, %Error{tag: :output_too_large, details: %{op: "Border", width: 1040}}} =
+               run(border)
+    end
+
+    test "refuses an arbitrary rotation whose bounding box exceeds the limit" do
+      assert {:error, %Error{tag: :output_too_large, details: %{op: "Rotate"}}} =
+               run(%Ops.Rotate{angle: 45})
+    end
+
+    test "allows a quarter-turn rotation, which only swaps the dimensions" do
+      assert {:ok, rotated} = run(%Ops.Rotate{angle: 90})
+      assert {Image.width(rotated), Image.height(rotated)} == {480, 640}
+    end
+
+    test "refuses an overlay sized past the limit before resizing it" do
+      watermark = Path.expand("../../../fixtures/images/watermark.png", __DIR__)
+
+      layer = %Ops.Draw.Layer{
+        source: Image.Plug.Source.hosted("a", "b.png"),
+        width: 2000,
+        height: 2000
+      }
+
+      options = Keyword.put(@limit, :resolve_layer_source, fn _ -> Image.open(watermark) end)
+
+      assert {:error, %Error{tag: :output_too_large, details: %{op: "Draw"}}} =
+               run(%Ops.Draw{layers: [layer]}, options)
+    end
+
+    test "applies no limit when :max_pixels is not given" do
+      assert {:ok, resized} = run(%Ops.Resize{width: 2000, height: 2000}, [])
+      assert Image.width(resized) == 2000
+    end
+  end
 end

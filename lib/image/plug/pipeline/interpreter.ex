@@ -32,9 +32,21 @@ defmodule Image.Plug.Pipeline.Interpreter do
     `Image.Plug.SourceResolver`. If omitted and a Draw op is
     encountered, the interpreter returns `:invalid_option`.
 
+  * `:max_pixels` — the largest image, in pixels, that an op may
+    produce. An op that sets the output size (a resize, including
+    `:pad`, a border, a rotation, or an overlay's size) is refused
+    with `:output_too_large` before libvips runs it when its
+    projected output is larger. Any other op is refused if its output
+    grew past the limit. Ops that keep or reduce the size are never
+    refused, so a large source can still be served or downscaled.
+    Omit it (the default) for no limit.
+
   ### Returns
 
   * `{:ok, image}` on success.
+
+  * `{:error, %Image.Plug.Error{tag: :output_too_large}}` when an op
+    would exceed `:max_pixels`, or
 
   * `{:error, %Image.Plug.Error{}}` on the first failed op.
 
@@ -45,12 +57,30 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   def execute(%Pipeline{ops: ops}, %Vix.Vips.Image{} = image, options) when is_list(options) do
     Enum.reduce_while(ops, {:ok, image}, fn op, {:ok, acc} ->
-      case apply_op(op, acc, options) do
-        {:ok, _} = success -> {:cont, success}
-        {:error, _} = error -> {:halt, error}
-      end
+      op
+      |> run_op(acc, options)
+      |> to_reduction()
     end)
   end
+
+  # Runs one op between two pixel-limit checks. The first refuses an
+  # op whose projected output is over `:max_pixels` before libvips
+  # sees it. The second is a backstop for growth the projection does
+  # not model: it refuses any op whose actual output grew past the
+  # limit. Both read only image headers, so neither forces libvips to
+  # compute pixels.
+  defp run_op(op, image, options) do
+    max_pixels = Keyword.get(options, :max_pixels)
+
+    with :ok <- check_projected(projected_dimensions(op, image), max_pixels, op),
+         {:ok, result} <- apply_op(op, image, options),
+         :ok <- check_growth(image, result, max_pixels, op) do
+      {:ok, result}
+    end
+  end
+
+  defp to_reduction({:ok, _} = success), do: {:cont, success}
+  defp to_reduction({:error, _} = error), do: {:halt, error}
 
   # ---------- Resize ----------
 
@@ -379,7 +409,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_op(%Ops.Draw{layers: layers}, image, options) do
     case Keyword.fetch(options, :resolve_layer_source) do
       {:ok, resolver} when is_function(resolver, 1) ->
-        compose_layers(image, layers, resolver)
+        compose_layers(image, layers, resolver, Keyword.get(options, :max_pixels))
 
       _ ->
         {:error,
@@ -473,17 +503,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Draw helpers ----------
 
-  defp compose_layers(base_image, layers, resolver) do
+  defp compose_layers(base_image, layers, resolver, max_pixels) do
     Enum.reduce_while(layers, {:ok, base_image}, fn layer, {:ok, base} ->
-      case render_layer(base, layer, resolver) do
-        {:ok, _} = success -> {:cont, success}
-        {:error, _} = error -> {:halt, error}
-      end
+      base
+      |> render_layer(layer, resolver, max_pixels)
+      |> to_reduction()
     end)
   end
 
-  defp render_layer(base, %Ops.Draw.Layer{} = layer, resolver) do
+  defp render_layer(base, %Ops.Draw.Layer{} = layer, resolver, max_pixels) do
     with {:ok, overlay} <- resolver.(layer.source),
+         :ok <- check_projected(layer_dimensions(overlay, layer), max_pixels, layer),
          {:ok, sized} <- maybe_resize_layer(overlay, layer),
          {:ok, rotated} <- maybe_rotate_layer(sized, layer.rotate),
          {x, y} = layer_position(base, rotated, layer.position),
@@ -493,6 +523,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
       {:error, %Error{} = error} -> {:error, error}
       {:error, reason} -> {:error, op_error("draw", reason)}
     end
+  end
+
+  # An overlay is resized to fit inside its target box, so the box
+  # bounds what the resize allocates.
+  defp layer_dimensions(_overlay, %Ops.Draw.Layer{width: nil, height: nil}), do: :unchanged
+
+  defp layer_dimensions(overlay, %Ops.Draw.Layer{width: w, height: h}) do
+    {w || Image.width(overlay), h || Image.height(overlay)}
   end
 
   defp maybe_resize_layer(overlay, %Ops.Draw.Layer{width: nil, height: nil}), do: {:ok, overlay}
@@ -592,11 +630,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # gravity / face-aware logic applies.
   defp do_resize(%Ops.Resize{size_pct: pct} = resize, image)
        when is_number(pct) and pct > 0 do
-    src_w = Image.width(image)
-    src_h = Image.height(image)
-    new_w = max(trunc(src_w * pct / 100), 1)
-    new_h = max(trunc(src_h * pct / 100), 1)
-    do_resize(%{resize | size_pct: nil, width: new_w, height: new_h}, image)
+    do_resize(percent_resize(resize, image), image)
   end
 
   defp do_resize(%Ops.Resize{width: width, height: height} = resize, image)
@@ -633,6 +667,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp do_resize(_resize, image) do
     {:ok, image}
+  end
+
+  defp percent_resize(%Ops.Resize{size_pct: pct} = resize, image) do
+    new_w = max(trunc(Image.width(image) * pct / 100), 1)
+    new_h = max(trunc(Image.height(image) * pct / 100), 1)
+    %{resize | size_pct: nil, width: new_w, height: new_h}
   end
 
   # Pre-crop helper. Returns the (possibly narrowed) image
@@ -771,6 +811,116 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp maybe_pad(_resize, image, _width, _height), do: {:ok, image}
+
+  # ---------- Pixel limit ----------
+
+  # The dimensions an op will produce, computed from the op and the
+  # input's header before the op runs. Only ops that set the output
+  # size are projected; every other op returns `:unchanged`, and the
+  # growth backstop in `run_op/3` covers it.
+  defp projected_dimensions(%Ops.Resize{size_pct: pct} = resize, image)
+       when is_number(pct) and pct > 0 do
+    projected_dimensions(percent_resize(resize, image), image)
+  end
+
+  defp projected_dimensions(%Ops.Resize{width: width, height: height} = resize, image)
+       when not is_nil(width) or not is_nil(height) do
+    target = resolve_dimensions(resize, image)
+    resized_dimensions(resize, {Image.width(image), Image.height(image)}, target)
+  end
+
+  defp projected_dimensions(%Ops.Border{} = border, image) do
+    {Image.width(image) + border.left + border.right,
+     Image.height(image) + border.top + border.bottom}
+  end
+
+  defp projected_dimensions(%Ops.Rotate{angle: angle}, image) do
+    rotated_dimensions(Image.width(image), Image.height(image), angle)
+  end
+
+  defp projected_dimensions(_op, _image), do: :unchanged
+
+  # A face-aware pre-crop changes the source aspect ratio before a
+  # `:contain` or `:scale_down` thumbnail, so bound those by the
+  # target box. `:crop` never upscales and never exceeds the box.
+  # `:cover`, `:pad` and `:squeeze` produce the target box exactly.
+  defp resized_dimensions(%Ops.Resize{fit: fit, gravity: :face}, _source, target)
+       when fit in [:contain, :scale_down] do
+    target
+  end
+
+  defp resized_dimensions(%Ops.Resize{fit: :contain}, source, target) do
+    contained(source, target)
+  end
+
+  defp resized_dimensions(%Ops.Resize{fit: :scale_down}, {source_w, source_h} = source, target) do
+    {contained_w, contained_h} = contained(source, target)
+    {min(contained_w, source_w), min(contained_h, source_h)}
+  end
+
+  defp resized_dimensions(%Ops.Resize{fit: :crop}, {source_w, source_h}, {target_w, target_h}) do
+    {min(source_w, target_w), min(source_h, target_h)}
+  end
+
+  defp resized_dimensions(%Ops.Resize{}, _source, target) do
+    target
+  end
+
+  defp contained({source_w, source_h}, {target_w, target_h}) do
+    scale = min(target_w / source_w, target_h / source_h)
+    {max(round(source_w * scale), 1), max(round(source_h * scale), 1)}
+  end
+
+  # The bounding box of a `width` × `height` image rotated by `angle`
+  # degrees, which is what libvips' affine rotate allocates.
+  defp rotated_dimensions(width, height, angle) do
+    radians = angle * :math.pi() / 180
+    cosine = abs(:math.cos(radians))
+    sine = abs(:math.sin(radians))
+
+    {ceil(width * cosine + height * sine - 1.0e-9), ceil(width * sine + height * cosine - 1.0e-9)}
+  end
+
+  defp check_projected(:unchanged, _max_pixels, _op), do: :ok
+  defp check_projected(_dimensions, nil, _op), do: :ok
+
+  defp check_projected({width, height}, max_pixels, op) do
+    if width * height > max_pixels do
+      {:error, output_too_large(op, width, height, max_pixels)}
+    else
+      :ok
+    end
+  end
+
+  defp check_growth(_input, _output, nil, _op), do: :ok
+
+  defp check_growth(input, output, max_pixels, op) do
+    width = Image.width(output)
+    height = Image.height(output)
+    pixels = width * height
+
+    if pixels > max_pixels and pixels > Image.width(input) * Image.height(input) do
+      {:error, output_too_large(op, width, height, max_pixels)}
+    else
+      :ok
+    end
+  end
+
+  defp output_too_large(op, width, height, max_pixels) do
+    Error.new(
+      :output_too_large,
+      "the requested output of #{width}x#{height} pixels exceeds the limit of #{max_pixels} pixels",
+      details: %{op: op_name(op), width: width, height: height, max_pixels: max_pixels}
+    )
+  end
+
+  defp op_name(%Ops.Draw.Layer{}), do: "Draw"
+
+  defp op_name(op) do
+    op.__struct__
+    |> Module.split()
+    |> List.last()
+  end
 
   # Image.write/3 / Image.thumbnail/3 / Image.embed/4 always return
   # `{:error, %Image.Error{message: binary}}` on failure. The

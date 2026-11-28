@@ -88,6 +88,10 @@ defmodule Image.Plug do
 
   require Logger
 
+  # Errors that refuse a request outright. They are always answered
+  # with their status code, never with a fallback image.
+  @refusal_tags [:output_too_large, :source_too_large]
+
   @typedoc """
   Deferred configuration produced by `init/1` when the `:otp_app` option
   is given. The full options are read from the application environment and
@@ -241,7 +245,8 @@ defmodule Image.Plug do
     with {:ok, pipeline, source} <- wrap(resolve(parsed, options)),
          {:ok, normalised} <- wrap(Pipeline.Normaliser.normalise(pipeline)),
          {:ok, image, meta} <-
-           wrap(options.source_resolver.load(source, options.source_resolver_options)) do
+           wrap(options.source_resolver.load(source, options.source_resolver_options)),
+         :ok <- wrap_unit(check_source_pixels(image, options.max_source_pixels)) do
       chosen_format = chosen_format(normalised, accept_header(conn), meta)
       cache = Image.Plug.Cache.compute(meta, normalised, chosen_format)
 
@@ -323,7 +328,10 @@ defmodule Image.Plug do
     do: "#{path}?#{q}"
 
   defp run_encode(conn, normalised, image, meta, options, cache) do
-    interpreter_options = [resolve_layer_source: layer_source_resolver(options)]
+    interpreter_options = [
+      resolve_layer_source: layer_source_resolver(options),
+      max_pixels: options.max_pixels
+    ]
 
     encode_options = [
       source_content_type: meta.content_type,
@@ -402,10 +410,29 @@ defmodule Image.Plug do
   # `{:error, _}`.
   defp layer_source_resolver(options) do
     fn source ->
-      case options.source_resolver.load(source, options.source_resolver_options) do
-        {:ok, image, _meta} -> {:ok, image}
-        {:error, _} = error -> error
+      with {:ok, image, _meta} <-
+             options.source_resolver.load(source, options.source_resolver_options),
+           :ok <- check_source_pixels(image, options.max_source_pixels) do
+        {:ok, image}
       end
+    end
+  end
+
+  # Refuses a source larger than `:max_source_pixels`. Reads only the
+  # header, so it runs before libvips decodes any pixels.
+  defp check_source_pixels(image, max_source_pixels) do
+    width = Image.width(image)
+    height = Image.height(image)
+
+    if width * height > max_source_pixels do
+      {:error,
+       Error.new(
+         :source_too_large,
+         "the source of #{width}x#{height} pixels exceeds the limit of #{max_source_pixels} pixels",
+         details: %{width: width, height: height, max_source_pixels: max_source_pixels}
+       )}
+    else
+      :ok
     end
   end
 
@@ -529,7 +556,7 @@ defmodule Image.Plug do
   defp respond_error(conn, %Error{} = error, options, context) do
     log_error(error)
 
-    case resolved_on_error(options.on_error) do
+    case error_policy(error, resolved_on_error(options.on_error)) do
       :raise ->
         raise "image_plug: #{error.tag}: #{error.message}"
 
@@ -552,6 +579,17 @@ defmodule Image.Plug do
         send_status_error(conn, %{error | tag: error.tag}, code)
     end
   end
+
+  # A request refused for its size gets a status response whatever the
+  # policy. Falling back to the source would re-encode it on every
+  # refused request, and both fallback policies answer 200, which
+  # hides the refusal from the client and from caches.
+  defp error_policy(%Error{tag: tag}, policy)
+       when tag in @refusal_tags and policy in [:fallback_to_source, :render_error_image] do
+    :status_text
+  end
+
+  defp error_policy(_error, policy), do: policy
 
   defp resolved_on_error(:auto), do: auto_policy(detect_env())
   defp resolved_on_error(other), do: other

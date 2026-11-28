@@ -409,7 +409,11 @@ Practical consequence: the same `image_components` markup can target either an `
 
 * **`:render_error_image` in production**. The placeholder PNG embeds the error tag and message in plain text. Don't enable in prod for public-facing endpoints unless you're comfortable with that information being visible to clients. The default `:auto` policy picks `:fallback_to_source` in prod for exactly this reason.
 
-* **`max_pixels`**. The plug rejects requests whose computed output exceeds `:max_pixels` (default 25 MP). Lower this if you serve untrusted source URLs — libvips will happily allocate huge buffers for absurd target dimensions.
+* **`max_pixels`**. The plug refuses, with a 413 and the `output_too_large` error tag, any request whose resize, pad, border, rotation or overlay size would produce an image larger than `:max_pixels` (default 25 MP). The check runs on image headers before libvips allocates anything, in every provider grammar. Operations that keep or reduce the size are never refused, so a large source can still be served or downscaled.
+
+* **`max_source_pixels`**. Sources larger than `:max_source_pixels` (default 250 MP, enough for any current phone camera) are refused with a 413 and the `source_too_large` tag before their pixels are decoded. This is the defence against decompression bombs; lower it if visitors can upload sources.
+
+* **Size refusals are always a status response.** `output_too_large` and `source_too_large` answer 413 even under `:fallback_to_source` and `:render_error_image`, which would otherwise answer 200 and, for the fallback, re-encode the source on every refused request.
 
 * **`request_timeout`**. Default 10 s budget per request. Lower for public APIs; raise for batch jobs.
 
