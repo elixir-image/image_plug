@@ -300,11 +300,11 @@ defmodule Image.Plug.Pipeline.Encoder do
   # `metadata=:none`.
   #
   # `Image.minimize_metadata/2` calls `Image.exif/1` internally,
-  # which raises a `WithClauseError` on certain images whose
-  # EXIF blob is TIFF-formatted but missing the `"Exif\\0\\0"`
-  # prefix. Treat any unexpected failure as "fall back to leaving
-  # metadata alone" so a malformed EXIF blob never breaks the
-  # encode path.
+  # which fails (and in older releases raised `WithClauseError`) on
+  # images whose EXIF blob is TIFF-formatted but missing the
+  # `"Exif\\0\\0"` prefix. Any such failure falls back to stripping
+  # every tag except orientation, so a malformed EXIF blob can never
+  # carry GPS or other personal data through to the response.
   defp prepare_metadata(image, :copyright) do
     # `Image.minimize_metadata/2`'s `:keep` list reads from the
     # source EXIF blob, but `Image.set_orientation/2` mutates a
@@ -317,17 +317,22 @@ defmodule Image.Plug.Pipeline.Encoder do
     # returns `{:error, %Image.Error{reason: :invalid_exif}}`
     # on images whose EXIF blob is TIFF-formatted but missing
     # the `"Exif\\0\\0"` prefix (some PNGs from libpng's older
-    # `iTXt` paths land here). Treat any failure as "leave
-    # metadata alone" so a malformed source doesn't 500 the
-    # request.
+    # `iTXt` paths land here). Such an image loses its copyright
+    # too rather than keeping tags that may include GPS.
     orientation = read_live_orientation(image)
 
     case Image.minimize_metadata(image, keep: [:copyright, :orientation]) do
       {:ok, prepared} -> restore_orientation(prepared, orientation)
-      {:error, _} -> {:ok, image}
+      {:error, _} -> strip_all_but_orientation(image, orientation)
     end
   rescue
-    _ -> {:ok, image}
+    _ -> strip_all_but_orientation(image, read_live_orientation(image))
+  end
+
+  defp strip_all_but_orientation(image, orientation) do
+    with {:ok, stripped} <- Image.remove_metadata(image) do
+      restore_orientation(stripped, orientation)
+    end
   end
 
   defp read_live_orientation(image) do

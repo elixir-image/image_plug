@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `SourceResolver.File` gains `:allowed_paths` (globs or regexes) and both resolvers gain `:allowed_formats`, which identifies formats by content and defaults to raster formats, so SVG and PDF are refused. The File resolver now also refuses symlinks that lead outside its root, as documented.
 
+* The `:fallback_to_source` response now follows the request's metadata policy instead of keeping every tag, so GPS no longer ships. `metadata: :copyright` now strips every tag but orientation when the EXIF cannot be read, instead of keeping them all.
+
 ## [v0.2.1] — 2026-08-19
 
 ### Added

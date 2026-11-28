@@ -106,4 +106,67 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       end
     end
   end
+
+  describe "metadata policy" do
+    # gps.jpg is sample.jpg tagged with GPS, a copyright and EXIF
+    # orientation 6.
+    @gps_fixture Path.expand("../../../fixtures/images/gps.jpg", __DIR__)
+
+    defp encode_bytes(image, type, metadata) do
+      format = %Ops.Format{type: type, quality: 80, metadata: metadata}
+      assert {:ok, {:bytes, bytes}, _content_type} = Encoder.encode(image, format, buffer: :bytes)
+      Image.from_binary!(bytes)
+    end
+
+    defp gps_fields(image) do
+      {:ok, names} = Vix.Vips.Image.header_field_names(image)
+      Enum.filter(names, &String.starts_with?(&1, "exif-ifd3"))
+    end
+
+    defp header(image, name) do
+      case Vix.Vips.Image.header_value(image, name) do
+        {:ok, value} -> value
+        {:error, _} -> nil
+      end
+    end
+
+    test ":copyright drops GPS and keeps copyright and orientation" do
+      for type <- [:jpeg, :png, :webp] do
+        encoded = encode_bytes(Image.open!(@gps_fixture), type, :copyright)
+
+        assert gps_fields(encoded) == [], inspect(type)
+        assert header(encoded, "orientation") == 6, inspect(type)
+        assert header(encoded, "exif-ifd0-Copyright") =~ "Example Copyright", inspect(type)
+      end
+    end
+
+    test ":keep keeps GPS" do
+      encoded = encode_bytes(Image.open!(@gps_fixture), :jpeg, :keep)
+
+      assert gps_fields(encoded) != []
+    end
+
+    test ":copyright strips every tag but orientation when the EXIF cannot be read" do
+      source = Image.open!(@gps_fixture)
+
+      # A TIFF-formatted EXIF blob without its `Exif\0\0` prefix makes
+      # `Image.exif/1`, and so `Image.minimize_metadata/2`, fail.
+      {:ok, <<"Exif", 0, 0, tiff::binary>>} = Vix.Vips.Image.header_value(source, "exif-data")
+
+      {:ok, malformed} =
+        Vix.Vips.Image.mutate(source, fn image ->
+          Vix.Vips.MutableImage.set(image, "exif-data", :VipsBlob, tiff)
+        end)
+
+      assert {:error, _} = Image.exif(malformed)
+
+      for type <- [:jpeg, :png] do
+        encoded = encode_bytes(malformed, type, :copyright)
+
+        assert gps_fields(encoded) == [], inspect(type)
+        assert is_nil(header(encoded, "exif-ifd0-Copyright")), inspect(type)
+        assert header(encoded, "orientation") == 6, inspect(type)
+      end
+    end
+  end
 end

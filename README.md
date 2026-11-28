@@ -144,7 +144,7 @@ The provider's own options (passed in the `{module, opts}` tuple) include the mo
 
 * `:render_error_image` — generates a 400×300 PNG placeholder with the error tag and message painted on. Returns 200 so the broken image still renders visibly in browsers. `Cache-Control: no-store`.
 
-* `:fallback_to_source` — re-encodes the loaded source image in its source format and streams it. Logs the failure at `:error`. Returns 200 with `x-image-plug-error: <tag>` and `Cache-Control: no-store`. Falls through to `:status_text` if the source itself failed to load.
+* `:fallback_to_source` — re-encodes the loaded source image in its source format, under the request's metadata policy (`:copyright` unless the URL chose otherwise), and streams it. Logs the failure at `:error`. Returns 200 with `x-image-plug-error: <tag>` and `Cache-Control: no-store`. Falls through to `:status_text` if the source itself failed to load.
 
 * `:status_text` — text/plain body, status code mapped from the error tag (`Image.Plug.Error.status/1`), `x-image-plug-error` header.
 

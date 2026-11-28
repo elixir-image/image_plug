@@ -253,9 +253,11 @@ defmodule Image.Plug do
       if Image.Plug.Cache.fresh?(conn, cache.etag) do
         {:ok, send_not_modified(conn, cache)}
       else
+        context = %{image: image, meta: meta, metadata: normalised.output.metadata}
+
         case run_encode(conn, normalised, image, meta, options, cache) do
           {:ok, _} = ok -> ok
-          {:error, %Error{} = error} -> {:error, error, %{image: image, meta: meta}}
+          {:error, %Error{} = error} -> {:error, error, context}
         end
       end
     end
@@ -562,8 +564,8 @@ defmodule Image.Plug do
 
       :fallback_to_source ->
         case context do
-          %{image: image, meta: meta} ->
-            send_fallback_source(conn, error, image, meta)
+          %{image: image, meta: meta, metadata: metadata} ->
+            send_fallback_source(conn, error, image, meta, metadata)
 
           _ ->
             send_status_error(conn, error)
@@ -634,8 +636,12 @@ defmodule Image.Plug do
     |> Plug.Conn.send_resp(status, body)
   end
 
-  defp send_fallback_source(conn, error, image, meta) do
-    case Pipeline.Encoder.encode(image, source_format(meta), buffer: :bytes) do
+  # The source is re-encoded under the request's own metadata policy
+  # (`:copyright` unless the URL chose otherwise), exactly as a normal
+  # response would be, so a failed transform cannot ship GPS or other
+  # tags that a successful one would have stripped.
+  defp send_fallback_source(conn, error, image, meta, metadata) do
+    case Pipeline.Encoder.encode(image, source_format(meta, metadata), buffer: :bytes) do
       {:ok, {:bytes, bytes}, content_type} ->
         conn
         |> Plug.Conn.put_resp_content_type(content_type)
@@ -648,7 +654,7 @@ defmodule Image.Plug do
     end
   end
 
-  defp source_format(meta) do
+  defp source_format(meta, metadata) do
     type =
       case Map.get(meta, :content_type) do
         "image/png" -> :png
@@ -657,7 +663,7 @@ defmodule Image.Plug do
         _ -> :jpeg
       end
 
-    %Image.Plug.Pipeline.Ops.Format{type: type, quality: 85, metadata: :keep}
+    %Image.Plug.Pipeline.Ops.Format{type: type, quality: 85, metadata: metadata}
   end
 
   defp send_error_image(conn, error) do

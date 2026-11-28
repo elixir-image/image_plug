@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **`File` resolver allow-lists** — the resolver serves anything under its root and decodes PDF and SVG, so a host's visitor uploads can be transformed and served. Add path-pattern and format allow-lists, defaulting to raster formats.
-
 * [ ] **Strip metadata in the production fallback** — the `:fallback_to_source` response re-encodes with `metadata: :keep`, so GPS data can ship. Follow the same metadata policy as normal responses.
 
 * [ ] **Hosted variants with the `File` resolver** — `:hosted` sources are not handled and an image id cannot contain `/`, although the README presents named variants as ready. Make them work or correct the README.
@@ -33,5 +31,7 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **`File` resolver allow-lists** — `:allowed_paths` and content-sniffed `:allowed_formats` (raster by default, also on the HTTP resolver); symlinks out of the root are refused. 2026-11-28, unreleased.
 
 * [x] **Enforce `:max_pixels`** — size-setting ops are refused with a 413 before libvips runs them, and `:max_source_pixels` bounds sources. 2026-11-28, unreleased.

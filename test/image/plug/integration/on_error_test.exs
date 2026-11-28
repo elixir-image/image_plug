@@ -80,6 +80,44 @@ defmodule Image.Plug.Integration.OnErrorTest do
       assert binary_part(response.body, 0, 3) == <<0xFF, 0xD8, 0xFF>>
     end
 
+    # gps.jpg carries GPS, a copyright and EXIF orientation 6. The
+    # draw= layer points at a URL the File resolver cannot load, so the
+    # transform fails after the source has loaded.
+    defp fallback_body(base_url, extra) do
+      inner = URI.encode("url(https://example.com/wm.png)", &URI.char_unreserved?/1)
+      url = base_url <> "/cdn-cgi/image/draw=#{inner},format=jpeg#{extra}/gps.jpg"
+
+      {:ok, response} = Req.get(url, decode_body: false)
+      assert response.status == 200
+      assert [_tag] = response.headers["x-image-plug-error"]
+
+      Image.from_binary!(response.body)
+    end
+
+    defp gps_fields(image) do
+      {:ok, names} = Vix.Vips.Image.header_field_names(image)
+      Enum.filter(names, &String.starts_with?(&1, "exif-ifd3"))
+    end
+
+    test "strips GPS from the fallback under the default metadata policy" do
+      body = fallback_body(start_plug(:fallback_to_source), "")
+
+      assert gps_fields(body) == []
+      assert {:ok, 6} = Vix.Vips.Image.header_value(body, "orientation")
+      assert {:ok, copyright} = Vix.Vips.Image.header_value(body, "exif-ifd0-Copyright")
+      assert copyright =~ "Example Copyright"
+    end
+
+    test "follows the metadata policy the URL chose" do
+      base_url = start_plug(:fallback_to_source)
+
+      assert gps_fields(fallback_body(base_url, ",metadata=keep")) != []
+
+      none = fallback_body(base_url, ",metadata=none")
+      assert gps_fields(none) == []
+      assert {:error, _} = Vix.Vips.Image.header_value(none, "exif-ifd0-Copyright")
+    end
+
     test "falls through to the error status when source fails to load" do
       base_url = start_plug(:fallback_to_source)
 
