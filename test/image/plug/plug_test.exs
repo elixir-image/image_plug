@@ -280,28 +280,14 @@ defmodule Image.PlugTest do
         conn(:get, "/acct/sample.jpg/width=100,format=jpeg")
         |> Image.Plug.call(options)
 
-      # Hosted source -> :hosted kind -> Composite resolver dispatches
-      # to the host's :hosted resolver, which we haven't configured.
-      # So we expect a configuration error rather than a 200.
-      assert conn.status == 400
-      assert Plug.Conn.get_resp_header(conn, "x-image-plug-error") == ["invalid_option"]
+      # The File resolver reads the hosted image id as a path under
+      # its root.
+      assert conn.status == 200
+      assert Image.width(Image.from_binary!(conn.resp_body)) == 100
     end
   end
 
   describe "variant resolution (M4)" do
-    defmodule HostedFileResolver do
-      # Tiny test-only resolver: treats `{_account, image_id}` as a
-      # filename under the configured fixtures root and delegates to
-      # `Image.Plug.SourceResolver.File`.
-      @behaviour Image.Plug.SourceResolver
-
-      @impl true
-      def load(%Image.Plug.Source{kind: :hosted, ref: {_account, image_id}}, options) do
-        {:ok, path_source} = Image.Plug.Source.path("/" <> image_id)
-        Image.Plug.SourceResolver.File.load(path_source, options)
-      end
-    end
-
     setup do
       table = :"plugvariant_#{System.unique_integer([:positive])}"
       name = :"#{table}_server"
@@ -323,9 +309,7 @@ defmodule Image.PlugTest do
       plug_options =
         Image.Plug.init(
           provider: {Image.Plug.Provider.Cloudflare, hosted_account_hash: "acct"},
-          source_resolver:
-            {Image.Plug.SourceResolver.Composite,
-             file: [root: @fixtures], hosted: {HostedFileResolver, root: @fixtures}},
+          source_resolver: {Image.Plug.SourceResolver.Composite, file: [root: @fixtures]},
           variant_store: {Image.Plug.VariantStore.ETS, [table: table, server: name]},
           on_error: :status_text
         )

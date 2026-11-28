@@ -6,7 +6,7 @@ defmodule Image.Plug.Provider.Imgix.URL do
 
   * **Web folder source**: the path *is* the source key
     (`/photos/sunset.jpg`). The host's `Image.Plug.SourceResolver`
-    (typically `File` or `Hosted`) maps the path to bytes.
+    (typically `File`) maps the path to bytes.
 
   * **Web proxy source**: the path is a percent-encoded absolute
     URL (`/https%3A%2F%2Fassets.example.com%2Fsunset.jpg`).

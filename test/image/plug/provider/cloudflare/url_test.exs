@@ -93,6 +93,28 @@ defmodule Image.Plug.Provider.Cloudflare.URLTest do
                URL.parse(conn, hosted_account_hash: "acct123")
     end
 
+    test "an image id may contain `/`; the last segment is the variant" do
+      conn = build_conn("/acct123/site/media/2026/photo.jpg/thumbnail")
+
+      assert {:ok, %{shape: :hosted, variant: "thumbnail", source: source}} =
+               URL.parse(conn, hosted_account_hash: "acct123")
+
+      assert source.ref == {"acct123", "site/media/2026/photo.jpg"}
+    end
+
+    test "an image id with `/` may be followed by an options string" do
+      conn = build_conn("/acct123/site/media/photo.jpg/width=200")
+
+      assert {:ok, %{shape: :hosted, options: "width=200", variant: nil, source: source}} =
+               URL.parse(conn, hosted_account_hash: "acct123")
+
+      assert source.ref == {"acct123", "site/media/photo.jpg"}
+    end
+
+    test "the hash alone is unrecognised" do
+      assert :unrecognised = URL.parse(build_conn("/acct123"), hosted_account_hash: "acct123")
+    end
+
     test "is unrecognised when the account hash does not match config" do
       conn = build_conn("/wrongacct/img456/thumbnail")
 

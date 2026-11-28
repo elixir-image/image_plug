@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * The `:fallback_to_source` response now follows the request's metadata policy instead of keeping every tag, so GPS no longer ships. `metadata: :copyright` now strips every tag but orientation when the EXIF cannot be read, instead of keeping them all.
 
+* Named variants now work through the Cloudflare hosted form with the file resolver: `SourceResolver.File` (and `Composite` without a `:hosted` resolver) reads the image id as a path, and an id may contain `/`.
+
 ## [v0.2.1] — 2026-08-19
 
 ### Added

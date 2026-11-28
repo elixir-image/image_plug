@@ -194,11 +194,11 @@ Dispatches by `Source.kind` to a configured per-kind resolver.
  hosted: {MyApp.AssetResolver, table: :my_assets}}
 ```
 
-The `:hosted` value is `{module, options}` — there is no built-in hosted-asset resolver in v0.1. Hosts plug their own asset store in via the `Image.Plug.SourceResolver` behaviour.
+The `:hosted` value is `{module, options}` for a host that keeps its own asset store, plugged in through the `Image.Plug.SourceResolver` behaviour. Without it, hosted sources go to the `:file` resolver, which reads the image id as a path under its root.
 
 ## Variants
 
-A variant is a named, stored `Image.Plug.Pipeline`. The hosted URL form `/<account>/<image-id>/<variant>` resolves variants against the configured store.
+A variant is a named, stored `Image.Plug.Pipeline`. The Cloudflare provider's hosted URL form `/<account>/<image-id>/<variant>` resolves variants against the configured store. With the file resolver the image id is a path under its root and may contain `/` (`/<account>/site/media/photo.jpg/thumbnail`); the last segment is always the variant or an options string.
 
 Seed at boot via app env:
 

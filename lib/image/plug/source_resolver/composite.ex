@@ -17,8 +17,8 @@ defmodule Image.Plug.SourceResolver.Composite do
   * `:http` — keyword list passed to `Image.Plug.SourceResolver.HTTP`.
 
   * `:hosted` — `{module, options}` for the host's hosted-asset
-    resolver. There is no built-in implementation in v0.1; hosts
-    plug their own asset store in here.
+    resolver. When it is not given, hosted sources go to the `:file`
+    resolver, which reads the image id as a path under its root.
 
   Example:
 
@@ -67,7 +67,17 @@ defmodule Image.Plug.SourceResolver.Composite do
         {:ok, {module, []}}
 
       :error ->
-        kind_not_configured(:hosted)
+        hosted_from_file(options)
+    end
+  end
+
+  # Without a hosted resolver, hosted image ids are files under the
+  # `:file` root, which is what `Image.Plug.SourceResolver.File` does
+  # with a `:hosted` source.
+  defp hosted_from_file(options) do
+    case Keyword.fetch(options, :file) do
+      {:ok, sub_options} -> {:ok, {SourceResolver.File, sub_options}}
+      :error -> kind_not_configured(:hosted)
     end
   end
 

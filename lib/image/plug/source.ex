@@ -20,9 +20,10 @@ defmodule Image.Plug.Source do
   * `:url` — `ref` is an absolute `http(s)://` URL. Resolved by
     `Image.Plug.SourceResolver.HTTP` against an allow-list.
 
-  * `:hosted` — `ref` is a `{account_hash, image_id}` tuple. Resolved
-    by `Image.Plug.SourceResolver.Hosted` against a host-supplied
-    asset table.
+  * `:hosted` — `ref` is a `{account_hash, image_id}` tuple.
+    `Image.Plug.SourceResolver.File` reads the image id as a path under
+    its root; a host with its own asset store supplies a resolver
+    through `Image.Plug.SourceResolver.Composite`'s `:hosted` option.
   """
   @type kind :: :path | :url | :hosted
 

@@ -13,7 +13,7 @@ Pluggable URL grammars mean you can swap your image-CDN's URL syntax (Cloudflare
 * **Plug-based** — mounts under any prefix from a `Plug.Router` or a Phoenix endpoint.
 * **Streaming** — `image` decodes the source progressively (`Image.open/2` for files; `Image.from_req_stream/2` for HTTP) and the encoder pipes its output through `Plug.Conn.send_chunked/2` + `Plug.Conn.chunk/2` so libvips never materialises the full encoded body in BEAM memory.
 * **Cloudflare-compatible** — recognises both `/cdn-cgi/image/<options>/<source>` and `imagedelivery.net/<account>/<image-id>/<variant-or-options>` URL forms; supports the documented option set including `width`, `height`, `fit`, `gravity` (named, compass, and `XxY`), `dpr`, `quality`, `format` (incl. `auto` content-negotiation and `json` metadata), `metadata`, `anim`, `compression`, `background`, `blur`, `sharpen`, `brightness`, `contrast`, `gamma`, `saturation`, `rotate`, `flip`, `trim`, `border`, `segment`, `onerror`, and a `draw=` URL grammar for overlays.
-* **Variants** — named, stored pipelines that any URL can reference. Provider-neutral: any provider can resolve `/.../<variant-name>` against the same store. Includes an HTTP admin plug for variant CRUD.
+* **Variants** — named, stored pipelines that the Cloudflare provider's hosted URL form references by name. Includes an HTTP admin plug for variant CRUD.
 * **Cache-aware** — strong ETag derived from the source's `etag_seed` and the normalised pipeline's fingerprint; `If-None-Match` returns 304 without re-encoding; sensible `Cache-Control` defaults; `Vary: Accept` for `format=auto`.
 * **Soft AVIF fallback** — if libvips lacks AVIF write support, requests for `format=avif` encode as WebP and the response is tagged with `x-image-plug-format-fallback: avif->webp`. Detected once at boot.
 * **Friendly error policy** — defaults to a placeholder PNG in dev (so broken URLs render visibly in the browser) and to streaming the original source bytes in prod (so a transform bug doesn't break the page).
@@ -59,7 +59,19 @@ Then a request to `https://example.com/img/cdn-cgi/image/width=600,fit=cover,for
 
 ## Variants
 
-Variants are reusable named pipelines. The hosted URL form `/<account>/<image-id>/<variant-name>` resolves against the configured `Image.Plug.VariantStore`.
+Variants are reusable named pipelines. The Cloudflare provider's hosted URL form `/<account>/<image-id>/<variant-name>`, recognised when the provider is given `:hosted_account_hash`, resolves the variant against the configured `Image.Plug.VariantStore`. The other providers' grammars have no variant syntax: Cloudinary `t_<name>` and ImageKit `n-<name>` are refused as unsupported.
+
+With `Image.Plug.SourceResolver.File` (directly or through `Composite`), the image id is a path under the resolver's root and may contain `/`; the last segment is always the variant or an options string. The account hash is just a URL prefix, so an application that already serves uploads at `/uploads/<site>/media/...` can use it as is:
+
+```elixir
+plug Image.Plug,
+  provider: {Image.Plug.Provider.Cloudflare, hosted_account_hash: "uploads"},
+  source_resolver:
+    {Image.Plug.SourceResolver.File,
+     root: "/var/lib/my_app/uploads", allowed_paths: ["*/media/**"]}
+```
+
+`/uploads/acme/media/2026/photo.jpg/thumbnail` reads `acme/media/2026/photo.jpg` under the root and applies the `thumbnail` variant; `/uploads/acme/media/2026/photo.jpg/width=400` applies inline options instead. A URL with no variant segment uses the implicit `public` variant only when the image id is a single segment.
 
 Define variants at boot:
 

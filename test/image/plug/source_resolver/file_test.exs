@@ -36,11 +36,23 @@ defmodule Image.Plug.SourceResolver.FileTest do
       assert message =~ "escapes the configured root" or message =~ "absolute"
     end
 
-    test "rejects a non-:path source" do
-      hosted = Source.hosted("acct", "id")
+    test "rejects a :url source" do
+      {:ok, url} = Source.url("https://example.com/a.jpg")
 
-      assert {:error, %Error{tag: :invalid_option}} =
+      assert {:error, %Error{tag: :invalid_option}} = FileResolver.load(url, root: @fixtures)
+    end
+
+    test "reads a :hosted image id as a path under the root" do
+      hosted = Source.hosted("acct", "sample.jpg")
+
+      assert {:ok, _image, %{content_type: "image/jpeg"}} =
                FileResolver.load(hosted, root: @fixtures)
+    end
+
+    test "applies the traversal check to a :hosted image id" do
+      hosted = Source.hosted("acct", "../etc/passwd")
+
+      assert {:error, %Error{tag: :invalid_option}} = FileResolver.load(hosted, root: @fixtures)
     end
 
     test "rejects a missing :root option" do

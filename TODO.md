@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **Strip metadata in the production fallback** — the `:fallback_to_source` response re-encodes with `metadata: :keep`, so GPS data can ship. Follow the same metadata policy as normal responses.
-
 * [ ] **Hosted variants with the `File` resolver** — `:hosted` sources are not handled and an image id cannot contain `/`, although the README presents named variants as ready. Make them work or correct the README.
 
 * [ ] **No charset on image content types** — image responses carry `content-type: image/avif; charset=utf-8`. Drop the charset.
@@ -15,6 +13,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Honour IIIF `upscale?`** — the IIIF parser sets `Resize.upscale?: false` for sizes without `^`, but the interpreter ignores it, so `!w,h` can upscale. Found 2026-11-28.
 
 * [ ] **Enforce `:request_timeout`** — documented as a per-request budget but never checked. Enforcing it needs libvips work outside the request process, so it follows the Mishka item 8 decision. Found 2026-11-28.
+
+* [ ] **Variants from other providers** — Cloudinary `t_<name>` and ImageKit `n-<name>` name server-side transformations but are refused; they could resolve against the variant store, which needs a provider result that chains a variant with other ops. Found 2026-11-28.
 
 * [ ] **ICC profile aliases** — `Image.to_colorspace/3` works through a directly constructed `Ops.IccTransform{profile, intent}`, but URL tokens like `cs_adobergb1998` still return `:unsupported_option` because custom ICC paths are deliberately never synthesised from URL strings. An application-level `:icc_aliases` option could map known tokens to local profile paths.
 
@@ -31,6 +31,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Strip metadata in the production fallback** — the fallback follows the request's metadata policy, and `:copyright` fails closed on unreadable EXIF. 2026-11-28, unreleased.
 
 * [x] **`File` resolver allow-lists** — `:allowed_paths` and content-sniffed `:allowed_formats` (raster by default, also on the HTTP resolver); symlinks out of the root are refused. 2026-11-28, unreleased.
 

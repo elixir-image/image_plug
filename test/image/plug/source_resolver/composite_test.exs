@@ -42,10 +42,16 @@ defmodule Image.Plug.SourceResolver.CompositeTest do
              Composite.load(source, file: [root: @fixtures])
   end
 
-  test "rejects :hosted with no :hosted config" do
+  test "sends :hosted sources to the :file resolver when no :hosted resolver is given" do
+    source = Source.hosted("acct", "sample.jpg")
+
+    assert {:ok, _image, _meta} = Composite.load(source, file: [root: @fixtures])
+  end
+
+  test "rejects :hosted with neither a :hosted nor a :file config" do
     source = Source.hosted("acct", "img")
 
     assert {:error, %Error{tag: :invalid_option, details: %{kind: :hosted}}} =
-             Composite.load(source, file: [root: @fixtures])
+             Composite.load(source, http: [allowed_hosts: :any])
   end
 end

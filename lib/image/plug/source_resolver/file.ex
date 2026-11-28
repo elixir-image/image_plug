@@ -3,7 +3,10 @@ defmodule Image.Plug.SourceResolver.File do
   Source resolver that reads images from a configured root directory.
 
   Maps `%Image.Plug.Source{kind: :path, ref: "/foo/bar.jpg"}` onto
-  `<root>/foo/bar.jpg`. Only `:path` sources are accepted.
+  `<root>/foo/bar.jpg`. A `:hosted` source is served the same way,
+  with its image id as the path: the Cloudflare hosted form
+  `/<account>/site/media/a.jpg/thumbnail` reads `<root>/site/media/a.jpg`
+  and applies the `thumbnail` variant. `:url` sources are refused.
 
   Decoding is streaming-friendly: the file path is passed straight to
   `Image.open/2`, which lets libvips mmap or progressively decode
@@ -94,9 +97,19 @@ defmodule Image.Plug.SourceResolver.File do
     end
   end
 
+  # A hosted image id names a file under the root, so the hosted
+  # delivery form (`/<account>/<image-id>/<variant>`) can serve the
+  # same files as the path form, under the same checks.
+  def load(%Source{kind: :hosted, ref: {_account, image_id}} = _source, options)
+      when is_binary(image_id) do
+    with {:ok, source} <- Source.path("/" <> image_id) do
+      load(source, options)
+    end
+  end
+
   def load(%Source{kind: kind} = _source, _options) do
     {:error,
-     Error.new(:invalid_option, "SourceResolver.File only handles :path sources",
+     Error.new(:invalid_option, "SourceResolver.File only handles :path and :hosted sources",
        details: %{got_kind: kind}
      )}
   end

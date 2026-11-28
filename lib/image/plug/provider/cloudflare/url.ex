@@ -16,11 +16,16 @@ defmodule Image.Plug.Provider.Cloudflare.URL do
       /<account_hash>/<image-id>/<variant-or-options>
 
   Recognised when the provider is configured with
-  `:hosted_account_hash`. The trailing segment is treated as a
-  variant name iff it contains no `=` character (matching
-  Cloudflare's documented rule); otherwise it is parsed as an
-  options string. An empty trailing segment maps to the implicit
-  `"public"` variant.
+  `:hosted_account_hash`. The last segment is treated as a variant
+  name iff it contains no `=` character (matching Cloudflare's
+  documented rule); otherwise it is parsed as an options string.
+  Every segment between the account hash and the last one is the
+  image id, so an id may contain `/`:
+  `/<hash>/site/media/photo.jpg/thumbnail` names the image
+  `site/media/photo.jpg` and the variant `thumbnail`. A URL with a
+  single segment after the hash (`/<hash>/<image-id>`) maps to the
+  implicit `"public"` variant; an id containing `/` must always be
+  followed by a variant or options segment.
 
   This module does not interpret the options string — that is
   `Image.Plug.Provider.Cloudflare.Options`' job — and it does not
@@ -138,14 +143,8 @@ defmodule Image.Plug.Provider.Cloudflare.URL do
     end
   end
 
-  defp dispatch([hash, image_id | tail], hash)
-       when is_binary(hash) and is_binary(image_id) and hash != "" do
-    parse_hosted_tail(hash, image_id, tail)
-  end
-
-  defp dispatch([hash, image_id], hash)
-       when is_binary(hash) and is_binary(image_id) and hash != "" do
-    parse_hosted_tail(hash, image_id, [])
+  defp dispatch([hash | [_ | _] = rest], hash) when is_binary(hash) and hash != "" do
+    parse_hosted(hash, rest)
   end
 
   # The `cdn-cgi/image` marker is present but the URL did not match the
@@ -163,9 +162,20 @@ defmodule Image.Plug.Provider.Cloudflare.URL do
     :unrecognised
   end
 
-  defp parse_hosted_tail(hash, image_id, segments) do
+  # A lone segment is the image id, with the implicit variant. With
+  # more, the last segment is the variant or options and everything
+  # before it is the image id, so an id may contain `/`.
+  defp parse_hosted(hash, [image_id]) do
+    hosted(hash, image_id, "")
+  end
+
+  defp parse_hosted(hash, segments) do
+    {id_segments, [tail]} = Enum.split(segments, -1)
+    hosted(hash, Enum.join(id_segments, "/"), tail)
+  end
+
+  defp hosted(hash, image_id, tail) do
     source = Source.hosted(hash, image_id)
-    tail = segments |> Enum.join("/")
 
     cond do
       tail == "" ->
