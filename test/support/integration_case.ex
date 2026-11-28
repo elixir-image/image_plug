@@ -98,7 +98,7 @@ defmodule Image.Plug.IntegrationCase do
       into: Keyword.get(options, :into),
       decode_body: false,
       retry: false,
-      receive_timeout: 5_000
+      receive_timeout: 15_000
     )
   end
 

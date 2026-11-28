@@ -119,18 +119,25 @@ defmodule Image.Plug.TestGenerators do
   @doc """
   Picks a random valid `key=value` pair from the supported set.
   Useful for building random options-strings.
+
+  Dimensions and blur are drawn from narrower ranges than the
+  single-option generators: a combination such as
+  `blur=250,dpr=3,height=2000` is a 39 MP blur that takes many seconds
+  on a CI runner, and these pairs exist to test how options compose,
+  not what the extremes cost. The full ranges are exercised one option
+  at a time by the compliant properties.
   """
   def valid_option_pair do
     one_of([
-      map(valid_width(), &{"width", to_string(&1)}),
-      map(valid_height(), &{"height", to_string(&1)}),
+      map(composing_dimension(), &{"width", to_string(&1)}),
+      map(composing_dimension(), &{"height", to_string(&1)}),
       map(valid_fit(), &{"fit", &1}),
       map(valid_quality(), &{"quality", to_string(&1)}),
       map(valid_format(), &{"format", &1}),
       map(valid_metadata(), &{"metadata", &1}),
       map(valid_dpr(), &{"dpr", to_string(&1)}),
       map(valid_anim(), &{"anim", &1}),
-      map(valid_blur(), &{"blur", to_string(&1)}),
+      map(composing_blur(), &{"blur", to_string(&1)}),
       map(valid_sharpen(), &{"sharpen", to_string(&1)}),
       map(valid_rotate(), &{"rotate", to_string(&1)}),
       map(valid_flip(), &{"flip", &1}),
@@ -145,6 +152,14 @@ defmodule Image.Plug.TestGenerators do
     list_of(valid_option_pair(), min_length: 1, max_length: max)
     |> map(&dedup_keys/1)
     |> map(&encode_pairs/1)
+  end
+
+  defp composing_dimension do
+    integer(1..1000)
+  end
+
+  defp composing_blur do
+    integer(0..20)
   end
 
   defp dedup_keys(pairs) do

@@ -14,15 +14,9 @@ defmodule Image.Plug.Integration.CompositionPropertiesTest do
 
   @fixtures Path.expand("../../../fixtures/images", __DIR__)
 
-  # The generators reach width or height 2000 at dpr 3, so a random
-  # combination on portrait.jpg can ask for about 6000x6560 (39 MP),
-  # above the 25 MP `:max_pixels` default. These properties are about
-  # option composition, not the limit (see `Image.Plug.MaxPixelsTest`),
-  # so the limit is raised above the generators' range.
   use Image.Plug.IntegrationCase,
     provider: {Image.Plug.Provider.Cloudflare, []},
     source_resolver: {Image.Plug.SourceResolver.File, root: @fixtures},
-    max_pixels: 50_000_000,
     on_error: :status_text
 
   use ExUnitProperties
