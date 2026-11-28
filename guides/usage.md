@@ -292,7 +292,7 @@ The `:on_error` config value picks the policy:
 
 * `{:status, code}` — use the given status code with a text body.
 
-Error tags map to status codes via `Image.Plug.Error.status/1`: `:malformed_url`/`:invalid_option`/`:unknown_option` → 400, `:variant_not_found`/`:source_not_found` → 404, `:variant_already_exists` → 409, `:source_too_large` → 413, `:unsupported_*_format` → 415, `:source_fetch_error` → 502, `:request_timeout` → 504.
+Error tags map to status codes via `Image.Plug.Error.status/1`: `:malformed_url`/`:invalid_option`/`:unknown_option` → 400, `:variant_not_found`/`:source_not_found` → 404, `:variant_already_exists` → 409, `:source_too_large` → 413, `:unsupported_*_format` → 415, `:source_fetch_error` → 502, `:overloaded` → 503, `:request_timeout` → 504.
 
 ## Telemetry
 
@@ -415,7 +415,9 @@ Practical consequence: the same `image_components` markup can target either an `
 
 * **Size refusals are always a status response.** `output_too_large` and `source_too_large` answer 413 even under `:fallback_to_source` and `:render_error_image`, which would otherwise answer 200 and, for the fallback, re-encode the source on every refused request.
 
-* **`request_timeout`**. Default 10 s budget per request. Lower for public APIs; raise for batch jobs.
+* **`request_timeout`**. Default 10 s budget per request, covering the wait for a render slot, the render and the streaming of the body; a request still waiting gets a 503 and a render still running a 504. Lower for public APIs; raise for batch jobs.
+
+* **`max_concurrency`**. Renders run in tasks under `Image.Plug.Renderer`, at most `config :image_plug, max_concurrency: n` at once (default: the number of schedulers). Lower it if memory is tight.
 
 ## Deployment caveats
 

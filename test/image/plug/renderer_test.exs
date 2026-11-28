@@ -1,0 +1,207 @@
+defmodule Image.Plug.RendererTest do
+  use ExUnit.Case, async: true
+  doctest Image.Plug.Renderer
+
+  alias Image.Plug.{Error, Renderer}
+  alias Image.Plug.Renderer.Limiter
+
+  # Each test owns its renderer, started from the test's supervisor as
+  # a host with `runtime: false` would start it.
+  setup context do
+    name = :"renderer_#{System.unique_integer([:positive])}"
+    max_concurrency = Map.get(context, :max_concurrency, 2)
+    start_supervised!({Renderer, name: name, max_concurrency: max_concurrency})
+    %{renderer: name}
+  end
+
+  defp run(fun, renderer, timeout \\ 1_000) do
+    Renderer.run(fun, renderer: renderer, timeout: timeout)
+  end
+
+  defp stats(renderer) do
+    renderer
+    |> Renderer.limiter()
+    |> Limiter.stats()
+  end
+
+  # Polls until the limiter reports no active slot: a killed task frees
+  # its slot asynchronously.
+  defp eventually_idle(renderer, attempts \\ 50) do
+    cond do
+      stats(renderer).active == 0 ->
+        :ok
+
+      attempts == 0 ->
+        flunk("renderer still has active slots: #{inspect(stats(renderer))}")
+
+      true ->
+        Process.sleep(10)
+        eventually_idle(renderer, attempts - 1)
+    end
+  end
+
+  test "returns a buffered body", %{renderer: renderer} do
+    assert {:ok, {:bytes, "abc"}, "image/png", [{"x", "y"}]} =
+             run(fn -> {:ok, {:bytes, "abc"}, "image/png", [{"x", "y"}]} end, renderer)
+
+    eventually_idle(renderer)
+  end
+
+  test "streams a body that is produced in the task", %{renderer: renderer} do
+    test = self()
+
+    fun = fn ->
+      stream =
+        Stream.map(1..3, fn n ->
+          send(test, {:produced_in, self()})
+          "chunk#{n}"
+        end)
+
+      {:ok, {:stream, stream}, "image/webp", []}
+    end
+
+    assert {:ok, {:stream, stream}, "image/webp", []} = run(fun, renderer)
+    assert Enum.to_list(stream) == ["chunk1", "chunk2", "chunk3"]
+
+    assert_received {:produced_in, producer}
+    refute producer == self()
+    eventually_idle(renderer)
+  end
+
+  test "passes a render's own error through", %{renderer: renderer} do
+    error = Error.new(:pipeline_failed, "nope")
+    assert {:error, ^error} = run(fn -> {:error, error} end, renderer)
+  end
+
+  test "reports a raise as :pipeline_failed without crashing the caller", %{renderer: renderer} do
+    assert {:error, %Error{tag: :pipeline_failed, details: %{reason: "boom"}}} =
+             run(fn -> raise "boom" end, renderer)
+
+    eventually_idle(renderer)
+  end
+
+  test "reports a task that exits as :pipeline_failed", %{renderer: renderer} do
+    assert {:error, %Error{tag: :pipeline_failed}} = run(fn -> exit(:gone) end, renderer)
+  end
+
+  test "times out a slow render with :request_timeout and frees its slot", %{renderer: renderer} do
+    slow = fn ->
+      Process.sleep(500)
+      {:ok, {:bytes, "late"}, "image/png", []}
+    end
+
+    assert {:error, %Error{tag: :request_timeout}} = run(slow, renderer, 50)
+    eventually_idle(renderer)
+  end
+
+  @tag max_concurrency: 1
+  test "answers :overloaded when no slot frees in time", %{renderer: renderer} do
+    test = self()
+
+    blocker =
+      spawn(fn ->
+        run(
+          fn ->
+            send(test, :holding)
+
+            receive do
+              :release -> {:ok, {:bytes, ""}, "image/png", []}
+            end
+          end,
+          renderer,
+          5_000
+        )
+      end)
+
+    assert_receive :holding
+
+    assert {:error, %Error{tag: :overloaded}} =
+             run(fn -> {:ok, {:bytes, ""}, "image/png", []} end, renderer, 50)
+
+    Process.exit(blocker, :kill)
+  end
+
+  @tag max_concurrency: 1
+  test "runs queued renders once a slot frees", %{renderer: renderer} do
+    test = self()
+
+    spawn(fn ->
+      result =
+        run(
+          fn ->
+            send(test, :holding)
+            Process.sleep(100)
+            {:ok, {:bytes, "first"}, "image/png", []}
+          end,
+          renderer
+        )
+
+      send(test, {:first, result})
+    end)
+
+    assert_receive :holding
+
+    assert {:ok, {:bytes, "second"}, _, _} =
+             run(fn -> {:ok, {:bytes, "second"}, "image/png", []} end, renderer)
+
+    assert_receive {:first, {:ok, {:bytes, "first"}, _, _}}
+  end
+
+  test "ends the task when the caller exits mid-stream", %{renderer: renderer} do
+    test = self()
+
+    caller =
+      spawn(fn ->
+        {:ok, {:stream, stream}, _, _} =
+          run(
+            fn -> {:ok, {:stream, Stream.repeatedly(fn -> "x" end)}, "image/png", []} end,
+            renderer
+          )
+
+        stream
+        |> Stream.take(1)
+        |> Stream.run()
+
+        send(test, :streaming)
+
+        receive do
+          :never -> :ok
+        end
+      end)
+
+    assert_receive :streaming
+    Process.exit(caller, :kill)
+    eventually_idle(renderer)
+  end
+
+  test "cuts a stream short at the deadline", %{renderer: renderer} do
+    slow_stream =
+      Stream.map(1..10, fn n ->
+        Process.sleep(40)
+        "chunk#{n}"
+      end)
+
+    assert {:ok, {:stream, stream}, _, _} =
+             run(fn -> {:ok, {:stream, slow_stream}, "image/png", []} end, renderer, 150)
+
+    chunks = Enum.to_list(stream)
+    assert length(chunks) < 10
+    eventually_idle(renderer)
+  end
+
+  test "ends a stream whose enumeration raises", %{renderer: renderer} do
+    failing = Stream.map([1, 2], fn 2 -> raise "mid-stream" end)
+
+    assert {:ok, {:stream, stream}, _, _} =
+             run(fn -> {:ok, {:stream, failing}, "image/png", []} end, renderer)
+
+    assert Enum.to_list(stream) == []
+  end
+
+  test "returns :internal when the renderer is not running" do
+    assert {:error, %Error{tag: :internal, message: message}} =
+             run(fn -> {:ok, {:bytes, ""}, "image/png", []} end, :no_such_renderer)
+
+    assert message =~ "not running"
+  end
+end

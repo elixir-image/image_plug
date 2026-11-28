@@ -1,5 +1,6 @@
 defmodule Image.Plug.VariantStore.ETSTest do
   use ExUnit.Case, async: false
+  doctest Image.Plug.VariantStore.ETS
 
   alias Image.Plug.{Pipeline, Variant}
   alias Image.Plug.VariantStore.ETS
@@ -66,5 +67,34 @@ defmodule Image.Plug.VariantStore.ETSTest do
     assert "a" in names
     assert "z" in names
     assert names == Enum.sort(names)
+  end
+
+  describe "host-owned supervision" do
+    test "child_spec/1 starts a seeded store under the caller's supervisor" do
+      table = :"host_owned_#{System.unique_integer([:positive])}"
+      name = :"#{table}_server"
+
+      start_supervised!(
+        {Image.Plug.VariantStore.ETS, name: name, table: table, seed: [{"tiny", "width=10"}]}
+      )
+
+      assert {:ok, %Image.Plug.Variant{name: "tiny"}} =
+               Image.Plug.VariantStore.ETS.get("tiny", table: table)
+
+      assert {:ok, %Image.Plug.Variant{name: "public"}} =
+               Image.Plug.VariantStore.ETS.get("public", table: table)
+    end
+
+    test "skips an unrecognised seed instead of failing to start" do
+      table = :"bad_seed_#{System.unique_integer([:positive])}"
+
+      start_supervised!(
+        {Image.Plug.VariantStore.ETS,
+         name: :"#{table}_server", table: table, seed: [{"odd", 42}, {"tiny", "width=10"}]}
+      )
+
+      assert {:error, :not_found} = Image.Plug.VariantStore.ETS.get("odd", table: table)
+      assert {:ok, _variant} = Image.Plug.VariantStore.ETS.get("tiny", table: table)
+    end
   end
 end

@@ -39,6 +39,7 @@ defmodule Image.Plug.Options do
           max_pixels: pos_integer(),
           max_source_pixels: pos_integer(),
           request_timeout: pos_integer(),
+          renderer: atom(),
           telemetry_prefix: [atom(), ...],
           signing: signing_options()
         }
@@ -54,6 +55,7 @@ defmodule Image.Plug.Options do
             max_pixels: 25_000_000,
             max_source_pixels: 250_000_000,
             request_timeout: 10_000,
+            renderer: Image.Plug.Renderer,
             telemetry_prefix: [:image_plug],
             signing: nil
 
@@ -94,8 +96,16 @@ defmodule Image.Plug.Options do
     which admits every current phone camera and refuses decompression
     bombs.
 
-  * `:request_timeout` — total per-request budget in milliseconds.
-    Defaults to `10_000`.
+  * `:request_timeout` — the budget for each request, in
+    milliseconds, covering waiting for a render slot, rendering and
+    streaming the body. A request still waiting for a slot when it
+    runs out gets a 503 (`:overloaded`); a render still running gets
+    a 504 (`:request_timeout`). See `Image.Plug.Renderer`. Defaults to
+    `10_000`.
+
+  * `:renderer` — the name of the `Image.Plug.Renderer` that runs this
+    mount's renders. Defaults to `Image.Plug.Renderer`, which the
+    `:image_plug` application starts.
 
   * `:telemetry_prefix` — list of atoms prepended to telemetry event
     names. Defaults to `[:image_plug]`.
@@ -146,15 +156,16 @@ defmodule Image.Plug.Options do
       variant_store: store_mod,
       variant_store_options: store_opts,
       on_error: on_error,
-      max_pixels: pixel_limit!(options, :max_pixels, 25_000_000),
-      max_source_pixels: pixel_limit!(options, :max_source_pixels, 250_000_000),
-      request_timeout: Keyword.get(options, :request_timeout, 10_000),
+      max_pixels: positive_integer!(options, :max_pixels, 25_000_000),
+      max_source_pixels: positive_integer!(options, :max_source_pixels, 250_000_000),
+      request_timeout: positive_integer!(options, :request_timeout, 10_000),
+      renderer: renderer!(Keyword.get(options, :renderer, Image.Plug.Renderer)),
       telemetry_prefix: Keyword.get(options, :telemetry_prefix, [:image_plug]),
       signing: validate_signing!(Keyword.get(options, :signing))
     }
   end
 
-  defp pixel_limit!(options, key, default) do
+  defp positive_integer!(options, key, default) do
     case Keyword.get(options, key, default) do
       limit when is_integer(limit) and limit > 0 ->
         limit
@@ -163,6 +174,15 @@ defmodule Image.Plug.Options do
         raise ArgumentError,
               "Image.Plug: #{inspect(key)} must be a positive integer, got: #{inspect(other)}"
     end
+  end
+
+  defp renderer!(renderer) when is_atom(renderer) and not is_nil(renderer) do
+    renderer
+  end
+
+  defp renderer!(other) do
+    raise ArgumentError,
+          "Image.Plug: :renderer must be a renderer name (an atom), got: #{inspect(other)}"
   end
 
   defp validate_signing!(nil), do: nil

@@ -210,6 +210,21 @@ defmodule Image.Plug.VariantStore.ETS.Server do
     end
   end
 
+  # A bare options string is Cloudflare-style, as the README and
+  # `Image.Plug.VariantStore.ETS` document.
+  defp do_seed(table, name, options_string) when is_binary(options_string) do
+    do_seed(table, name, {Image.Plug.Provider.Cloudflare, options_string, []})
+  end
+
+  defp do_seed(_table, name, other) do
+    require Logger
+
+    Logger.warning(
+      "image_plug: failed to seed variant #{inspect(name)}: expected an options string, " <>
+        "a {provider, options_string} tuple, a pipeline or a variant, got: #{inspect(other)}"
+    )
+  end
+
   defp parse_options_string(Image.Plug.Provider.Cloudflare, options_string) do
     Image.Plug.Provider.Cloudflare.Options.parse(options_string)
   end

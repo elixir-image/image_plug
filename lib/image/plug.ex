@@ -83,14 +83,17 @@ defmodule Image.Plug do
 
   @behaviour Plug
 
-  alias Image.Plug.{Error, Pipeline}
+  alias Image.Plug.{Error, Pipeline, Renderer}
   alias Image.Plug.Options
 
   require Logger
 
   # Errors that refuse a request outright. They are always answered
-  # with their status code, never with a fallback image.
-  @refusal_tags [:output_too_large, :source_too_large]
+  # with their status code, never with a fallback image: re-encoding
+  # the source for a request that was too large, or that ran out of
+  # time or render capacity, would spend exactly what the refusal
+  # protects.
+  @refusal_tags [:output_too_large, :source_too_large, :overloaded, :request_timeout]
 
   @typedoc """
   Deferred configuration produced by `init/1` when the `:otp_app` option
@@ -141,9 +144,14 @@ defmodule Image.Plug do
     call(conn, runtime_options(otp_app, key, defaults))
   end
 
-  def call(%Plug.Conn{} = conn, %Options{} = options) do
+  def call(%Plug.Conn{} = original_conn, %Options{} = options) do
     start_time = System.monotonic_time()
-    metadata = %{request_path: conn.request_path, provider: options.provider}
+    metadata = %{request_path: original_conn.request_path, provider: options.provider}
+
+    # `:request_timeout` is a budget for the whole request, so the
+    # deadline is fixed here and every render takes what remains.
+    deadline = System.monotonic_time(:millisecond) + options.request_timeout
+    conn = Plug.Conn.put_private(original_conn, :image_plug_deadline, deadline)
 
     :telemetry.execute(
       options.telemetry_prefix ++ [:request, :start],
@@ -159,7 +167,7 @@ defmodule Image.Plug do
           # plugs handle it. This is what makes `plug Image.Plug` safe to
           # mount at the root of a Phoenix endpoint.
           :skip ->
-            conn
+            original_conn
 
           # A response was sent, so the conn must be halted; otherwise a
           # following plug in an endpoint pipeline sends again and raises
@@ -340,14 +348,26 @@ defmodule Image.Plug do
       accept: accept_header(conn)
     ]
 
-    with {:ok, transformed} <-
-           Pipeline.Interpreter.execute(normalised, image, interpreter_options),
-         {:ok, body, content_type, extra_headers} <-
-           normalise_encode(
-             Pipeline.Encoder.encode(transformed, normalised.output, encode_options)
-           ) do
+    # Runs in a render task: the interpreter, the encode, and the
+    # enumeration of the encoded stream all happen there.
+    render = fn ->
+      with {:ok, transformed} <-
+             Pipeline.Interpreter.execute(normalised, image, interpreter_options) do
+        normalise_encode(Pipeline.Encoder.encode(transformed, normalised.output, encode_options))
+      end
+    end
+
+    with {:ok, body, content_type, extra_headers} <- render(render, conn, options) do
       {:ok, send_body(conn, body, content_type, extra_headers, cache)}
     end
+  end
+
+  defp render(fun, conn, options) do
+    Renderer.run(fun, renderer: options.renderer, timeout: remaining_time(conn))
+  end
+
+  defp remaining_time(%Plug.Conn{private: %{image_plug_deadline: deadline}}) do
+    max(deadline - System.monotonic_time(:millisecond), 0)
   end
 
   # Picks the format the encoder will actually emit, used to compute
@@ -576,7 +596,7 @@ defmodule Image.Plug do
       :fallback_to_source ->
         case context do
           %{image: image, meta: meta, metadata: metadata} ->
-            send_fallback_source(conn, error, image, meta, metadata)
+            send_fallback_source(conn, error, image, meta, metadata, options)
 
           _ ->
             send_status_error(conn, error)
@@ -644,16 +664,28 @@ defmodule Image.Plug do
     |> put_content_type("text/plain")
     |> Plug.Conn.put_resp_header("x-image-plug-error", to_string(error.tag))
     |> Plug.Conn.put_resp_header("cache-control", "no-store")
+    |> put_retry_after(error)
     |> Plug.Conn.send_resp(status, body)
+  end
+
+  defp put_retry_after(conn, %Error{tag: :overloaded}) do
+    Plug.Conn.put_resp_header(conn, "retry-after", "1")
+  end
+
+  defp put_retry_after(conn, _error) do
+    conn
   end
 
   # The source is re-encoded under the request's own metadata policy
   # (`:copyright` unless the URL chose otherwise), exactly as a normal
   # response would be, so a failed transform cannot ship GPS or other
   # tags that a successful one would have stripped.
-  defp send_fallback_source(conn, error, image, meta, metadata) do
-    case Pipeline.Encoder.encode(image, source_format(meta, metadata), buffer: :bytes) do
-      {:ok, {:bytes, bytes}, content_type} ->
+  defp send_fallback_source(conn, error, image, meta, metadata, options) do
+    format = source_format(meta, metadata)
+    encode = fn -> normalise_encode(Pipeline.Encoder.encode(image, format, buffer: :bytes)) end
+
+    case render(encode, conn, options) do
+      {:ok, {:bytes, bytes}, content_type, _headers} ->
         conn
         |> put_content_type(content_type)
         |> Plug.Conn.put_resp_header("x-image-plug-error", to_string(error.tag))

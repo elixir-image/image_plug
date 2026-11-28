@@ -113,6 +113,7 @@ defmodule Image.Plug.MixProject do
           Image.Plug.Source,
           Image.Plug.SourceResolver,
           Image.Plug.SourceFormat,
+          Image.Plug.Renderer,
           Image.Plug.Variant,
           Image.Plug.VariantStore,
           Image.Plug.Capabilities,

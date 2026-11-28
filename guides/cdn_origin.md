@@ -213,7 +213,9 @@ A few things worth knowing before pointing real traffic at this:
 
 * **`max_pixels`.** `Image.Plug.init/1` accepts `:max_pixels` (default 25 million). Requests asking for a larger output fail fast with a 413, before libvips allocates the buffer; `:max_source_pixels` (default 250 million) does the same for oversized sources. Tune both to whatever your hosting tier can comfortably encode without OOM-ing.
 
-* **`request_timeout`.** Per-request budget (default 10 seconds). Very large sources or expensive ops (full segmentation, large rotations) can exceed this; the request fails with a timeout error and the client sees the configured `:on_error` response. If your CDN has a shorter idle timeout than this, set the two to match.
+* **`request_timeout`.** Per-request budget (default 10 seconds) covering the wait for a render slot, the render and the streaming of the body. A request still waiting for a slot gets a 503 with `retry-after: 1`; a render still running gets a 504 and its task is stopped. Neither falls back to the source, whatever `:on_error` says. If your CDN has a shorter idle timeout than this, set the two to match.
+
+* **`max_concurrency`.** `config :image_plug, max_concurrency: n` (default: the number of schedulers) caps how many renders run at once, which bounds libvips memory under a burst of cold-cache requests.
 
 * **Origin scaling.** A single `image_plug` node serves an unbounded URL space — each unique transformed URL is a one-time cost, then the CDN takes over. Capacity planning is "how many *unique* transform requests per second do I expect during cold-cache periods", not "how many image requests per second total". The latter number is bounded by your CDN's bandwidth, not your origin's.
 

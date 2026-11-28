@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ## [v0.2.2] — Unreleased
 
+### Added
+
+* `Image.Plug.Renderer` runs every render in a supervised task, at most `config :image_plug, :max_concurrency` at once, with the rest queued; a host can own it with `runtime: false`. Hosts pick a renderer per mount with `:renderer`.
+
+* `Image.Plug.VariantStore.ETS.child_spec/1` lets a host that uses `runtime: false` start the variant table's owner in its own tree.
+
 ### Changed
 
 * Requires `image ~> 0.73` and calls `Image.multiply_alpha/2` in place of `Image.opacity/2`, which `image` 0.75 deprecates.
@@ -21,6 +27,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Image responses no longer carry `charset=utf-8` in their content type; JSON responses drop it too, and only `text/*` keeps it.
 
 * Cloudflare URLs whose options set only the output (`format=webp`, `format=json`, `quality=60`) are no longer ignored and served as JPEG.
+
+* Seeding a variant with a plain options string (`config :image_plug, variants: [{"thumbnail", "width=200"}]`, as the README shows) no longer crashes the application at start; an unrecognised seed is logged and skipped.
+
+* `:request_timeout` is now enforced: a request still waiting for a render slot gets a 503 `:overloaded` with `retry-after`, and a render still running gets a 504.
 
 * The README and guides install `{:image_plug, "~> 0.2.1"}` instead of `"~> 0.1"`, and the face-aware guide names `image_vision ~> 0.4.0` with its `nx`/`exla ~> 0.12` floor.
 

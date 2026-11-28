@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **Render outside the request process** — run libvips work in a supervised task under a concurrency limit (`:max_concurrency`, 503 when saturated), so `:request_timeout` can be enforced and a libvips crash cannot take the connection. Decided 2026-11-28 (Mishka item 8).
-
 * [ ] **Derivative cache** — an opt-in `:derivative_cache` behaviour keyed by the response ETag, with a bounded on-disk default and a supervised, host-ownable janitor. Decided 2026-11-28 (Mishka item 7).
 
 * [ ] **Honour IIIF `upscale?`** — the IIIF parser sets `Resize.upscale?: false` for sizes without `^`, but the interpreter ignores it, so `!w,h` can upscale. Found 2026-11-28.
@@ -27,6 +25,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Render outside the request process** — `Image.Plug.Renderer` runs renders in supervised tasks under `:max_concurrency`; `:request_timeout` is enforced (503 waiting, 504 rendering). 2026-11-28, unreleased.
 
 * [x] **README install version** — README and guides install `~> 0.2.1`; the face-aware guide names `image_vision ~> 0.4.0`. 2026-11-28, unreleased.
 

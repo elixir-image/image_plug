@@ -10,7 +10,8 @@ defmodule Image.Plug.Application do
     seeds = Application.get_env(:image_plug, :variants, [])
 
     children = [
-      {Image.Plug.VariantStore.ETS.Server, [seed: seeds]}
+      {Image.Plug.VariantStore.ETS.Server, [seed: seeds]},
+      Image.Plug.Renderer
     ]
 
     opts = [strategy: :one_for_one, name: Image.Plug.Supervisor]

@@ -30,6 +30,7 @@ defmodule Image.Plug.Error do
           | :unsupported_option
           | :output_too_large
           | :request_timeout
+          | :overloaded
           | :pipeline_failed
           | :signature_required
           | :invalid_signature
@@ -122,6 +123,7 @@ defmodule Image.Plug.Error do
   def status(:unsupported_option), do: 400
   def status(:output_too_large), do: 413
   def status(:request_timeout), do: 504
+  def status(:overloaded), do: 503
   def status(:pipeline_failed), do: 500
   def status(:signature_required), do: 401
   def status(:invalid_signature), do: 401

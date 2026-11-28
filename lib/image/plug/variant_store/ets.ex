@@ -40,11 +40,60 @@ defmodule Image.Plug.VariantStore.ETS do
   Every callback accepts a `:table` keyword to address a non-default
   table — useful for tests and for hosts that run multiple isolated
   stores.
+
+  ### Supervision
+
+  The table's owner process is started by the `:image_plug`
+  application. A host that sets the dependency to `runtime: false`
+  starts it in its own supervision tree with `child_spec/1`:
+
+      children = [
+        Image.Plug.VariantStore.ETS,
+        {Image.Plug.Renderer, max_concurrency: 8},
+        MyAppWeb.Endpoint
+      ]
+
   """
 
   @behaviour Image.Plug.VariantStore
 
   alias Image.Plug.{Variant, VariantStore}
+
+  @doc """
+  Returns a child specification for the process that owns a variant
+  table, so a host can start it in its own supervision tree.
+
+  ### Arguments
+
+  * `options` is a keyword list.
+
+  ### Options
+
+  * `:name` — the owner process's name. Defaults to the name the
+    callbacks use when no `:server` option is given.
+
+  * `:table` — the ETS table name. Defaults to `:image_plug_variants`.
+
+  * `:seed` — the variants to load at start, in the shape described
+    above. Defaults to `config :image_plug, :variants`.
+
+  ### Returns
+
+  * A `t:Supervisor.child_spec/0`.
+
+  ### Examples
+
+      iex> spec = Image.Plug.VariantStore.ETS.child_spec(name: :my_variants, table: :my_variants)
+      iex> spec.id
+      :my_variants
+
+  """
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(options \\ []) do
+    options
+    |> Keyword.put_new_lazy(:seed, fn -> Application.get_env(:image_plug, :variants, []) end)
+    |> Image.Plug.VariantStore.ETS.Server.child_spec()
+  end
 
   @impl VariantStore
   def get(name, options \\ []) when is_binary(name) do

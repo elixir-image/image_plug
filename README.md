@@ -143,10 +143,35 @@ For server-rendered components — `<.image>` and `<.picture>` — see the compa
 | `:on_error` | `:auto` | `:auto` \| `:render_error_image` \| `:fallback_to_source` \| `:status_text` \| `:raise` \| `{:status, code}`. See "Error policy" below. |
 | `:max_pixels` | `25_000_000` | Largest image a resize, pad, border, rotation or overlay may produce; larger requests get a 413. |
 | `:max_source_pixels` | `250_000_000` | Largest source image that will be decoded; larger sources get a 413. |
-| `:request_timeout` | `10_000` | Per-request budget in ms. |
+| `:request_timeout` | `10_000` | Budget in ms for waiting for a render slot, rendering and streaming; 503 if still waiting, 504 if still rendering. |
+| `:renderer` | `Image.Plug.Renderer` | The `Image.Plug.Renderer` that runs this mount's renders. |
 | `:telemetry_prefix` | `[:image_plug]` | Atom list prepended to telemetry event names. |
 
 The provider's own options (passed in the `{module, opts}` tuple) include the mount path. Set `mount:` to the path prefix `Image.Plug` should serve — for example `{Image.Plug.Provider.Cloudflare, mount: "/img"}`. When mounted in a Phoenix endpoint ahead of your router, requests outside that prefix pass through to the router untouched; see [Mounting in Phoenix](https://hexdocs.pm/image_plug/usage.html#mounting-in-phoenix).
+
+## Rendering and supervision
+
+libvips work (the pipeline, the encode and the streaming of the body) runs in a task under `Image.Plug.Renderer`, never in the connection process, and at most `:max_concurrency` renders run at once; the rest queue for a slot within their `:request_timeout`. The `:image_plug` application starts the renderer for you:
+
+```elixir
+# config/config.exs — optional; defaults to System.schedulers_online()
+config :image_plug, max_concurrency: 8
+```
+
+To own the process in your own supervision tree instead, set the dependency to `runtime: false` so the application does not start it, and list the renderer yourself, ahead of the endpoint:
+
+```elixir
+# mix.exs
+{:image_plug, "~> 0.2.1", runtime: false}
+
+# lib/my_app/application.ex
+children = [
+  {Image.Plug.Renderer, max_concurrency: 8},
+  MyAppWeb.Endpoint
+]
+```
+
+With `runtime: false`, also list `Image.Plug.VariantStore.ETS` (it owns the variant table) if you use named variants. See `Image.Plug.Renderer` for the timeout rules.
 
 ## Error policy
 
