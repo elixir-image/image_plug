@@ -173,6 +173,13 @@ defmodule Image.Plug.Renderer do
   * `:renderer` — the renderer's name. Defaults to
     `Image.Plug.Renderer`.
 
+  * `:on_complete` — a three-arity function called in the task with
+    the whole body (as iodata), the content type and the headers, once
+    the body has been delivered in full. It is not called for an
+    error, a body cut short by the deadline, or a caller that went
+    away, and a raise inside it is logged without affecting the
+    response. `Image.Plug` uses it to fill its derivative cache.
+
   ### Returns
 
   * `{:ok, {:bytes, iodata}, content_type, headers}` for a buffered
@@ -204,7 +211,8 @@ defmodule Image.Plug.Renderer do
 
     tag = make_ref()
     caller = self()
-    work = fn -> work(caller, tag, limiter(renderer), fun) end
+    on_complete = Keyword.get(options, :on_complete)
+    work = fn -> work(caller, tag, limiter(renderer), fun, on_complete) end
 
     with {:ok, task_supervisor} <- running(renderer),
          {:ok, pid} <- start_task(task_supervisor, work) do
@@ -253,7 +261,8 @@ defmodule Image.Plug.Renderer do
         {:ok, {:stream, receive_stream(task)}, content_type, headers}
 
       {^tag, {:ready, body, content_type, headers}} ->
-        stop(task)
+        # The task may still be running `:on_complete`; let it finish.
+        release(task)
         {:ok, body, content_type, headers}
 
       {^tag, {:error, %Error{}} = error} ->
@@ -274,9 +283,12 @@ defmodule Image.Plug.Renderer do
       fn -> :open end,
       fn
         :open -> receive_chunk(task)
-        :closed -> {:halt, :closed}
+        finished -> {:halt, finished}
       end,
-      fn _state -> stop(task) end
+      fn
+        :done -> release(task)
+        _cut_short -> stop(task)
+      end
     )
   end
 
@@ -289,7 +301,7 @@ defmodule Image.Plug.Renderer do
         {[data], :open}
 
       {^tag, :done} ->
-        {:halt, :closed}
+        {:halt, :done}
 
       {^tag, {:stream_error, message}} ->
         Logger.warning("image_plug: render failed while streaming: #{message}")
@@ -311,6 +323,13 @@ defmodule Image.Plug.Renderer do
   defp stop(%{pid: pid, monitor: monitor, tag: tag}) do
     Process.demonitor(monitor, [:flush])
     Process.exit(pid, :kill)
+    flush(tag)
+  end
+
+  # Stops watching a task that delivered in full, without killing it,
+  # so that its `:on_complete` work can finish.
+  defp release(%{monitor: monitor, tag: tag}) do
+    Process.demonitor(monitor, [:flush])
     flush(tag)
   end
 
@@ -344,9 +363,9 @@ defmodule Image.Plug.Renderer do
 
   # ---------- task side ----------
 
-  defp work(caller, tag, limiter, fun) do
+  defp work(caller, tag, limiter, fun, on_complete) do
     caller_monitor = Process.monitor(caller)
-    task = %{caller: caller, caller_monitor: caller_monitor, tag: tag}
+    task = %{caller: caller, caller_monitor: caller_monitor, tag: tag, on_complete: on_complete}
 
     if wait_for_slot(Limiter.acquire(limiter), caller_monitor) == :ok do
       send(caller, {tag, :started})
@@ -379,10 +398,21 @@ defmodule Image.Plug.Renderer do
     send(task.caller, {task.tag, {:ready, :stream, content_type, headers}})
 
     case send_chunks(stream, task) do
-      :done -> send(task.caller, {task.tag, :done})
-      :caller_gone -> :ok
-      {:error, message} -> send(task.caller, {task.tag, {:stream_error, message}})
+      {:done, kept} ->
+        send(task.caller, {task.tag, :done})
+        complete(task, Enum.reverse(kept), content_type, headers)
+
+      :caller_gone ->
+        :ok
+
+      {:error, message} ->
+        send(task.caller, {task.tag, {:stream_error, message}})
     end
+  end
+
+  defp deliver({:ok, {:bytes, bytes} = body, content_type, headers}, task) do
+    send(task.caller, {task.tag, {:ready, body, content_type, headers}})
+    complete(task, bytes, content_type, headers)
   end
 
   defp deliver({:ok, body, content_type, headers}, task) do
@@ -394,19 +424,38 @@ defmodule Image.Plug.Renderer do
   end
 
   # Enumerating the stream is where libvips does the encode work.
+  # The chunks are kept only when `:on_complete` needs the whole body.
   defp send_chunks(stream, task) do
-    Enum.reduce_while(stream, :done, fn chunk, :done -> send_chunk(chunk, task) end)
+    Enum.reduce_while(stream, {:done, []}, fn chunk, {:done, kept} ->
+      send_chunk(chunk, kept, task)
+    end)
   rescue
     exception -> {:error, Exception.message(exception)}
   end
 
-  defp send_chunk(chunk, %{caller: caller, caller_monitor: caller_monitor, tag: tag}) do
+  defp send_chunk(chunk, kept, %{caller: caller, caller_monitor: caller_monitor, tag: tag} = task) do
     send(caller, {tag, {:chunk, chunk}})
 
     receive do
-      {^tag, :ack} -> {:cont, :done}
+      {^tag, :ack} -> {:cont, {:done, keep(chunk, kept, task)}}
       {:DOWN, ^caller_monitor, :process, _pid, _reason} -> {:halt, :caller_gone}
     end
+  end
+
+  defp keep(_chunk, kept, %{on_complete: nil}), do: kept
+  defp keep(chunk, kept, _task), do: [chunk | kept]
+
+  defp complete(%{on_complete: nil}, _body, _content_type, _headers) do
+    :ok
+  end
+
+  # `:on_complete` is host or cache code running after the response was
+  # sent; a raise in it must not crash the task's caller-facing work.
+  defp complete(%{on_complete: on_complete}, body, content_type, headers) do
+    on_complete.(body, content_type, headers)
+  rescue
+    exception ->
+      Logger.warning("image_plug: :on_complete failed: #{Exception.message(exception)}")
   end
 
   defp raised(exception) do

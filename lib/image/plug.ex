@@ -180,7 +180,11 @@ defmodule Image.Plug do
         end
 
       stop_metadata =
-        Map.merge(metadata, %{status: result.status, error_tag: error_tag(result)})
+        Map.merge(metadata, %{
+          status: result.status,
+          error_tag: error_tag(result),
+          cache: cache_status(result)
+        })
 
       :telemetry.execute(
         options.telemetry_prefix ++ [:request, :stop],
@@ -218,6 +222,13 @@ defmodule Image.Plug do
         options = Options.new!(Keyword.merge(defaults, app_config))
         :persistent_term.put(memo_key, options)
         options
+    end
+  end
+
+  defp cache_status(%Plug.Conn{} = conn) do
+    case Plug.Conn.get_resp_header(conn, "x-image-plug-cache") do
+      [status | _] -> status
+      [] -> nil
     end
   end
 
@@ -261,14 +272,78 @@ defmodule Image.Plug do
       if Image.Plug.Cache.fresh?(conn, cache.etag) do
         {:ok, send_not_modified(conn, cache)}
       else
-        context = %{image: image, meta: meta, metadata: normalised.output.metadata}
-
-        case run_encode(conn, normalised, image, meta, options, cache) do
-          {:ok, _} = ok -> ok
-          {:error, %Error{} = error} -> {:error, error, context}
-        end
+        serve(conn, normalised, image, meta, options, cache)
       end
     end
+  end
+
+  # Answers from the derivative cache when it holds this response, and
+  # renders it otherwise.
+  defp serve(conn, normalised, image, meta, options, cache) do
+    case cached(options, cache.etag) do
+      {:ok, body, entry} ->
+        conn = put_cache_status(conn, options, "hit")
+        {:ok, send_body(conn, body, entry.content_type, entry.headers, cache)}
+
+      :miss ->
+        render_and_send(conn, normalised, image, meta, options, cache)
+    end
+  end
+
+  defp render_and_send(conn, normalised, image, meta, options, cache) do
+    context = %{image: image, meta: meta, metadata: normalised.output.metadata}
+    conn = put_cache_status(conn, options, "miss")
+
+    case run_encode(conn, normalised, image, meta, options, cache) do
+      {:ok, _} = ok -> ok
+      {:error, %Error{} = error} -> {:error, error, context}
+    end
+  end
+
+  defp cached(%{derivative_cache: nil}, _key) do
+    :miss
+  end
+
+  defp cached(%{derivative_cache: module, derivative_cache_options: cache_options}, key) do
+    case module.get(key, cache_options) do
+      {:ok, body, entry} ->
+        {:ok, body, entry}
+
+      {:error, :not_found} ->
+        :miss
+
+      {:error, reason} ->
+        Logger.warning("image_plug: derivative cache lookup failed: #{inspect(reason)}")
+        :miss
+    end
+  end
+
+  # Stores a fully delivered render under its ETag. Runs in the render
+  # task, after the response has been sent.
+  defp cache_writer(%{derivative_cache: nil}, _key) do
+    nil
+  end
+
+  defp cache_writer(%{derivative_cache: module, derivative_cache_options: cache_options}, key) do
+    fn body, content_type, headers ->
+      entry = %{content_type: content_type, headers: headers}
+
+      case module.put(key, body, entry, cache_options) do
+        :ok ->
+          :ok
+
+        {:error, reason} ->
+          Logger.warning("image_plug: derivative cache write failed: #{inspect(reason)}")
+      end
+    end
+  end
+
+  defp put_cache_status(conn, %{derivative_cache: nil}, _status) do
+    conn
+  end
+
+  defp put_cache_status(conn, _options, status) do
+    Plug.Conn.put_resp_header(conn, "x-image-plug-cache", status)
   end
 
   # Info-document requests (currently only IIIF Image API 3.0
@@ -357,13 +432,14 @@ defmodule Image.Plug do
       end
     end
 
-    with {:ok, body, content_type, extra_headers} <- render(render, conn, options) do
+    with {:ok, body, content_type, extra_headers} <-
+           render(render, conn, options, on_complete: cache_writer(options, cache.etag)) do
       {:ok, send_body(conn, body, content_type, extra_headers, cache)}
     end
   end
 
-  defp render(fun, conn, options) do
-    Renderer.run(fun, renderer: options.renderer, timeout: remaining_time(conn))
+  defp render(fun, conn, options, extra \\ []) do
+    Renderer.run(fun, [renderer: options.renderer, timeout: remaining_time(conn)] ++ extra)
   end
 
   defp remaining_time(%Plug.Conn{private: %{image_plug_deadline: deadline}}) do
@@ -514,6 +590,14 @@ defmodule Image.Plug do
     |> put_content_type(content_type)
     |> Plug.Conn.send_chunked(200)
     |> stream_chunks(stream)
+  end
+
+  defp send_body(conn, {:file, path}, content_type, extra_headers, cache) do
+    conn
+    |> put_cache_headers(cache)
+    |> put_extra_headers(extra_headers)
+    |> put_content_type(content_type)
+    |> Plug.Conn.send_file(200, path)
   end
 
   defp send_body(conn, {:bytes, bytes}, content_type, extra_headers, cache) do

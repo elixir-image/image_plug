@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.Renderer` runs every render in a supervised task, at most `config :image_plug, :max_concurrency` at once, with the rest queued; a host can own it with `runtime: false`. Hosts pick a renderer per mount with `:renderer`.
 
+* A derivative cache: `:derivative_cache` stores each complete render under its ETag and answers repeats without libvips. `Image.Plug.DerivativeCache.File` keeps entries on disk under `:max_bytes` with a supervised janitor.
+
 * `Image.Plug.VariantStore.ETS.child_spec/1` lets a host that uses `runtime: false` start the variant table's owner in its own tree.
 
 ### Changed

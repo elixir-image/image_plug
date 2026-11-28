@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **Derivative cache** — an opt-in `:derivative_cache` behaviour keyed by the response ETag, with a bounded on-disk default and a supervised, host-ownable janitor. Decided 2026-11-28 (Mishka item 7).
-
 * [ ] **Honour IIIF `upscale?`** — the IIIF parser sets `Resize.upscale?: false` for sizes without `^`, but the interpreter ignores it, so `!w,h` can upscale. Found 2026-11-28.
 
 * [ ] **Variants from other providers** — Cloudinary `t_<name>` and ImageKit `n-<name>` name server-side transformations but are refused; they could resolve against the variant store, which needs a provider result that chains a variant with other ops. Found 2026-11-28.
@@ -25,6 +23,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Derivative cache** — `:derivative_cache` stores complete renders under their ETag; `DerivativeCache.File` with a supervised LRU janitor. 2026-11-28, unreleased.
 
 * [x] **Render outside the request process** — `Image.Plug.Renderer` runs renders in supervised tasks under `:max_concurrency`; `:request_timeout` is enforced (503 waiting, 504 rendering). 2026-11-28, unreleased.
 

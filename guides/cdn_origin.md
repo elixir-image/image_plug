@@ -215,6 +215,8 @@ A few things worth knowing before pointing real traffic at this:
 
 * **`request_timeout`.** Per-request budget (default 10 seconds) covering the wait for a render slot, the render and the streaming of the body. A request still waiting for a slot gets a 503 with `retry-after: 1`; a render still running gets a 504 and its task is stopped. Neither falls back to the source, whatever `:on_error` says. If your CDN has a shorter idle timeout than this, set the two to match.
 
+* **Derivative cache.** Behind a CDN, the CDN is the cache and `Image.Plug` sees each URL roughly once per edge. Without one, set `derivative_cache: Image.Plug.DerivativeCache.File` and `config :image_plug, :derivative_cache, dir: ..., max_bytes: ...` so that repeat requests are served from disk without libvips.
+
 * **`max_concurrency`.** `config :image_plug, max_concurrency: n` (default: the number of schedulers) caps how many renders run at once, which bounds libvips memory under a burst of cold-cache requests.
 
 * **Origin scaling.** A single `image_plug` node serves an unbounded URL space — each unique transformed URL is a one-time cost, then the CDN takes over. Capacity planning is "how many *unique* transform requests per second do I expect during cold-cache periods", not "how many image requests per second total". The latter number is bounded by your CDN's bandwidth, not your origin's.

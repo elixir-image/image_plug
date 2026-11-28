@@ -123,6 +123,7 @@ defmodule Image.Plug.MixProject do
         "Cloudflare provider": ~r/^Image\.Plug\.Provider\.Cloudflare/,
         "Default source resolvers": ~r/^Image\.Plug\.SourceResolver\.[A-Z]/,
         "Default variant stores": ~r/^Image\.Plug\.VariantStore\.[A-Z]/,
+        "Derivative cache": ~r/^Image\.Plug\.DerivativeCache/,
         Internals: ~r/^Image\.Plug\./
       ]
     ]

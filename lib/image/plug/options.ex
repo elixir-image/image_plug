@@ -40,6 +40,8 @@ defmodule Image.Plug.Options do
           max_source_pixels: pos_integer(),
           request_timeout: pos_integer(),
           renderer: atom(),
+          derivative_cache: module() | nil,
+          derivative_cache_options: keyword(),
           telemetry_prefix: [atom(), ...],
           signing: signing_options()
         }
@@ -56,6 +58,8 @@ defmodule Image.Plug.Options do
             max_source_pixels: 250_000_000,
             request_timeout: 10_000,
             renderer: Image.Plug.Renderer,
+            derivative_cache: nil,
+            derivative_cache_options: [],
             telemetry_prefix: [:image_plug],
             signing: nil
 
@@ -107,6 +111,12 @@ defmodule Image.Plug.Options do
     mount's renders. Defaults to `Image.Plug.Renderer`, which the
     `:image_plug` application starts.
 
+  * `:derivative_cache` — `{module, options}` (or a bare module) for an
+    `Image.Plug.DerivativeCache` that stores rendered responses under
+    their ETag and answers repeat requests without libvips, such as
+    `{Image.Plug.DerivativeCache.File, dir: "/var/cache/image_plug"}`.
+    Defaults to `nil`, no cache.
+
   * `:telemetry_prefix` — list of atoms prepended to telemetry event
     names. Defaults to `[:image_plug]`.
 
@@ -145,6 +155,8 @@ defmodule Image.Plug.Options do
       Keyword.get(options, :variant_store, {Image.Plug.VariantStore.ETS, []})
       |> normalise_module!(:variant_store)
 
+    {cache_mod, cache_opts} = derivative_cache!(Keyword.get(options, :derivative_cache))
+
     on_error = Keyword.get(options, :on_error, :auto)
     validate_on_error!(on_error)
 
@@ -160,6 +172,8 @@ defmodule Image.Plug.Options do
       max_source_pixels: positive_integer!(options, :max_source_pixels, 250_000_000),
       request_timeout: positive_integer!(options, :request_timeout, 10_000),
       renderer: renderer!(Keyword.get(options, :renderer, Image.Plug.Renderer)),
+      derivative_cache: cache_mod,
+      derivative_cache_options: cache_opts,
       telemetry_prefix: Keyword.get(options, :telemetry_prefix, [:image_plug]),
       signing: validate_signing!(Keyword.get(options, :signing))
     }
@@ -173,6 +187,22 @@ defmodule Image.Plug.Options do
       other ->
         raise ArgumentError,
               "Image.Plug: #{inspect(key)} must be a positive integer, got: #{inspect(other)}"
+    end
+  end
+
+  defp derivative_cache!(nil) do
+    {nil, []}
+  end
+
+  defp derivative_cache!(value) do
+    {module, cache_options} = normalise_module!(value, :derivative_cache)
+
+    if Code.ensure_loaded?(module) and function_exported?(module, :get, 2) and
+         function_exported?(module, :put, 4) do
+      {module, cache_options}
+    else
+      raise ArgumentError,
+            "Image.Plug: :derivative_cache #{inspect(module)} must implement Image.Plug.DerivativeCache"
     end
   end
 

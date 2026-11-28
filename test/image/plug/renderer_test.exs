@@ -198,6 +198,67 @@ defmodule Image.Plug.RendererTest do
     assert Enum.to_list(stream) == []
   end
 
+  describe ":on_complete" do
+    defp reporting(test) do
+      fn body, content_type, headers ->
+        send(test, {:completed, IO.iodata_to_binary(body), content_type, headers})
+      end
+    end
+
+    test "receives a buffered body", %{renderer: renderer} do
+      assert {:ok, {:bytes, "abc"}, _, _} =
+               Renderer.run(fn -> {:ok, {:bytes, "abc"}, "image/png", [{"x", "y"}]} end,
+                 renderer: renderer,
+                 timeout: 1_000,
+                 on_complete: reporting(self())
+               )
+
+      assert_receive {:completed, "abc", "image/png", [{"x", "y"}]}
+    end
+
+    test "receives the whole of a streamed body once it is delivered", %{renderer: renderer} do
+      fun = fn -> {:ok, {:stream, ["a", "b", "c"]}, "image/webp", []} end
+
+      assert {:ok, {:stream, stream}, _, _} =
+               Renderer.run(fun,
+                 renderer: renderer,
+                 timeout: 1_000,
+                 on_complete: reporting(self())
+               )
+
+      refute_received {:completed, _, _, _}
+      assert Enum.join(stream) == "abc"
+      assert_receive {:completed, "abc", "image/webp", []}
+    end
+
+    test "is not called for an error or a stream cut short", %{renderer: renderer} do
+      options = [renderer: renderer, timeout: 150, on_complete: reporting(self())]
+
+      assert {:error, _} =
+               Renderer.run(fn -> {:error, Error.new(:pipeline_failed, "x")} end, options)
+
+      slow = Stream.map(1..10, fn n -> Process.sleep(40) && "c#{n}" end)
+
+      {:ok, {:stream, stream}, _, _} =
+        Renderer.run(fn -> {:ok, {:stream, slow}, "image/png", []} end, options)
+
+      Stream.run(stream)
+
+      refute_receive {:completed, _, _, _}, 100
+    end
+
+    test "a raise in it does not affect the response", %{renderer: renderer} do
+      assert {:ok, {:bytes, "abc"}, _, _} =
+               Renderer.run(fn -> {:ok, {:bytes, "abc"}, "image/png", []} end,
+                 renderer: renderer,
+                 timeout: 1_000,
+                 on_complete: fn _, _, _ -> raise "cache down" end
+               )
+
+      eventually_idle(renderer)
+    end
+  end
+
   test "returns :internal when the renderer is not running" do
     assert {:error, %Error{tag: :internal, message: message}} =
              run(fn -> {:ok, {:bytes, ""}, "image/png", []} end, :no_such_renderer)

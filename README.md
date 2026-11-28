@@ -145,6 +145,7 @@ For server-rendered components — `<.image>` and `<.picture>` — see the compa
 | `:max_source_pixels` | `250_000_000` | Largest source image that will be decoded; larger sources get a 413. |
 | `:request_timeout` | `10_000` | Budget in ms for waiting for a render slot, rendering and streaming; 503 if still waiting, 504 if still rendering. |
 | `:renderer` | `Image.Plug.Renderer` | The `Image.Plug.Renderer` that runs this mount's renders. |
+| `:derivative_cache` | `nil` | `{module, opts}` for an `Image.Plug.DerivativeCache` that answers repeat requests without libvips. |
 | `:telemetry_prefix` | `[:image_plug]` | Atom list prepended to telemetry event names. |
 
 The provider's own options (passed in the `{module, opts}` tuple) include the mount path. Set `mount:` to the path prefix `Image.Plug` should serve — for example `{Image.Plug.Provider.Cloudflare, mount: "/img"}`. When mounted in a Phoenix endpoint ahead of your router, requests outside that prefix pass through to the router untouched; see [Mounting in Phoenix](https://hexdocs.pm/image_plug/usage.html#mounting-in-phoenix).
@@ -171,7 +172,7 @@ children = [
 ]
 ```
 
-With `runtime: false`, also list `Image.Plug.VariantStore.ETS` (it owns the variant table) if you use named variants. See `Image.Plug.Renderer` for the timeout rules.
+With `runtime: false`, also list `Image.Plug.VariantStore.ETS` (it owns the variant table) if you use named variants, and `{Image.Plug.DerivativeCache.File, dir: ...}` if you use the file derivative cache. See `Image.Plug.Renderer` for the timeout rules.
 
 ## Error policy
 
@@ -212,6 +213,22 @@ Every successful response carries:
 * `Vary: Accept` so the cache differentiates between content-negotiated formats.
 
 Conditional GET via `If-None-Match` returns 304 without invoking libvips.
+
+### Derivative cache
+
+When nothing caches in front of `Image.Plug` (a self-hosted site with no CDN, say), every new request decodes and encodes again. A derivative cache stores each rendered response under its ETag and answers repeats without libvips:
+
+```elixir
+# config/runtime.exs
+config :image_plug, :derivative_cache,
+  dir: "/var/cache/image_plug",
+  max_bytes: 2_000_000_000
+
+# endpoint
+plug Image.Plug, ..., derivative_cache: Image.Plug.DerivativeCache.File
+```
+
+Only complete, successful renders are stored; the key covers the source's identity, the normalised pipeline and the negotiated format, so a changed source or a different `Accept` gets its own entry. Responses carry `x-image-plug-cache: hit` or `miss`. When `config :image_plug, :derivative_cache` names a `:dir` the application starts a janitor that keeps the directory under `:max_bytes`, evicting the least recently used entries; with `runtime: false`, list `{Image.Plug.DerivativeCache.File, dir: ..., max_bytes: ...}` in your supervision tree instead. See `Image.Plug.DerivativeCache` to plug in another store.
 
 ## License
 
