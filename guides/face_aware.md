@@ -70,12 +70,12 @@ Add `:image_vision` to your dependencies:
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.1"},
-    {:image_vision, "~> 0.3"},
+    {:image_plug, "~> 0.2.1"},
+    {:image_vision, "~> 0.4.0"},
     # image_vision's ML stack:
     {:ortex, "~> 0.1"},
-    {:nx, "~> 0.10"},
-    {:exla, "~> 0.10"}
+    {:nx, "~> 0.12"},
+    {:exla, "~> 0.12"}
   ]
 end
 ```

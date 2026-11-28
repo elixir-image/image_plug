@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **No charset on image content types** — image responses carry `content-type: image/avif; charset=utf-8`. Drop the charset.
-
 * [ ] **README install version** — the README installs `"~> 0.1"`; point it at the current release.
 
 * [ ] **Honour IIIF `upscale?`** — the IIIF parser sets `Resize.upscale?: false` for sizes without `^`, but the interpreter ignores it, so `!w,h` can upscale. Found 2026-11-28.
@@ -29,6 +27,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **No charset on image content types** — only `text/*` keeps `charset=utf-8`; Cloudflare output-only options no longer pass through as JPEG. 2026-11-28, unreleased.
 
 * [x] **Hosted variants with the `File` resolver** — the file resolver serves hosted image ids as paths, ids may contain `/`, and `Composite` falls back to it. 2026-11-28, unreleased.
 

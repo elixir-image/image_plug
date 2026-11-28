@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudflare URLs whose options set only the output (`format=webp`, `format=json`, `quality=60`) are no longer ignored and served as JPEG.
 
+* The README and guides install `{:image_plug, "~> 0.2.1"}` instead of `"~> 0.1"`, and the face-aware guide names `image_vision ~> 0.4.0` with its `nx`/`exla ~> 0.12` floor.
+
 ## [v0.2.1] — 2026-08-19
 
 ### Added

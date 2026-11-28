@@ -25,7 +25,7 @@ Add `:image_plug` to your dependencies:
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.1"},
+    {:image_plug, "~> 0.2.1"},
     {:req, "~> 0.5"}  # optional, for the HTTP source resolver
   ]
 end
