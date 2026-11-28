@@ -56,4 +56,195 @@ defmodule Image.Plug.SourceResolver.FileTest do
                FileResolver.load(source, root: "test/fixtures/images")
     end
   end
+
+  # Builds a root holding `site/media/a.jpg`, `site/media/2026/b.jpg`
+  # and `site/forms/cv.jpg`, plus a directory outside the root.
+  defp build_tree(tmp_dir) do
+    root = Path.join(tmp_dir, "root")
+    outside = Path.join(tmp_dir, "outside")
+
+    for dir <- ["site/media/2026", "site/forms"] do
+      File.mkdir_p!(Path.join(root, dir))
+    end
+
+    File.mkdir_p!(outside)
+
+    for file <- ["site/media/a.jpg", "site/media/2026/b.jpg", "site/forms/cv.jpg"] do
+      File.cp!(Path.join(@fixtures, "sample.jpg"), Path.join(root, file))
+    end
+
+    File.cp!(Path.join(@fixtures, "sample.jpg"), Path.join(outside, "secret.jpg"))
+
+    %{root: root, outside: outside}
+  end
+
+  defp load(path, options) do
+    {:ok, source} = Source.path(path)
+    FileResolver.load(source, options)
+  end
+
+  describe ":allowed_formats" do
+    @describetag :tmp_dir
+
+    test "refuses an SVG under the default allow-list, whatever it is called",
+         %{tmp_dir: tmp_dir} do
+      svg = ~s(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>)
+
+      for name <- ["vector.svg", "disguised.jpg"] do
+        File.write!(Path.join(tmp_dir, name), svg)
+
+        assert {:error, %Error{tag: :unsupported_source_format, details: %{format: :svg}}} =
+                 load("/" <> name, root: tmp_dir)
+      end
+    end
+
+    test "refuses a PDF under the default allow-list", %{tmp_dir: tmp_dir} do
+      File.write!(
+        Path.join(tmp_dir, "doc.pdf"),
+        "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n1 0 obj\n<<>>\nendobj\n"
+      )
+
+      assert {:error, %Error{tag: :unsupported_source_format}} =
+               load("/doc.pdf", root: tmp_dir)
+    end
+
+    test "serves an SVG when the host allows it", %{tmp_dir: tmp_dir} do
+      svg = ~s(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>)
+      File.write!(Path.join(tmp_dir, "vector.svg"), svg)
+
+      assert {:ok, _image, %{content_type: "image/svg+xml"}} =
+               load("/vector.svg", root: tmp_dir, allowed_formats: [:svg])
+    end
+
+    test "refuses TIFF by default and serves it when allowed", %{tmp_dir: tmp_dir} do
+      {:ok, _} =
+        Image.write(Image.open!(Path.join(@fixtures, "sample.jpg")), Path.join(tmp_dir, "a.tif"))
+
+      assert {:error, %Error{tag: :unsupported_source_format}} = load("/a.tif", root: tmp_dir)
+      assert {:ok, _image, _meta} = load("/a.tif", root: tmp_dir, allowed_formats: [:tiff])
+    end
+
+    test "takes the content type from the bytes, not the extension", %{tmp_dir: tmp_dir} do
+      File.cp!(Path.join(@fixtures, "sample.png"), Path.join(tmp_dir, "actually_png.jpg"))
+
+      assert {:ok, _image, %{content_type: "image/png"}} =
+               load("/actually_png.jpg", root: tmp_dir)
+    end
+
+    test "rejects a malformed allow-list" do
+      assert {:error, %Error{tag: :invalid_option}} =
+               load("/sample.jpg", root: @fixtures, allowed_formats: [:bmp])
+    end
+  end
+
+  describe ":allowed_paths" do
+    @describetag :tmp_dir
+
+    test "serves paths that match a glob", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+
+      for path <- ["/site/media/a.jpg", "/site/media/2026/b.jpg"] do
+        assert {:ok, _image, _meta} = load(path, root: root, allowed_paths: ["*/media/**"])
+      end
+    end
+
+    test "refuses paths that match no pattern with a 403 tag", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+
+      assert {:error, %Error{tag: :source_not_allowed}} =
+               load("/site/forms/cv.jpg", root: root, allowed_paths: ["*/media/**"])
+
+      assert Error.status(:source_not_allowed) == 403
+    end
+
+    test "refuses a disallowed path before checking that it exists", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+
+      assert {:error, %Error{tag: :source_not_allowed}} =
+               load("/site/forms/missing.jpg", root: root, allowed_paths: ["*/media/**"])
+    end
+
+    test "matches `*` within one segment only", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+
+      assert {:ok, _image, _meta} =
+               load("/site/media/a.jpg", root: root, allowed_paths: ["site/media/*.jpg"])
+
+      assert {:error, %Error{tag: :source_not_allowed}} =
+               load("/site/media/2026/b.jpg", root: root, allowed_paths: ["site/media/*.jpg"])
+    end
+
+    test "accepts a regex", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+      options = [root: root, allowed_paths: [~r{\A[^/]+/media/}]]
+
+      assert {:ok, _image, _meta} = load("/site/media/a.jpg", options)
+      assert {:error, %Error{tag: :source_not_allowed}} = load("/site/forms/cv.jpg", options)
+    end
+
+    test "rejects a malformed allow-list", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+
+      assert {:error, %Error{tag: :invalid_option}} =
+               load("/site/media/a.jpg", root: root, allowed_paths: "*/media/**")
+    end
+  end
+
+  describe "symlinks" do
+    @describetag :tmp_dir
+
+    test "refuses a file symlink that points outside the root", %{tmp_dir: tmp_dir} do
+      %{root: root, outside: outside} = build_tree(tmp_dir)
+      File.ln_s!(Path.join(outside, "secret.jpg"), Path.join(root, "link.jpg"))
+
+      assert {:error, %Error{tag: :source_not_allowed}} = load("/link.jpg", root: root)
+    end
+
+    test "refuses a directory symlink that points outside the root", %{tmp_dir: tmp_dir} do
+      %{root: root, outside: outside} = build_tree(tmp_dir)
+      File.ln_s!(outside, Path.join(root, "dirlink"))
+
+      assert {:error, %Error{tag: :source_not_allowed}} =
+               load("/dirlink/secret.jpg", root: root)
+    end
+
+    test "refuses a relative symlink that climbs out of the root", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+      File.ln_s!("../../outside/secret.jpg", Path.join(root, "site/climb.jpg"))
+
+      assert {:error, %Error{tag: :source_not_allowed}} = load("/site/climb.jpg", root: root)
+    end
+
+    test "serves a symlink whose target is inside the root", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+      File.ln_s!("media/a.jpg", Path.join(root, "site/alias.jpg"))
+
+      assert {:ok, _image, _meta} = load("/site/alias.jpg", root: root)
+    end
+
+    test "matches :allowed_paths against where a symlink leads", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+      File.ln_s!("../forms/cv.jpg", Path.join(root, "site/media/cv.jpg"))
+
+      assert {:error, %Error{tag: :source_not_allowed}} =
+               load("/site/media/cv.jpg", root: root, allowed_paths: ["*/media/**"])
+    end
+
+    test "accepts a root that is itself a symlink", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+      root_link = Path.join(tmp_dir, "root_link")
+      File.ln_s!(root, root_link)
+
+      assert {:ok, _image, _meta} =
+               load("/site/media/a.jpg", root: root_link, allowed_paths: ["*/media/**"])
+    end
+
+    test "refuses a symlink loop", %{tmp_dir: tmp_dir} do
+      %{root: root} = build_tree(tmp_dir)
+      File.ln_s!("loop_b.jpg", Path.join(root, "loop_a.jpg"))
+      File.ln_s!("loop_a.jpg", Path.join(root, "loop_b.jpg"))
+
+      assert {:error, %Error{tag: :source_not_allowed}} = load("/loop_a.jpg", root: root)
+    end
+  end
 end

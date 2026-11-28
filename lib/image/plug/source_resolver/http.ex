@@ -15,6 +15,14 @@ defmodule Image.Plug.SourceResolver.HTTP do
     (only sensible when this resolver sits behind a host-supplied
     auth/auditing layer).
 
+  * `:allowed_formats` — the source formats the resolver will decode,
+    as a list of `t:Image.Plug.SourceFormat.format/0` atoms, or `:any`.
+    Defaults to `Image.Plug.SourceFormat.default_formats/0`, the raster
+    formats browsers and phones produce. The format is identified from
+    the loader libvips chose, by content rather than by URL, and a
+    source in any other format is refused with
+    `:unsupported_source_format` before its pixels are decoded.
+
   * `:timeout` — milliseconds to wait between chunks. Defaults to
     `5_000` (the `Image.from_req_stream/2` default).
 
@@ -37,28 +45,19 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   @behaviour Image.Plug.SourceResolver
 
-  alias Image.Plug.{Error, Source}
-
-  @content_types %{
-    ".jpg" => "image/jpeg",
-    ".jpeg" => "image/jpeg",
-    ".png" => "image/png",
-    ".webp" => "image/webp",
-    ".avif" => "image/avif",
-    ".gif" => "image/gif",
-    ".svg" => "image/svg+xml",
-    ".tif" => "image/tiff",
-    ".tiff" => "image/tiff",
-    ".heic" => "image/heic"
-  }
+  alias Image.Plug.{Error, Source, SourceFormat}
 
   @impl Image.Plug.SourceResolver
   def load(%Source{kind: :url, ref: url}, options) when is_binary(url) do
+    allowed_formats = Keyword.get(options, :allowed_formats, SourceFormat.default_formats())
+
     with :ok <- ensure_req_loaded(),
          :ok <- ensure_host_allowed(url, Keyword.fetch!(options, :allowed_hosts)),
-         {:ok, image} <- open_stream(url, options) do
+         {:ok, image} <- open_stream(url, options),
+         {:ok, format} <- SourceFormat.loaded(image),
+         :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
       meta = %{
-        content_type: content_type_for(url),
+        content_type: SourceFormat.content_type(format),
         etag_seed: :crypto.hash(:sha256, url),
         byte_size: 0
       }
@@ -118,10 +117,5 @@ defmodule Image.Plug.SourceResolver.HTTP do
            details: %{url: url, reason: inspect(reason)}
          )}
     end
-  end
-
-  defp content_type_for(url) do
-    ext = url |> URI.parse() |> Map.get(:path, "") |> Path.extname() |> String.downcase()
-    Map.get(@content_types, ext, "application/octet-stream")
   end
 end

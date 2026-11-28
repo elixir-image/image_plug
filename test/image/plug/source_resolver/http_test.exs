@@ -52,4 +52,33 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
     assert {:error, %Error{tag: :source_fetch_error}} =
              HTTP.load(source, allowed_hosts: :any)
   end
+
+  describe ":allowed_formats" do
+    @svg ~s(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>)
+
+    defp serve_svg(bypass) do
+      Bypass.expect_once(bypass, "GET", "/photo.jpg", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("image/jpeg")
+        |> Plug.Conn.resp(200, @svg)
+      end)
+    end
+
+    test "refuses an SVG under the default allow-list, whatever the URL says",
+         %{bypass: bypass, port: port} do
+      serve_svg(bypass)
+      {:ok, source} = Source.url("http://localhost:#{port}/photo.jpg")
+
+      assert {:error, %Error{tag: :unsupported_source_format, details: %{format: :svg}}} =
+               HTTP.load(source, allowed_hosts: ["localhost"])
+    end
+
+    test "serves an SVG when the host allows it", %{bypass: bypass, port: port} do
+      serve_svg(bypass)
+      {:ok, source} = Source.url("http://localhost:#{port}/photo.jpg")
+
+      assert {:ok, _image, %{content_type: "image/svg+xml"}} =
+               HTTP.load(source, allowed_hosts: ["localhost"], allowed_formats: [:svg])
+    end
+  end
 end

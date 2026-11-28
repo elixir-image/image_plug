@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `:max_pixels` is now enforced: a resize, pad, border, rotation or overlay size that would exceed it gets a 413 `:output_too_large` before libvips allocates, in every provider grammar. A new `:max_source_pixels` option (default 250 MP) refuses oversized sources the same way.
 
+* `SourceResolver.File` gains `:allowed_paths` (globs or regexes) and both resolvers gain `:allowed_formats`, which identifies formats by content and defaults to raster formats, so SVG and PDF are refused. The File resolver now also refuses symlinks that lead outside its root, as documented.
+
 ## [v0.2.1] — 2026-08-19
 
 ### Added

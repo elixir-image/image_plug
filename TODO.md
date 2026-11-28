@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **Enforce `:max_pixels`** — the limit is documented but never checked: `width=20000,height=20000` on a 480×260 source returned 20000×10833. Refuse every size-setting op (resize, pad, border, rotate, overlay size) with a 413 before libvips runs it, in every provider grammar, and bound the decoded source too.
-
 * [ ] **`File` resolver allow-lists** — the resolver serves anything under its root and decodes PDF and SVG, so a host's visitor uploads can be transformed and served. Add path-pattern and format allow-lists, defaulting to raster formats.
 
 * [ ] **Strip metadata in the production fallback** — the `:fallback_to_source` response re-encodes with `metadata: :keep`, so GPS data can ship. Follow the same metadata policy as normal responses.
@@ -15,6 +13,10 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **No charset on image content types** — image responses carry `content-type: image/avif; charset=utf-8`. Drop the charset.
 
 * [ ] **README install version** — the README installs `"~> 0.1"`; point it at the current release.
+
+* [ ] **Honour IIIF `upscale?`** — the IIIF parser sets `Resize.upscale?: false` for sizes without `^`, but the interpreter ignores it, so `!w,h` can upscale. Found 2026-11-28.
+
+* [ ] **Enforce `:request_timeout`** — documented as a per-request budget but never checked. Enforcing it needs libvips work outside the request process, so it follows the Mishka item 8 decision. Found 2026-11-28.
 
 * [ ] **ICC profile aliases** — `Image.to_colorspace/3` works through a directly constructed `Ops.IccTransform{profile, intent}`, but URL tokens like `cs_adobergb1998` still return `:unsupported_option` because custom ICC paths are deliberately never synthesised from URL strings. An application-level `:icc_aliases` option could map known tokens to local profile paths.
 
@@ -29,3 +31,7 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Auto-quality model** — a content-aware quality picker for Cloudinary `q_auto`. Out of scope for `Image`; would need a calibrated heuristic.
 
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
+
+## Done
+
+* [x] **Enforce `:max_pixels`** — size-setting ops are refused with a 413 before libvips runs them, and `:max_source_pixels` bounds sources. 2026-11-28, unreleased.

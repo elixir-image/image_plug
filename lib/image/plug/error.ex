@@ -22,6 +22,7 @@ defmodule Image.Plug.Error do
           | :variant_not_found
           | :variant_already_exists
           | :source_not_found
+          | :source_not_allowed
           | :source_fetch_error
           | :source_too_large
           | :unsupported_source_format
@@ -113,6 +114,7 @@ defmodule Image.Plug.Error do
   def status(:variant_not_found), do: 404
   def status(:variant_already_exists), do: 409
   def status(:source_not_found), do: 404
+  def status(:source_not_allowed), do: 403
   def status(:source_fetch_error), do: 502
   def status(:source_too_large), do: 413
   def status(:unsupported_source_format), do: 415

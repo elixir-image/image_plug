@@ -39,7 +39,28 @@ A request to `/img/cdn-cgi/image/width=600/cat.jpg` reads `/var/lib/image-upload
 
 ### Configuration
 
-* `:root` (required) — absolute path to the directory under which source files live. Must exist at boot time. Symlinks pointing outside the root are rejected at request time. Path traversal (`..` segments) is blocked at two levels: `Image.Plug.Source.path/1` rejects them before the source even reaches the resolver, and the resolver re-validates that the canonical resolved path is still inside the root.
+* `:root` (required) — absolute path to the directory under which source files live.
+
+* `:allowed_paths` — the paths under the root that may be served: a list of globs or regexes matched against the path relative to the root, or `:any` (the default). In a glob, `*` matches within one path segment, `**` across segments and `?` one character. A path that matches no pattern is refused with `:source_not_allowed` (403) before the file is touched.
+
+* `:allowed_formats` — the source formats that will be decoded: a list of `Image.Plug.SourceFormat` format atoms, or `:any`. The default is JPEG, PNG, WebP, AVIF, HEIF and GIF. The format is identified from the file's bytes, not its extension, so an SVG or PDF named `photo.jpg` is still refused, with `:unsupported_source_format` (415). Overlay sources (`draw=` and the equivalents) go through the same check, so add `:svg` here if you composite SVG watermarks.
+
+### Serving only part of the root
+
+When the root holds files that must never be served, such as visitor form uploads beside the public media, list what may be served. With uploads laid out as `<site>/media/...` and `<site>/forms/...`:
+
+```elixir
+source_resolver:
+  {Image.Plug.SourceResolver.File,
+   root: "/var/lib/uploads",
+   allowed_paths: ["*/media/**"]}
+```
+
+`/site/media/a.jpg` and `/site/media/2026/b.jpg` are served; `/site/forms/cv.pdf` is refused with a 403 whether or not it exists.
+
+### Path traversal and symlinks
+
+`Image.Plug.Source.path/1` rejects `..` segments before the source reaches the resolver, and the resolver checks that the expanded path is inside the root. It then resolves every symlink in the path and refuses one whose real location is outside the real root, and it opens the resolved file. `:allowed_paths` is matched against the resolved location, so a symlink cannot lead from an allowed directory into a disallowed one.
 
 ### Choosing the right `:root`
 
@@ -102,6 +123,8 @@ A request to `/img/cdn-cgi/image/width=600/https%3A%2F%2Fassets.example.com%2Fca
 ### Configuration
 
 * `:allowed_hosts` (required) — a list of hostname strings the resolver will fetch from. Hosts not on the list are rejected with `:invalid_option`. Pass `:any` to disable the allow-list (only sensible when this resolver sits behind a host-supplied auth/auditing layer).
+
+* `:allowed_formats` — as for the file resolver: the source formats that will be decoded, defaulting to JPEG, PNG, WebP, AVIF, HEIF and GIF. The body streams straight into libvips, so the format is checked against the loader libvips picked, after the header is read and before any pixels are decoded.
 
 * `:timeout` — milliseconds to wait between chunks. Defaults to `5_000`.
 
