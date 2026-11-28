@@ -74,7 +74,24 @@ defmodule Image.Plug.Renderer.LimiterTest do
 
     Process.exit(a, :kill)
 
+    # The limiter learns of the exit from a monitor message, which may
+    # arrive after a new request, so wait for it to free the slot.
+    eventually_active(limiter, 1)
     assert {_c, :granted} = holder(limiter)
+  end
+
+  defp eventually_active(limiter, count, attempts \\ 50) do
+    case Limiter.stats(limiter) do
+      %{active: ^count} ->
+        :ok
+
+      stats when attempts == 0 ->
+        flunk("expected #{count} active slots, got #{inspect(stats)}")
+
+      _stats ->
+        Process.sleep(5)
+        eventually_active(limiter, count, attempts - 1)
+    end
   end
 
   test "skips a waiter that exited before its turn", %{limiter: limiter} do

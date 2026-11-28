@@ -94,6 +94,23 @@ defmodule Image.Plug.RendererTest do
     eventually_idle(renderer)
   end
 
+  test "answers :request_timeout, not :overloaded, when no time is left", %{renderer: renderer} do
+    test = self()
+
+    assert {:error, %Error{tag: :request_timeout}} =
+             run(
+               fn ->
+                 send(test, :ran)
+                 {:ok, {:bytes, ""}, "image/png", []}
+               end,
+               renderer,
+               0
+             )
+
+    refute_receive :ran, 50
+    assert %{active: 0} = stats(renderer)
+  end
+
   @tag max_concurrency: 1
   test "answers :overloaded when no slot frees in time", %{renderer: renderer} do
     test = self()
@@ -116,7 +133,7 @@ defmodule Image.Plug.RendererTest do
     assert_receive :holding
 
     assert {:error, %Error{tag: :overloaded}} =
-             run(fn -> {:ok, {:bytes, ""}, "image/png", []} end, renderer, 50)
+             run(fn -> {:ok, {:bytes, ""}, "image/png", []} end, renderer, 300)
 
     Process.exit(blocker, :kill)
   end

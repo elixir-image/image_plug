@@ -27,7 +27,9 @@ defmodule Image.Plug.Provider.IIIF do
 
   * `<size>` is `max` | `^max` | `<w>,` | `,<h>` | `<w>,<h>` |
     `!<w>,<h>` | `pct:<n>` and any of those forms with the `^` upscale
-    prefix.
+    prefix. Without `^` the image is never made larger than the
+    region: `!<w>,<h>` stops at the region's own size, and the other
+    forms answer 400 when they would exceed it.
 
   * `<rotation>` is any number `0..360`, optionally prefixed with `!`
     for mirror-then-rotate. Decimal angles are accepted.

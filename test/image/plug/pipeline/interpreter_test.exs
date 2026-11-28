@@ -419,4 +419,82 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.width(resized) == 2000
     end
   end
+
+  describe "Resize with upscale?: false" do
+    # The fixture is 640×480.
+    defp run_without_upscale(resize, options \\ []) do
+      image = Image.open!(@fixture)
+
+      Pipeline.new()
+      |> Pipeline.append(%{resize | upscale?: false})
+      |> Interpreter.execute(image, options)
+    end
+
+    test "a fit-within box larger than the image returns the image at its own size" do
+      assert {:ok, resized} =
+               run_without_upscale(%Ops.Resize{width: 2000, height: 2000, fit: :contain})
+
+      assert {Image.width(resized), Image.height(resized)} == {640, 480}
+    end
+
+    test "a fit-within box smaller than the image still scales down" do
+      assert {:ok, resized} =
+               run_without_upscale(%Ops.Resize{width: 320, height: 320, fit: :contain})
+
+      assert {Image.width(resized), Image.height(resized)} == {320, 240}
+    end
+
+    test "a huge fit-within box is not refused by :max_pixels" do
+      assert {:ok, resized} =
+               run_without_upscale(
+                 %Ops.Resize{width: 100_000, height: 100_000, fit: :contain},
+                 max_pixels: 400_000
+               )
+
+      assert Image.width(resized) == 640
+    end
+
+    test "refuses a width, height or exact size larger than the image" do
+      for resize <- [
+            %Ops.Resize{width: 1000},
+            %Ops.Resize{height: 600},
+            %Ops.Resize{width: 700, height: 400, fit: :squeeze},
+            %Ops.Resize{width: 600, height: 500, fit: :squeeze},
+            %Ops.Resize{width: 700, height: 300, fit: :cover},
+            %Ops.Resize{size_pct: 150}
+          ] do
+        assert {:error, %Error{tag: :invalid_option}} = run_without_upscale(resize),
+               inspect(resize)
+      end
+    end
+
+    test "allows a size equal to or smaller than the image" do
+      assert {:ok, same} = run_without_upscale(%Ops.Resize{width: 640})
+      assert {Image.width(same), Image.height(same)} == {640, 480}
+
+      assert {:ok, squeezed} =
+               run_without_upscale(%Ops.Resize{width: 600, height: 300, fit: :squeeze})
+
+      assert {Image.width(squeezed), Image.height(squeezed)} == {600, 300}
+
+      assert {:ok, halved} = run_without_upscale(%Ops.Resize{size_pct: 50})
+      assert Image.width(halved) == 320
+    end
+
+    test "judges the size against the input to the resize, not the source" do
+      image = Image.open!(@fixture)
+
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Crop{x: 0, y: 0, width: 200, height: 200, units: :pixels})
+        |> Pipeline.append(%Ops.Resize{width: 300, upscale?: false})
+
+      assert {:error, %Error{tag: :invalid_option}} = Interpreter.execute(pipeline, image, [])
+    end
+
+    test "upscale?: true still upscales" do
+      assert {:ok, resized} = run(%Ops.Resize{width: 1000}, [])
+      assert Image.width(resized) == 1000
+    end
+  end
 end

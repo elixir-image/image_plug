@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Image responses no longer carry `charset=utf-8` in their content type; JSON responses drop it too, and only `text/*` keeps it.
 
+* IIIF sizes without `^` no longer upscale: `!w,h` stops at the region's own size, and `w,`, `,h`, `w,h` or `pct:n` larger than the region get a 400, as the Image API requires.
+
 * Cloudflare URLs whose options set only the output (`format=webp`, `format=json`, `quality=60`) are no longer ignored and served as JPEG.
 
 * Seeding a variant with a plain options string (`config :image_plug, variants: [{"thumbnail", "width=200"}]`, as the README shows) no longer crashes the application at start; an unrecognised seed is logged and skipped.

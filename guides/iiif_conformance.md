@@ -35,11 +35,11 @@ The `<prefix>` segment is fully configurable via the `:endpoint` option — `"ii
 | --- | --- | --- |
 | `max` | ✅ | `Ops.Resize{upscale?: false}` — no dimension constraints; the source size becomes the output size. |
 | `^max` | ✅ | `Ops.Resize{upscale?: true}` — the `^` permits upscaling. |
-| `<w>,` | ✅ | Width-only resize; height computed from source aspect. |
-| `,<h>` | ✅ | Height-only resize. |
-| `<w>,<h>` | ✅ | Distorts to exact dimensions (`fit: :squeeze`). |
-| `!<w>,<h>` | ✅ | Fits within the bounding box, preserving aspect (`fit: :contain`). |
-| `pct:<n>` | ✅ | Resize by percentage; mapped to `Ops.Resize{size_pct: n}`. |
+| `<w>,` | ✅ | Width-only resize; height computed from source aspect. Wider than the region: 400. |
+| `,<h>` | ✅ | Height-only resize. Taller than the region: 400. |
+| `<w>,<h>` | ✅ | Distorts to exact dimensions (`fit: :squeeze`). Larger than the region: 400. |
+| `!<w>,<h>` | ✅ | Fits within the bounding box, preserving aspect (`fit: :contain`); never larger than the region. |
+| `pct:<n>` | ✅ | Resize by percentage; mapped to `Ops.Resize{size_pct: n}`. `n` over 100: 400. |
 | `^` prefix on any of the above | ✅ | Sets `Resize.upscale?: true`. |
 
 ## Rotation segment

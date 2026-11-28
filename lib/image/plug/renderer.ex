@@ -214,11 +214,23 @@ defmodule Image.Plug.Renderer do
     on_complete = Keyword.get(options, :on_complete)
     work = fn -> work(caller, tag, limiter(renderer), fun, on_complete) end
 
-    with {:ok, task_supervisor} <- running(renderer),
+    with :ok <- time_left(timeout),
+         {:ok, task_supervisor} <- running(renderer),
          {:ok, pid} <- start_task(task_supervisor, work) do
       task = %{pid: pid, monitor: Process.monitor(pid), tag: tag, deadline: deadline}
-      await(task, timeout, :queued)
+      await(task, timeout, :starting)
     end
+  end
+
+  # A request that spent its whole timeout before the render (fetching
+  # the source, say) has timed out; it was not refused for want of a
+  # slot.
+  defp time_left(timeout) when timeout > 0 do
+    :ok
+  end
+
+  defp time_left(timeout) do
+    {:error, timed_out(:started, timeout)}
   end
 
   defp start_task(task_supervisor, work) do
@@ -254,6 +266,9 @@ defmodule Image.Plug.Renderer do
 
   defp await(%{tag: tag, monitor: monitor} = task, timeout, phase) do
     receive do
+      {^tag, :queued} ->
+        await(task, timeout, :queued)
+
       {^tag, :started} ->
         await(task, timeout, :started)
 
@@ -351,7 +366,9 @@ defmodule Image.Plug.Renderer do
     )
   end
 
-  defp timed_out(:started, timeout) do
+  # Before the task reports that it is queued or started, the time ran
+  # out without waiting for a slot.
+  defp timed_out(_starting_or_started, timeout) do
     Error.new(:request_timeout, "the render did not finish within the request timeout",
       details: %{timeout: timeout}
     )
@@ -367,7 +384,7 @@ defmodule Image.Plug.Renderer do
     caller_monitor = Process.monitor(caller)
     task = %{caller: caller, caller_monitor: caller_monitor, tag: tag, on_complete: on_complete}
 
-    if wait_for_slot(Limiter.acquire(limiter), caller_monitor) == :ok do
+    if wait_for_slot(Limiter.acquire(limiter), task) == :ok do
       send(caller, {tag, :started})
 
       fun
@@ -376,9 +393,11 @@ defmodule Image.Plug.Renderer do
     end
   end
 
-  defp wait_for_slot(:granted, _caller_monitor), do: :ok
+  defp wait_for_slot(:granted, _task), do: :ok
 
-  defp wait_for_slot(:queued, caller_monitor) do
+  defp wait_for_slot(:queued, %{caller: caller, caller_monitor: caller_monitor, tag: tag}) do
+    send(caller, {tag, :queued})
+
     receive do
       {:image_plug_slot, _limiter} -> :ok
       {:DOWN, ^caller_monitor, :process, _pid, _reason} -> :caller_gone

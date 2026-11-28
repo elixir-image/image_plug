@@ -101,6 +101,17 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
                Enum.find(ops, &match?(%Ops.Resize{}, &1))
     end
 
+    test "pct:N over 100 without ^ → malformed_url" do
+      assert {:error, %{tag: :malformed_url}} = parse("full", "pct:150", "0", "default.jpg")
+    end
+
+    test "^pct:N over 100 → size_pct with upscale" do
+      assert {:ok, %Pipeline{ops: ops}} = parse("full", "^pct:150", "0", "default.jpg")
+
+      assert %Ops.Resize{size_pct: 150.0, upscale?: true} =
+               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+    end
+
     test "garbage size → malformed_url" do
       assert {:error, %{tag: :malformed_url}} = parse("full", "junk", "0", "default.jpg")
     end

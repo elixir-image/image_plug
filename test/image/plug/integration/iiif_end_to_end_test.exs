@@ -89,6 +89,44 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
     end
   end
 
+  describe "size segment — upscaling needs ^" do
+    # portrait.jpg is 300×328.
+    defp fetch_size(size, base_url) do
+      url = iiif_url("portrait.jpg", "full", String.replace(size, "^", "%5E"), "0", "default.jpg")
+      {:ok, response} = request(url, base_url: base_url)
+      response
+    end
+
+    test "!w,h larger than the image returns it at its own size", %{base_url: base_url} do
+      response = fetch_size("!2000,2000", base_url)
+      assert response.status == 200
+      assert {:ok, image} = Image.from_binary(response.body)
+      assert {Image.width(image), Image.height(image)} == {300, 328}
+    end
+
+    test "^!w,h larger than the image upscales", %{base_url: base_url} do
+      response = fetch_size("^!600,600", base_url)
+      assert response.status == 200
+      assert {:ok, image} = Image.from_binary(response.body)
+      assert Image.height(image) == 600
+    end
+
+    test "w, ,h and w,h larger than the image are refused with 400", %{base_url: base_url} do
+      for size <- ["600,", ",600", "600,600", "pct:150"] do
+        assert fetch_size(size, base_url).status == 400, size
+      end
+    end
+
+    test "the same sizes with ^ upscale", %{base_url: base_url} do
+      for size <- ["^600,", "^,600", "^600,600", "^pct:150"] do
+        response = fetch_size(size, base_url)
+        assert response.status == 200, size
+        assert {:ok, image} = Image.from_binary(response.body)
+        assert Image.width(image) > 300, size
+      end
+    end
+  end
+
   describe "region segment — extracts the requested sub-rectangle" do
     test "x,y,w,h — pixel region", %{base_url: base_url} do
       # Crop a 100×100 region from the top-left corner, then resize

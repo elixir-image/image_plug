@@ -32,10 +32,12 @@ defmodule Image.Plug.RenderLimitsTest do
   end
 
   defp call(path, renderer, extra) do
+    {delay, extra} = Keyword.pop(extra, :delay, 1_000)
+
     options =
       [
         provider: {Image.Plug.Provider.Cloudflare, []},
-        source_resolver: {SlowOverlayResolver, root: @fixtures, test: self(), delay: 1_000},
+        source_resolver: {SlowOverlayResolver, root: @fixtures, test: self(), delay: delay},
         renderer: renderer,
         on_error: :status_text
       ]
@@ -59,7 +61,9 @@ defmodule Image.Plug.RenderLimitsTest do
   end
 
   test "renders outside the request process", %{renderer: renderer} do
-    call(slow_path(), renderer, request_timeout: 100)
+    # A generous timeout: under load a short one can run out before
+    # the render starts, and this test is about where it runs.
+    call(slow_path(), renderer, request_timeout: 5_000, delay: 0)
 
     assert_received {:overlay_loaded_in, render_process}
     refute render_process == self()
@@ -101,9 +105,11 @@ defmodule Image.Plug.RenderLimitsTest do
 
     assert_receive :holding
 
+    # The slot is never freed, so any timeout ends in 503; it only has
+    # to outlast the work before the render, which is slow under load.
     conn =
       call("/cdn-cgi/image/width=50,format=jpeg/sample.jpg", renderer,
-        request_timeout: 100,
+        request_timeout: 500,
         on_error: :fallback_to_source
       )
 

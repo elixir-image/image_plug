@@ -7,12 +7,7 @@ defmodule Image.Plug.AdminTest do
     table = :"admin_test_#{System.unique_integer([:positive])}"
     name = :"#{table}_server"
 
-    {:ok, pid} =
-      Image.Plug.VariantStore.ETS.Server.start_link(name: name, table: table, seed: [])
-
-    on_exit(fn ->
-      if Process.alive?(pid), do: GenServer.stop(pid)
-    end)
+    start_supervised!({Image.Plug.VariantStore.ETS, name: name, table: table, seed: []})
 
     plug_options =
       Image.Plug.Admin.init(

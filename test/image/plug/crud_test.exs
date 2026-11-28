@@ -10,12 +10,7 @@ defmodule Image.Plug.CRUDTest do
     table = :"crud_test_#{System.unique_integer([:positive])}"
     name = :"#{table}_server"
 
-    {:ok, pid} =
-      Image.Plug.VariantStore.ETS.Server.start_link(name: name, table: table, seed: [])
-
-    on_exit(fn ->
-      if Process.alive?(pid), do: GenServer.stop(pid)
-    end)
+    start_supervised!({Image.Plug.VariantStore.ETS, name: name, table: table, seed: []})
 
     %{store_options: [table: table, server: name]}
   end

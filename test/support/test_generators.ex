@@ -163,5 +163,5 @@ defmodule Image.Plug.TestGenerators do
   defp known_fits, do: ["contain", "cover", "crop", "pad", "scale-down", "squeeze"]
   defp known_formats, do: ["auto", "avif", "webp", "jpeg", "baseline-jpeg", "png", "json"]
   defp known_metadata, do: ["copyright", "keep", "none"]
-  defp known_flips, do: ["h", "v", "hv"]
+  defp known_flips, do: ["h", "v", "hv", "vh"]
 end

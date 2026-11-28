@@ -72,7 +72,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp run_op(op, image, options) do
     max_pixels = Keyword.get(options, :max_pixels)
 
-    with :ok <- check_projected(projected_dimensions(op, image), max_pixels, op),
+    with {:ok, op} <- upscale_policy(op, image),
+         :ok <- check_projected(projected_dimensions(op, image), max_pixels, op),
          {:ok, result} <- apply_op(op, image, options),
          :ok <- check_growth(image, result, max_pixels, op) do
       {:ok, result}
@@ -81,6 +82,47 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp to_reduction({:ok, _} = success), do: {:cont, success}
   defp to_reduction({:error, _} = error), do: {:halt, error}
+
+  # A Resize with `upscale?: false` (IIIF sizes without `^`) never
+  # makes the image larger than its input. A fit-within box (`:contain`
+  # with both a width and a height, IIIF `!w,h`) scales down to fit
+  # instead, so it becomes `:scale_down`. Any other size that would
+  # come out larger than the input in either dimension is refused, as
+  # the IIIF Image API requires. Ops other than Resize pass through.
+  defp upscale_policy(%Ops.Resize{upscale?: false} = resize, image) do
+    if fit_within?(resize) do
+      {:ok, %{resize | fit: :scale_down}}
+    else
+      refuse_upscale(resize, image)
+    end
+  end
+
+  defp upscale_policy(op, _image) do
+    {:ok, op}
+  end
+
+  defp fit_within?(%Ops.Resize{fit: :contain, size_pct: nil, width: width, height: height}) do
+    is_integer(width) and is_integer(height)
+  end
+
+  defp fit_within?(_resize) do
+    false
+  end
+
+  defp refuse_upscale(resize, image) do
+    source = {Image.width(image), Image.height(image)}
+
+    case projected_dimensions(resize, image) do
+      {width, height} = output when width > elem(source, 0) or height > elem(source, 1) ->
+        {:error,
+         Error.new(:invalid_option, "the requested size is larger than the image",
+           details: %{size: output, image: source}
+         )}
+
+      _unchanged_or_smaller ->
+        {:ok, resize}
+    end
+  end
 
   # ---------- Resize ----------
 

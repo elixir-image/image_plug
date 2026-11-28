@@ -39,12 +39,7 @@ defmodule Image.Plug.Integration.VariantsTest do
     table = :"variants_integration_#{System.unique_integer([:positive])}"
     server = :"#{table}_server"
 
-    {:ok, store_pid} =
-      Image.Plug.VariantStore.ETS.Server.start_link(
-        name: server,
-        table: table,
-        seed: []
-      )
+    start_supervised!({Image.Plug.VariantStore.ETS, name: server, table: table, seed: []})
 
     {:ok, _} =
       Image.Plug.put_variant(
@@ -74,7 +69,6 @@ defmodule Image.Plug.Integration.VariantsTest do
 
     on_exit(fn ->
       if Process.alive?(server_pid), do: Process.exit(server_pid, :shutdown)
-      if Process.alive?(store_pid), do: GenServer.stop(store_pid)
       File.rm_rf!(root)
     end)
 

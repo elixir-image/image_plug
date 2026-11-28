@@ -133,7 +133,9 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
   defp parse_size_body("pct:" <> n, upscale?) do
     case parse_number(n) do
-      {:ok, pct} when pct > 0 ->
+      # Without `^`, n must not be greater than 100 (IIIF Image API
+      # 3.0 §4.2).
+      {:ok, pct} when pct > 0 and (upscale? or pct <= 100) ->
         {:ok, %Ops.Resize{size_pct: pct, upscale?: upscale?}}
 
       _ ->

@@ -334,12 +334,7 @@ defmodule Image.PlugTest do
       table = :"plugvariant_#{System.unique_integer([:positive])}"
       name = :"#{table}_server"
 
-      {:ok, pid} =
-        Image.Plug.VariantStore.ETS.Server.start_link(name: name, table: table, seed: [])
-
-      on_exit(fn ->
-        if Process.alive?(pid), do: GenServer.stop(pid)
-      end)
+      start_supervised!({Image.Plug.VariantStore.ETS, name: name, table: table, seed: []})
 
       Image.Plug.put_variant(
         "thumbnail",
