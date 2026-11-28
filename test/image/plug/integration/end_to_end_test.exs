@@ -49,12 +49,12 @@ defmodule Image.Plug.Integration.EndToEndTest do
       if Image.Plug.Capabilities.avif_write?() do
         # libvips supports AVIF: response is AVIF.
         assert response.status == 200
-        assert response.headers["content-type"] == ["image/avif; charset=utf-8"]
+        assert response.headers["content-type"] == ["image/avif"]
       else
         # libvips lacks AVIF: response is WebP and the fallback
         # header is set.
         assert response.status == 200
-        assert response.headers["content-type"] == ["image/webp; charset=utf-8"]
+        assert response.headers["content-type"] == ["image/webp"]
         assert response.headers["x-image-plug-format-fallback"] == ["avif->webp"]
       end
     end

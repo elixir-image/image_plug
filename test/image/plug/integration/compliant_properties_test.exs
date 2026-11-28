@@ -86,7 +86,7 @@ defmodule Image.Plug.Integration.CompliantPropertiesTest do
         fetch_image("/cdn-cgi/image/width=#{width},format=jpeg/portrait.jpg", base_url)
 
       assert response.status == 200
-      assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+      assert response.headers["content-type"] == ["image/jpeg"]
       assert binary_part(response.body, 0, 3) == <<0xFF, 0xD8, 0xFF>>
     end
   end
@@ -97,7 +97,7 @@ defmodule Image.Plug.Integration.CompliantPropertiesTest do
         fetch_image("/cdn-cgi/image/width=#{width},format=png/portrait.jpg", base_url)
 
       assert response.status == 200
-      assert response.headers["content-type"] == ["image/png; charset=utf-8"]
+      assert response.headers["content-type"] == ["image/png"]
       assert binary_part(response.body, 0, 4) == <<0x89, "PNG">>
     end
   end
@@ -108,7 +108,7 @@ defmodule Image.Plug.Integration.CompliantPropertiesTest do
         fetch_image("/cdn-cgi/image/width=#{width},format=webp/portrait.jpg", base_url)
 
       assert response.status == 200
-      assert response.headers["content-type"] == ["image/webp; charset=utf-8"]
+      assert response.headers["content-type"] == ["image/webp"]
       assert binary_part(response.body, 0, 4) == "RIFF"
     end
   end
@@ -171,7 +171,7 @@ defmodule Image.Plug.Integration.CompliantPropertiesTest do
         )
 
       assert response.status == 200
-      assert response.headers["content-type"] == ["image/webp; charset=utf-8"]
+      assert response.headers["content-type"] == ["image/webp"]
     end
   end
 end

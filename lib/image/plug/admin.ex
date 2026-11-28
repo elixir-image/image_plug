@@ -302,7 +302,7 @@ defmodule Image.Plug.Admin do
 
   defp json_response(conn, status, body) do
     conn
-    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.put_resp_content_type("application/json", nil)
     |> Plug.Conn.send_resp(status, IO.iodata_to_binary(:json.encode(body)))
   end
 
@@ -314,7 +314,7 @@ defmodule Image.Plug.Admin do
     body = %{"error" => Atom.to_string(error.tag), "message" => error.message}
 
     conn
-    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.put_resp_content_type("application/json", nil)
     |> Plug.Conn.put_resp_header("x-image-plug-error", to_string(error.tag))
     |> Plug.Conn.send_resp(Error.status(error), IO.iodata_to_binary(:json.encode(body)))
   end

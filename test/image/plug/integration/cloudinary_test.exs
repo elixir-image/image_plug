@@ -17,7 +17,7 @@ defmodule Image.Plug.Integration.CloudinaryTest do
       request("/demo/image/upload/w_200,f_jpg/portrait.jpg", base_url: base_url)
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/jpeg"]
     {:ok, decoded} = Image.from_binary(response.body)
     assert Image.width(decoded) == 200
   end
@@ -42,7 +42,7 @@ defmodule Image.Plug.Integration.CloudinaryTest do
       )
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/webp; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/webp"]
   end
 
   test "multi-stage transforms flatten and run", %{base_url: base_url} do
@@ -68,7 +68,7 @@ defmodule Image.Plug.Integration.CloudinaryTest do
       )
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/jpeg"]
 
     # Just confirm libvips returns a decodable image — pixel-level
     # before/after comparison would be an Image-library test, not an

@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **Hosted variants with the `File` resolver** — `:hosted` sources are not handled and an image id cannot contain `/`, although the README presents named variants as ready. Make them work or correct the README.
-
 * [ ] **No charset on image content types** — image responses carry `content-type: image/avif; charset=utf-8`. Drop the charset.
 
 * [ ] **README install version** — the README installs `"~> 0.1"`; point it at the current release.
@@ -31,6 +29,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Hosted variants with the `File` resolver** — the file resolver serves hosted image ids as paths, ids may contain `/`, and `Composite` falls back to it. 2026-11-28, unreleased.
 
 * [x] **Strip metadata in the production fallback** — the fallback follows the request's metadata policy, and `:copyright` fails closed on unreadable EXIF. 2026-11-28, unreleased.
 

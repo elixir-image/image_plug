@@ -70,10 +70,14 @@ defmodule Image.Plug.Provider.Cloudflare do
   defp build_result(%{options: options_string, source: source}, options)
        when is_binary(options_string) do
     with {:ok, pipeline} <- Options.parse(options_string, Keyword.take(options, [:strict?])) do
+      # Output-only options (`format=webp`, `format=json`, `quality=60`,
+      # `metadata=none`) produce no ops but must still reach the
+      # encoder, so only an empty options string is a passthrough.
       result =
-        case pipeline.ops do
-          [] -> {:passthrough, source}
-          _ -> {:pipeline, pipeline, source}
+        if options_string == "" do
+          {:passthrough, source}
+        else
+          {:pipeline, pipeline, source}
         end
 
       {:ok, result}

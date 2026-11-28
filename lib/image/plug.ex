@@ -278,7 +278,7 @@ defmodule Image.Plug do
       body = :json.encode(doc) |> IO.iodata_to_binary()
 
       conn
-      |> Plug.Conn.put_resp_content_type("application/ld+json")
+      |> put_content_type("application/ld+json")
       |> Plug.Conn.put_resp_header("link", iiif_profile_link())
       |> Plug.Conn.put_resp_header("cache-control", "public, max-age=86400")
       |> Plug.Conn.send_resp(200, body)
@@ -491,7 +491,7 @@ defmodule Image.Plug do
     conn
     |> put_cache_headers(cache)
     |> put_extra_headers(extra_headers)
-    |> Plug.Conn.put_resp_content_type(content_type)
+    |> put_content_type(content_type)
     |> Plug.Conn.send_chunked(200)
     |> stream_chunks(stream)
   end
@@ -500,7 +500,7 @@ defmodule Image.Plug do
     conn
     |> put_cache_headers(cache)
     |> put_extra_headers(extra_headers)
-    |> Plug.Conn.put_resp_content_type(content_type)
+    |> put_content_type(content_type)
     |> Plug.Conn.send_resp(200, bytes)
   end
 
@@ -508,6 +508,17 @@ defmodule Image.Plug do
     conn
     |> put_cache_headers(cache)
     |> Plug.Conn.send_resp(304, "")
+  end
+
+  # `Plug.Conn.put_resp_content_type/2` appends `charset=utf-8`, which
+  # is meaningful only for text. Image bodies are binary, and RFC 8259
+  # defines no charset parameter for JSON, so only `text/*` keeps it.
+  defp put_content_type(conn, "text/" <> _ = content_type) do
+    Plug.Conn.put_resp_content_type(conn, content_type)
+  end
+
+  defp put_content_type(conn, content_type) do
+    Plug.Conn.put_resp_content_type(conn, content_type, nil)
   end
 
   defp put_cache_headers(conn, cache) do
@@ -630,7 +641,7 @@ defmodule Image.Plug do
     body = "image_plug: #{error.tag}: #{error.message}"
 
     conn
-    |> Plug.Conn.put_resp_content_type("text/plain")
+    |> put_content_type("text/plain")
     |> Plug.Conn.put_resp_header("x-image-plug-error", to_string(error.tag))
     |> Plug.Conn.put_resp_header("cache-control", "no-store")
     |> Plug.Conn.send_resp(status, body)
@@ -644,7 +655,7 @@ defmodule Image.Plug do
     case Pipeline.Encoder.encode(image, source_format(meta, metadata), buffer: :bytes) do
       {:ok, {:bytes, bytes}, content_type} ->
         conn
-        |> Plug.Conn.put_resp_content_type(content_type)
+        |> put_content_type(content_type)
         |> Plug.Conn.put_resp_header("x-image-plug-error", to_string(error.tag))
         |> Plug.Conn.put_resp_header("cache-control", "no-store")
         |> Plug.Conn.send_resp(200, bytes)
@@ -670,7 +681,7 @@ defmodule Image.Plug do
     body = render_error_placeholder(error)
 
     conn
-    |> Plug.Conn.put_resp_content_type("image/png")
+    |> put_content_type("image/png")
     |> Plug.Conn.put_resp_header("x-image-plug-error", to_string(error.tag))
     |> Plug.Conn.put_resp_header("cache-control", "no-store")
     |> Plug.Conn.send_resp(200, body)

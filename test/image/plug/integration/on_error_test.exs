@@ -39,7 +39,7 @@ defmodule Image.Plug.Integration.OnErrorTest do
       {:ok, response} = Req.get(base_url <> "/cdn-cgi/image/width=50", decode_body: false)
 
       assert response.status == 200
-      assert response.headers["content-type"] == ["image/png; charset=utf-8"]
+      assert response.headers["content-type"] == ["image/png"]
       assert response.headers["x-image-plug-error"] == ["malformed_url"]
       assert response.headers["cache-control"] == ["no-store"]
       # PNG magic bytes.
@@ -53,7 +53,7 @@ defmodule Image.Plug.Integration.OnErrorTest do
         Req.get(base_url <> "/cdn-cgi/image/wat=1/portrait.jpg", decode_body: false)
 
       assert response.status == 200
-      assert response.headers["content-type"] == ["image/png; charset=utf-8"]
+      assert response.headers["content-type"] == ["image/png"]
       assert response.headers["x-image-plug-error"] == ["unknown_option"]
     end
   end
@@ -73,7 +73,7 @@ defmodule Image.Plug.Integration.OnErrorTest do
       {:ok, response} = Req.get(url, decode_body: false)
 
       assert response.status == 200
-      assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+      assert response.headers["content-type"] == ["image/jpeg"]
       assert response.headers["cache-control"] == ["no-store"]
       [error_tag] = response.headers["x-image-plug-error"]
       assert is_binary(error_tag)

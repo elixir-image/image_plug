@@ -16,7 +16,7 @@ defmodule Image.Plug.Integration.ImgixTest do
     {:ok, response} = request("/portrait.jpg?w=200&fm=jpeg", base_url: base_url)
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/jpeg"]
     {:ok, decoded} = Image.from_binary(response.body)
     assert Image.width(decoded) == 200
   end
@@ -38,14 +38,14 @@ defmodule Image.Plug.Integration.ImgixTest do
       )
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/webp; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/webp"]
   end
 
   test "monochrome=<hex> produces a tinted RGB image", %{base_url: base_url} do
     {:ok, response} = request("/portrait.jpg?monochrome=ff0000&fm=jpeg", base_url: base_url)
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/jpeg"]
 
     {:ok, decoded} = Image.from_binary(response.body)
     # Tint preserves the 3-band sRGB shape (it's a colour

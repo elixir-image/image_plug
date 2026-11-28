@@ -17,7 +17,7 @@ defmodule Image.Plug.Integration.ImageKitTest do
       request("/tr:w-200,f-jpg/portrait.jpg", base_url: base_url)
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/jpeg"]
     {:ok, decoded} = Image.from_binary(response.body)
     assert Image.width(decoded) == 200
   end
@@ -40,7 +40,7 @@ defmodule Image.Plug.Integration.ImageKitTest do
       )
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/webp; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/webp"]
   end
 
   test "query-string tr= form also works", %{base_url: base_url} do

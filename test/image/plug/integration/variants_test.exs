@@ -85,7 +85,7 @@ defmodule Image.Plug.Integration.VariantsTest do
     {:ok, response} = Req.get(base_url <> "/acct/portrait.jpg/thumbnail", decode_body: false)
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/jpeg"]
 
     {:ok, decoded} = Image.from_binary(response.body)
     assert Image.width(decoded) == 120

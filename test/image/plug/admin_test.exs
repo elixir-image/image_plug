@@ -48,6 +48,7 @@ defmodule Image.Plug.AdminTest do
     %{"result" => result} = decode(conn)
     names = Enum.map(result, & &1["name"])
     assert "public" in names
+    assert get_resp_header(conn, "content-type") == ["application/json"]
   end
 
   test "POST / creates a new variant", %{plug_options: plug_options} do

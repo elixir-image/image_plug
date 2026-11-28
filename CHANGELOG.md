@@ -14,6 +14,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Named variants now work through the Cloudflare hosted form with the file resolver: `SourceResolver.File` (and `Composite` without a `:hosted` resolver) reads the image id as a path, and an id may contain `/`.
 
+* Image responses no longer carry `charset=utf-8` in their content type; JSON responses drop it too, and only `text/*` keeps it.
+
+* Cloudflare URLs whose options set only the output (`format=webp`, `format=json`, `quality=60`) are no longer ignored and served as JPEG.
+
 ## [v0.2.1] — 2026-08-19
 
 ### Added

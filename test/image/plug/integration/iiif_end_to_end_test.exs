@@ -189,7 +189,7 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
       url = "/iiif/3/portrait.jpg/info.json"
       assert {:ok, response} = request(url, base_url: base_url)
       assert response.status == 200
-      assert ["application/ld+json" <> _] = response.headers["content-type"]
+      assert response.headers["content-type"] == ["application/ld+json"]
 
       assert {:ok, doc} = Jason.decode(response.body)
       assert doc["@context"] == "http://iiif.io/api/image/3/context.json"

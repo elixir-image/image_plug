@@ -179,7 +179,7 @@ defmodule Image.PlugTest do
         |> Image.Plug.call(options)
 
       assert conn.status == 200
-      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/webp; charset=utf-8"]
+      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/webp"]
       assert conn.state == :chunked
 
       # The chunked body is collected by Plug.Test into resp_body for
@@ -197,8 +197,50 @@ defmodule Image.PlugTest do
         |> Image.Plug.call(options)
 
       assert conn.status == 200
-      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/jpeg; charset=utf-8"]
+      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/jpeg"]
       assert binary_part(conn.resp_body, 0, 3) == <<0xFF, 0xD8, 0xFF>>
+    end
+
+    test "output-only options reach the encoder" do
+      options = build_options()
+
+      for {path, content_type} <- [
+            {"/cdn-cgi/image/format=webp/sample.jpg", "image/webp"},
+            {"/cdn-cgi/image/format=png/sample.jpg", "image/png"},
+            {"/cdn-cgi/image/format=auto/alpha.png", "image/png"},
+            {"/cdn-cgi/image/onerror=redirect/alpha.png", "image/png"}
+          ] do
+        conn =
+          :get
+          |> conn(path)
+          |> Image.Plug.call(options)
+
+        assert conn.status == 200, path
+        assert Plug.Conn.get_resp_header(conn, "content-type") == [content_type], path
+      end
+    end
+
+    test "binary and JSON responses carry no charset; text responses keep it" do
+      options = build_options()
+
+      json =
+        conn(:get, "/cdn-cgi/image/format=json/sample.jpg")
+        |> Image.Plug.call(options)
+
+      assert json.status == 200
+      assert Plug.Conn.get_resp_header(json, "content-type") == ["application/json"]
+
+      error =
+        conn(:get, "/cdn-cgi/image/width=100/missing.jpg")
+        |> Image.Plug.call(options)
+
+      assert Plug.Conn.get_resp_header(error, "content-type") == ["text/plain; charset=utf-8"]
+
+      placeholder =
+        conn(:get, "/cdn-cgi/image/width=100/missing.jpg")
+        |> Image.Plug.call(build_options(on_error: :render_error_image))
+
+      assert Plug.Conn.get_resp_header(placeholder, "content-type") == ["image/png"]
     end
 
     test "width=auto resolves to the source width and round-trips" do
@@ -325,7 +367,7 @@ defmodule Image.PlugTest do
         |> Image.Plug.call(plug_options)
 
       assert conn.status == 200
-      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/jpeg; charset=utf-8"]
+      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/jpeg"]
       assert binary_part(conn.resp_body, 0, 3) == <<0xFF, 0xD8, 0xFF>>
     end
 
@@ -358,7 +400,7 @@ defmodule Image.PlugTest do
         |> Image.Plug.call(options)
 
       assert conn.status == 200
-      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/png; charset=utf-8"]
+      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/png"]
       assert Plug.Conn.get_resp_header(conn, "x-image-plug-error") == ["malformed_url"]
       assert Plug.Conn.get_resp_header(conn, "cache-control") == ["no-store"]
       # PNG magic bytes.
@@ -394,7 +436,7 @@ defmodule Image.PlugTest do
       # source resolver doesn't handle :url. Fallback streams the
       # original source as JPEG.
       assert conn.status == 200
-      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/jpeg; charset=utf-8"]
+      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/jpeg"]
       assert Plug.Conn.get_resp_header(conn, "x-image-plug-error") != []
       assert Plug.Conn.get_resp_header(conn, "cache-control") == ["no-store"]
       assert binary_part(conn.resp_body, 0, 3) == <<0xFF, 0xD8, 0xFF>>

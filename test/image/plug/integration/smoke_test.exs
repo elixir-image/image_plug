@@ -11,7 +11,7 @@ defmodule Image.Plug.Integration.SmokeTest do
              request("/cdn-cgi/image/width=100,format=jpeg/portrait.jpg", base_url: base_url)
 
     assert response.status == 200
-    assert response.headers["content-type"] == ["image/jpeg; charset=utf-8"]
+    assert response.headers["content-type"] == ["image/jpeg"]
     assert binary_part(response.body, 0, 3) == <<0xFF, 0xD8, 0xFF>>
   end
 
