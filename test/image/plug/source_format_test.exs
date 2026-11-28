@@ -12,9 +12,14 @@ defmodule Image.Plug.SourceFormatTest do
     {".png", :png},
     {".webp", :webp},
     {".avif", :avif},
-    {".heic", :heif},
     {".gif", :gif},
     {".tif", :tiff}
+  ]
+
+  # The libheif in the precompiled libvips has no HEVC encoder, so
+  # HEIC is checked only where this libvips can write it.
+  @written_if_encodable [
+    {".heic", :heif}
   ]
 
   defp head(path) do
@@ -30,12 +35,30 @@ defmodule Image.Plug.SourceFormatTest do
       for {suffix, format} <- @written do
         path = Path.join(tmp_dir, "x" <> suffix)
         assert {:ok, _} = Image.write(image, path)
-
-        assert SourceFormat.sniff(head(path)) == {:ok, format}, suffix
-
-        opened = Image.open!(File.stream!(path, 2048, []))
-        assert SourceFormat.loaded(opened) == {:ok, format}, suffix
+        assert_identified(path, suffix, format)
       end
+
+      for {suffix, format} <- @written_if_encodable do
+        path = Path.join(tmp_dir, "x" <> suffix)
+
+        if match?({:ok, _}, Image.write(image, path)) do
+          assert_identified(path, suffix, format)
+        end
+      end
+    end
+
+    test "identify a TIFF from a head too short for libtiff" do
+      for head <- [<<"II", 42, 0, 8, 0, 0, 0>>, <<"MM", 0, 42, 0, 0, 0, 8>>, <<"II", 43, 0, 8>>] do
+        assert SourceFormat.sniff(head) == {:ok, :tiff}
+      end
+    end
+
+    test "identify a TIFF written by libvips from its first 4 KB", %{tmp_dir: tmp_dir} do
+      path = Path.join(tmp_dir, "large.tif")
+      {:ok, image} = Image.new(1_000, 1_000, color: :red)
+      assert {:ok, _} = Image.write(image, path)
+
+      assert SourceFormat.sniff(head(path)) == {:ok, :tiff}
     end
 
     test "identify a JPEG by content" do
@@ -50,6 +73,13 @@ defmodule Image.Plug.SourceFormatTest do
       assert SourceFormat.sniff(head(path)) == {:ok, :svg}
       assert SourceFormat.loaded(Image.open!(path)) == {:ok, :svg}
     end
+  end
+
+  defp assert_identified(path, suffix, format) do
+    assert SourceFormat.sniff(head(path)) == {:ok, format}, suffix
+
+    opened = Image.open!(File.stream!(path, 2048, []))
+    assert SourceFormat.loaded(opened) == {:ok, format}, suffix
   end
 
   describe "ensure_allowed/2" do

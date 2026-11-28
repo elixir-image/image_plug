@@ -25,7 +25,7 @@ Add `:image_plug` to your dependencies:
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.2.1"},
+    {:image_plug, "~> 0.3.0"},
     {:req, "~> 0.5"}  # optional, for the HTTP source resolver
   ]
 end
@@ -163,7 +163,7 @@ To own the process in your own supervision tree instead, set the dependency to `
 
 ```elixir
 # mix.exs
-{:image_plug, "~> 0.2.1", runtime: false}
+{:image_plug, "~> 0.3.0", runtime: false}
 
 # lib/my_app/application.ex
 children = [

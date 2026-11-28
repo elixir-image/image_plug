@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [v0.2.2] — Unreleased
+## [v0.3.0] — 2026-11-29
+
+### Breaking changes
+
+* Sources are now refused by default unless they are JPEG, PNG, WebP, AVIF, HEIF or GIF (415), and output or source sizes beyond `:max_pixels` or `:max_source_pixels` get a 413. Add formats with `:allowed_formats` and raise the limits to serve what was served before.
+
+* IIIF sizes without `^` that are larger than the region now get a 400 instead of an upscaled image, and a request that runs out of time before rendering gets a 504.
 
 ### Added
 
@@ -26,6 +32,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Named variants now work through the Cloudflare hosted form with the file resolver: `SourceResolver.File` (and `Composite` without a `:hosted` resolver) reads the image id as a path, and an id may contain `/`.
 
+* A TIFF source allowed by `:allowed_formats` is no longer refused where libvips is built without ImageMagick, as the precompiled libvips is; TIFF and BigTIFF are recognised by their magic bytes.
+
 * Image responses no longer carry `charset=utf-8` in their content type; JSON responses drop it too, and only `text/*` keeps it.
 
 * IIIF sizes without `^` no longer upscale: `!w,h` stops at the region's own size, and `w,`, `,h`, `w,h` or `pct:n` larger than the region get a 400, as the Image API requires.
@@ -36,7 +44,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `:request_timeout` is now enforced: a request still waiting for a render slot gets a 503 `:overloaded` with `retry-after`, and a render still running gets a 504.
 
-* The README and guides install `{:image_plug, "~> 0.2.1"}` instead of `"~> 0.1"`, and the face-aware guide names `image_vision ~> 0.4.0` with its `nx`/`exla ~> 0.12` floor.
+* The README and guides install `{:image_plug, "~> 0.3.0"}` instead of `"~> 0.1"`, and the face-aware guide names `image_vision ~> 0.4.0` with its `nx`/`exla ~> 0.12` floor.
 
 ## [v0.2.1] — 2026-08-19
 

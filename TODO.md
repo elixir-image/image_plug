@@ -22,20 +22,22 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Done
 
-* [x] **Honour IIIF `upscale?`** — sizes without `^` never upscale: `!w,h` stops at the region size, other forms larger than the region get a 400. 2026-11-28, unreleased.
+* [x] **Recognise TIFF without ImageMagick** — TIFF and BigTIFF sources are identified by magic bytes, so `allowed_formats: [:tiff]` works with the precompiled libvips. 2026-11-29, v0.3.0.
 
-* [x] **Derivative cache** — `:derivative_cache` stores complete renders under their ETag; `DerivativeCache.File` with a supervised LRU janitor. 2026-11-28, unreleased.
+* [x] **Honour IIIF `upscale?`** — sizes without `^` never upscale: `!w,h` stops at the region size, other forms larger than the region get a 400. 2026-11-28, v0.3.0.
 
-* [x] **Render outside the request process** — `Image.Plug.Renderer` runs renders in supervised tasks under `:max_concurrency`; `:request_timeout` is enforced (503 waiting, 504 rendering). 2026-11-28, unreleased.
+* [x] **Derivative cache** — `:derivative_cache` stores complete renders under their ETag; `DerivativeCache.File` with a supervised LRU janitor. 2026-11-28, v0.3.0.
 
-* [x] **README install version** — README and guides install `~> 0.2.1`; the face-aware guide names `image_vision ~> 0.4.0`. 2026-11-28, unreleased.
+* [x] **Render outside the request process** — `Image.Plug.Renderer` runs renders in supervised tasks under `:max_concurrency`; `:request_timeout` is enforced (503 waiting, 504 rendering). 2026-11-28, v0.3.0.
 
-* [x] **No charset on image content types** — only `text/*` keeps `charset=utf-8`; Cloudflare output-only options no longer pass through as JPEG. 2026-11-28, unreleased.
+* [x] **README install version** — README and guides install `~> 0.3.0`; the face-aware guide names `image_vision ~> 0.4.0`. 2026-11-28, v0.3.0.
 
-* [x] **Hosted variants with the `File` resolver** — the file resolver serves hosted image ids as paths, ids may contain `/`, and `Composite` falls back to it. 2026-11-28, unreleased.
+* [x] **No charset on image content types** — only `text/*` keeps `charset=utf-8`; Cloudflare output-only options no longer pass through as JPEG. 2026-11-28, v0.3.0.
 
-* [x] **Strip metadata in the production fallback** — the fallback follows the request's metadata policy, and `:copyright` fails closed on unreadable EXIF. 2026-11-28, unreleased.
+* [x] **Hosted variants with the `File` resolver** — the file resolver serves hosted image ids as paths, ids may contain `/`, and `Composite` falls back to it. 2026-11-28, v0.3.0.
 
-* [x] **`File` resolver allow-lists** — `:allowed_paths` and content-sniffed `:allowed_formats` (raster by default, also on the HTTP resolver); symlinks out of the root are refused. 2026-11-28, unreleased.
+* [x] **Strip metadata in the production fallback** — the fallback follows the request's metadata policy, and `:copyright` fails closed on unreadable EXIF. 2026-11-28, v0.3.0.
 
-* [x] **Enforce `:max_pixels`** — size-setting ops are refused with a 413 before libvips runs them, and `:max_source_pixels` bounds sources. 2026-11-28, unreleased.
+* [x] **`File` resolver allow-lists** — `:allowed_paths` and content-sniffed `:allowed_formats` (raster by default, also on the HTTP resolver); symlinks out of the root are refused. 2026-11-28, v0.3.0.
+
+* [x] **Enforce `:max_pixels`** — size-setting ops are refused with a 413 before libvips runs them, and `:max_source_pixels` bounds sources. 2026-11-28, v0.3.0.

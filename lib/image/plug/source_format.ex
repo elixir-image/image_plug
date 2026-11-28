@@ -141,6 +141,14 @@ defmodule Image.Plug.SourceFormat do
   """
   @spec sniff(binary()) :: {:ok, format()} | {:error, Error.t()}
   def sniff(head) when is_binary(head) do
+    if tiff_magic?(head) do
+      {:ok, :tiff}
+    else
+      sniff_with_libvips(head)
+    end
+  end
+
+  defp sniff_with_libvips(head) do
     case Vix.Vips.Foreign.find_load_buffer(head) do
       {:ok, class_name} ->
         class_name
@@ -300,19 +308,33 @@ defmodule Image.Plug.SourceFormat do
     Map.get(@loader_formats, key, :other)
   end
 
-  # From a buffer, libvips prefers its ImageMagick loader for TIFF,
-  # although it opens a TIFF file with the native loader; the magic
-  # bytes settle it. A HEIF container is AVIF when its major brand
-  # says so.
-  defp refine_by_magic(:magick, <<"II", 42, 0, _::binary>>), do: :tiff
-  defp refine_by_magic(:magick, <<"MM", 0, 42, _::binary>>), do: :tiff
+  # libvips cannot identify a TIFF from its first bytes: its check
+  # opens the buffer with libtiff, which needs the image directory,
+  # and libvips writes that after the pixels. Without ImageMagick it
+  # finds no loader at all, so classic and BigTIFF are recognised by
+  # their magic bytes. `loaded/1` confirms the format once libvips has
+  # opened the file.
+  defp tiff_magic?(<<"II", version, 0, _::binary>>) when version in [42, 43] do
+    true
+  end
 
+  defp tiff_magic?(<<"MM", 0, version, _::binary>>) when version in [42, 43] do
+    true
+  end
+
+  defp tiff_magic?(_head) do
+    false
+  end
+
+  # A HEIF container is AVIF when its major brand says so.
   defp refine_by_magic(:heif, <<_size::binary-4, "ftyp", brand::binary-4, _::binary>>)
        when brand in @avif_brands do
     :avif
   end
 
-  defp refine_by_magic(format, _head), do: format
+  defp refine_by_magic(format, _head) do
+    format
+  end
 
   defp refine_heif_compression(:heif, image) do
     case Vix.Vips.Image.header_value(image, "heif-compression") do
