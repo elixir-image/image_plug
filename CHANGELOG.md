@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ## [v0.2.2] — Unreleased
 
+### Changed
+
+* Requires `image ~> 0.73` and calls `Image.multiply_alpha/2` in place of `Image.opacity/2`, which `image` 0.75 deprecates.
+
 ### Fixed
 
 * `:max_pixels` is now enforced: a resize, pad, border, rotation or overlay size that would exceed it gets a 413 `:output_too_large` before libvips allocates, in every provider grammar. A new `:max_source_pixels` option (default 250 MP) refuses oversized sources the same way.

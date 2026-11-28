@@ -101,7 +101,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
 | `bo_<W>px_solid_<color>` | ✅ | Uniform-width border. Per-side border not supported in Cloudinary's grammar. |
 | `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels; `r_max` produces a fully circular / pill-shaped result (radius = half the shorter dimension). Wraps `Image.rounded/2` (SVG-mask based). |
-| `o_<n>` (opacity) | ✅ | `n` is `0..100` opacity percentage. Wraps `Image.opacity/2`; adds an opaque alpha band when missing. |
+| `o_<n>` (opacity) | ✅ | `n` is `0..100` opacity percentage. Wraps `Image.multiply_alpha/2`; adds an opaque alpha band when missing. |
 
 ### Overlays
 

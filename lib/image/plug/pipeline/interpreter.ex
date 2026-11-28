@@ -295,7 +295,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_op(%Ops.Opacity{factor: 1.0}, image, _options), do: {:ok, image}
 
   defp apply_op(%Ops.Opacity{factor: factor}, image, _options) do
-    case Image.opacity(image, factor) do
+    case Image.multiply_alpha(image, factor) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, op_error("opacity", reason)}
     end

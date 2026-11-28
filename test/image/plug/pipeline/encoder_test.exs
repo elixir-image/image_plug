@@ -149,13 +149,19 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     test ":copyright strips every tag but orientation when the EXIF cannot be read" do
       source = Image.open!(@gps_fixture)
 
-      # A TIFF-formatted EXIF blob without its `Exif\0\0` prefix makes
-      # `Image.exif/1`, and so `Image.minimize_metadata/2`, fail.
-      {:ok, <<"Exif", 0, 0, tiff::binary>>} = Vix.Vips.Image.header_value(source, "exif-data")
+      # The source's own EXIF, GPS included, with its byte-order mark
+      # corrupted so that `Image.exif/1` cannot read it. Whether the
+      # stripping then happens in `Image.minimize_metadata/2` (as in
+      # `image` 0.75) or in the encoder's own fallback, nothing but
+      # orientation may survive.
+      {:ok, <<"Exif", 0, 0, _byte_order::binary-2, rest::binary>>} =
+        Vix.Vips.Image.header_value(source, "exif-data")
+
+      unreadable = <<"Exif", 0, 0, "XX", rest::binary>>
 
       {:ok, malformed} =
         Vix.Vips.Image.mutate(source, fn image ->
-          Vix.Vips.MutableImage.set(image, "exif-data", :VipsBlob, tiff)
+          Vix.Vips.MutableImage.set(image, "exif-data", :VipsBlob, unreadable)
         end)
 
       assert {:error, _} = Image.exif(malformed)

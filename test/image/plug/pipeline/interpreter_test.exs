@@ -303,6 +303,20 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Opacity" do
+    test "scales the alpha band, adding one when the image has none" do
+      image = Image.new!(4, 4, color: [10, 20, 30])
+
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Opacity{factor: 0.5})
+
+      assert {:ok, translucent} = Interpreter.execute(pipeline, image)
+      assert Image.has_alpha?(translucent)
+      assert Image.get_pixel!(translucent, 1, 1) == [10, 20, 30, 127]
+    end
+  end
+
   describe ":max_pixels" do
     # sample.jpg is 640x480 (307_200 pixels).
     @limit [max_pixels: 400_000]
