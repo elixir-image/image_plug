@@ -1,6 +1,6 @@
 # Plan 0002 — Integration test environment for `image_plug` and `image_components`
 
-Status: draft, awaiting review.
+**Status:** draft, 2026-04-27
 
 ## 1. Goals
 

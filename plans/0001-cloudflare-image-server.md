@@ -1,6 +1,6 @@
 # Plan 0001 — Plug-based image server with pluggable URL providers, starting with Cloudflare Images
 
-Status: draft, awaiting review.
+**Status:** draft, 2026-04-27
 
 ## 1. Goals
 

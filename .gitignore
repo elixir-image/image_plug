@@ -25,3 +25,5 @@ image_server-*.tar
 /.claude/
 CLAUDE.*
 .DS_Store
+# Session context written by Claude; personal, never committed.
+CLAUDE.local.md

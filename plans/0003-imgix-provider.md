@@ -1,6 +1,6 @@
 # Plan 0003 — imgix provider for `image_plug` + adapter for `image_components`
 
-Status: in progress.
+**Status:** in progress, 2026-04-27
 
 ## 1. Goals
 
