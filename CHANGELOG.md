@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Changed
 
-* Requires Image 1.1 (`{:image, "~> 1.1"}`) for `Image.from_req_stream_with_response/2`.
+* Requires Image 1.1 (`{:image, "~> 1.1"}`) for `Image.from_req_stream_with_response/2` and `Image.stream/2`.
 
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 

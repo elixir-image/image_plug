@@ -6,7 +6,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   Returns `{:ok, body, content_type}` where `body` is one of:
 
   * `{:stream, Enumerable.t()}` — preferred. Backed by
-    `Image.stream!/2`, which wraps `Vix.Vips.Image.write_to_stream/2`
+    `Image.stream/2`, which wraps `Vix.Vips.Image.write_to_stream/2`
     so libvips emits encoded bytes chunk-by-chunk.
 
   * `{:bytes, iodata()}` — fallback for callers that need the
@@ -23,13 +23,13 @@ defmodule Image.Plug.Pipeline.Encoder do
       |> File.stream!(2048, [])      # Image.Plug.SourceResolver.File
       |> Image.open()                # ditto
       |> ...transforms...            # Image.Plug.Pipeline.Interpreter
-      |> Image.stream!(suffix: ext)  # this module's `:stream` body
+      |> Image.stream!(suffix: ext)  # this module's `:stream` body, via Image.stream/2
       |> Enum.reduce_while(conn, fn chunk, conn ->
            case Plug.Conn.chunk(conn, chunk) do
              {:ok, conn}      -> {:cont, conn}
              {:error, :closed} -> {:halt, conn}
            end
-         end)                        # Image.Plug.Plug.send_body/4
+         end)                        # Image.Plug's chunked send
 
   `Image.write(image, conn, suffix: ext)` does the chunked-write
   loop internally and is functionally identical to that
@@ -175,14 +175,15 @@ defmodule Image.Plug.Pipeline.Encoder do
       {:error, reason} ->
         {:error, encode_error(reason)}
     end
-  rescue
-    e in Image.Error ->
-      {:error, encode_error(e)}
   end
 
+  # The stream encodes as it is consumed, so a libvips failure part-way
+  # raises in the consumer; `Image.Plug` ends the response when it does.
   defp encode_buffered_or_streamed(image, suffix, content_type, write_options, :stream) do
-    stream = Image.stream!(image, [{:suffix, suffix} | write_options])
-    {:ok, {:stream, stream}, content_type}
+    case Image.stream(image, [{:suffix, suffix} | write_options]) do
+      {:ok, stream} -> {:ok, {:stream, stream}, content_type}
+      {:error, reason} -> {:error, encode_error(reason)}
+    end
   end
 
   defp encode_buffered_or_streamed(image, suffix, content_type, write_options, :bytes) do
@@ -299,12 +300,10 @@ defmodule Image.Plug.Pipeline.Encoder do
   # tag stripped (including orientation) should pass
   # `metadata=:none`.
   #
-  # `Image.minimize_metadata/2` calls `Image.exif/1` internally,
-  # which fails (and in older releases raised `WithClauseError`) on
-  # images whose EXIF blob is TIFF-formatted but missing the
-  # `"Exif\\0\\0"` prefix. Any such failure falls back to stripping
-  # every tag except orientation, so a malformed EXIF blob can never
-  # carry GPS or other personal data through to the response.
+  # `Image.minimize_metadata/2` returns an error for an EXIF blob it
+  # cannot read. Any such failure falls back to stripping every tag
+  # except orientation, so a malformed EXIF blob can never carry GPS or
+  # other personal data through to the response.
   defp prepare_metadata(image, :copyright) do
     # `Image.minimize_metadata/2`'s `:keep` list reads from the
     # source EXIF blob, but `Image.set_orientation/2` mutates a
@@ -312,21 +311,12 @@ defmodule Image.Plug.Pipeline.Encoder do
     # the live `orientation` header before minimisation and
     # restore it after so an explicit `or=N`-driven override
     # survives the metadata strip.
-    #
-    # `Image.minimize_metadata/2` calls `Image.exif/1`, which
-    # returns `{:error, %Image.Error{reason: :invalid_exif}}`
-    # on images whose EXIF blob is TIFF-formatted but missing
-    # the `"Exif\\0\\0"` prefix (some PNGs from libpng's older
-    # `iTXt` paths land here). Such an image loses its copyright
-    # too rather than keeping tags that may include GPS.
     orientation = read_live_orientation(image)
 
     case Image.minimize_metadata(image, keep: [:copyright, :orientation]) do
       {:ok, prepared} -> restore_orientation(prepared, orientation)
       {:error, _} -> strip_all_but_orientation(image, orientation)
     end
-  rescue
-    _ -> strip_all_but_orientation(image, read_live_orientation(image))
   end
 
   defp strip_all_but_orientation(image, orientation) do
@@ -377,11 +367,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   # JPEG is the safest "everything renders this" fallback per Cloudflare.
   defp source_content_type_to_format(_other), do: :jpeg
 
-  defp encode_error(%{message: message}) when is_binary(message) do
+  defp encode_error(%Image.Error{message: message}) do
     Error.new(:pipeline_failed, "encode failed", details: %{reason: message})
-  end
-
-  defp encode_error(reason) do
-    Error.new(:pipeline_failed, "encode failed", details: %{reason: inspect(reason)})
   end
 end

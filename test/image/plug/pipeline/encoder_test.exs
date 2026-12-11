@@ -43,6 +43,19 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     end
   end
 
+  describe "invalid write options" do
+    for buffer <- [:stream, :bytes] do
+      test "return a :pipeline_failed error, not a raise, with buffer: #{buffer}", %{image: image} do
+        format = %Ops.Format{type: :jpeg, quality: 1000}
+
+        assert {:error, %Image.Plug.Error{tag: :pipeline_failed, details: %{reason: reason}}} =
+                 Encoder.encode(image, format, buffer: unquote(buffer))
+
+        assert reason =~ "quality"
+      end
+    end
+  end
+
   describe "json output" do
     test "returns the metadata shape with width/height/bands/has_alpha", %{image: image} do
       assert {:ok, {:bytes, iodata}, "application/json"} =
