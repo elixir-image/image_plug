@@ -2,21 +2,40 @@ defmodule Image.Plug.Cache do
   @moduledoc """
   HTTP-cache helpers used by `Image.Plug`.
 
-  This module is pure. It computes a stable ETag from the source's
-  `etag_seed` and the normalised pipeline's fingerprint, evaluates
-  `If-None-Match` for conditional GETs, and produces a default
-  `Cache-Control` directive.
+  It computes a stable ETag from the source's `etag_seed`, the
+  normalised pipeline's fingerprint and the versions of the rendering
+  code, evaluates `If-None-Match` for conditional GETs, and produces a
+  default `Cache-Control` directive.
 
   The ETag is a strong validator computed as:
 
-      base64url(sha256(meta.etag_seed <> "|" <> pipeline_fingerprint <> "|" <> chosen_format))
+      base64url(sha256(meta.etag_seed <> "|" <> pipeline_fingerprint <> "|" <> chosen_format <> "|" <> rendering_version))
 
   Because the pipeline is normalised first, two URLs that differ
   only in option order produce the same ETag — bandwidth-friendly
   and cache-friendly.
+
+  `rendering_version/0` names the versions of image_plug, `image`,
+  `vix`, `image_vision` (when present) and libvips. Upgrading any of
+  them changes every ETag, so a browser or CDN revalidating with
+  `If-None-Match` gets the new rendering rather than a `304`, and an
+  `Image.Plug.DerivativeCache` (keyed on the ETag) renders afresh
+  instead of serving entries from before the upgrade. The codec
+  libraries a system libvips links against (libheif, libaom, libjpeg)
+  are not visible from Elixir: rebuilding libvips against a new codec
+  without changing its version leaves the ETag unchanged.
   """
 
   alias Image.Plug.Pipeline
+
+  # image_plug's own version, fixed when this module compiles.
+  @image_plug_version Mix.Project.config()[:version]
+
+  # The applications whose code shapes the rendered bytes. `:image_vision`
+  # is optional and supplies the face detector for face-aware crops.
+  @rendering_applications [:image, :vix, :image_vision]
+
+  @rendering_version_key {__MODULE__, :rendering_version}
 
   @typedoc """
   The shape returned by `compute/3`. The plug attaches these to the
@@ -111,6 +130,82 @@ defmodule Image.Plug.Cache do
     [inspect(struct), "{", fields, "}"]
   end
 
+  @doc """
+  Returns the versions of the code that renders a response: image_plug,
+  `image`, `vix`, `image_vision` when it is present, and libvips.
+
+  The ETag includes this string, so an upgrade of any of them gives every
+  response a new ETag. The value is stored once when an
+  `Image.Plug.Renderer` starts (see `store_rendering_version/0`); before
+  then it is computed on each call.
+
+  ### Returns
+
+  * A string such as `"image_plug=0.4.1;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.8"`.
+
+  ### Example
+
+      iex> Image.Plug.Cache.rendering_version() =~ ~r/\\Aimage_plug=/
+      true
+
+  """
+  @spec rendering_version() :: String.t()
+  def rendering_version do
+    version = :persistent_term.get(@rendering_version_key, nil)
+
+    if is_nil(version) do
+      compute_rendering_version()
+    else
+      version
+    end
+  end
+
+  @doc false
+  # Called from `Image.Plug.Renderer.init/1`, which runs once at startup
+  # whether the application or the host starts the renderer. Writes only
+  # when nothing is stored, so a restarted renderer writes nothing.
+  @spec store_rendering_version() :: :ok
+  def store_rendering_version do
+    if is_nil(:persistent_term.get(@rendering_version_key, nil)) do
+      :persistent_term.put(@rendering_version_key, compute_rendering_version())
+    end
+
+    :ok
+  end
+
+  defp compute_rendering_version do
+    applications =
+      Enum.map(@rendering_applications, fn application ->
+        [Atom.to_string(application), "=", application_version(application)]
+      end)
+
+    [
+      "image_plug=",
+      @image_plug_version,
+      ";",
+      Enum.intersperse(applications, ";"),
+      ";libvips=",
+      Vix.Vips.version()
+    ]
+    |> IO.iodata_to_binary()
+  end
+
+  # An application that is on the code path but not loaded (a host that
+  # sets `runtime: false`) has no spec until it is loaded.
+  defp application_version(application) do
+    if is_nil(Application.spec(application, :vsn)) do
+      _ = Application.load(application)
+    end
+
+    version = Application.spec(application, :vsn)
+
+    if is_nil(version) do
+      "none"
+    else
+      List.to_string(version)
+    end
+  end
+
   defp etag(meta, pipeline, chosen_format) do
     digest =
       :crypto.hash(:sha256, [
@@ -118,7 +213,9 @@ defmodule Image.Plug.Cache do
         "|",
         fingerprint(pipeline),
         "|",
-        Atom.to_string(chosen_format)
+        Atom.to_string(chosen_format),
+        "|",
+        rendering_version()
       ])
 
     Base.url_encode64(digest, padding: false)

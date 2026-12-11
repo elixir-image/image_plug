@@ -140,6 +140,10 @@ defmodule Image.Plug.Renderer do
   def init(options) do
     name = Keyword.fetch!(options, :name)
 
+    # Every render needs a renderer, so its start is the one place that
+    # runs at startup whether the application or the host owns it.
+    :ok = Image.Plug.Cache.store_rendering_version()
+
     max_concurrency =
       Keyword.get_lazy(options, :max_concurrency, fn ->
         Application.get_env(:image_plug, :max_concurrency, System.schedulers_online())
