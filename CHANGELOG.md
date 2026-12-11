@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Changed
 
+* ImageKit crop modes (`extract`, `pad_resize`, `pad_extract`) are read only under `cm-` and crop strategies only under `c-`, as ImageKit reads them; `c-extract` and the other pairings, accepted before, are now refused.
+
 * Requires Image 1.1 (`{:image, "~> 1.1"}`) for `Image.from_req_stream_with_response/2` and `Image.stream/2`.
 
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.

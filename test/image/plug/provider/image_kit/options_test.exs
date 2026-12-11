@@ -12,12 +12,23 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Options.parse("w-200,h-100")
     end
 
-    test "c-/cm- values map to canonical fit atoms" do
+    test "c- crop strategies map to canonical fit atoms" do
       mapping = [
         {"maintain_ratio", :cover},
         {"force", :squeeze},
         {"at_least", :outside},
         {"at_max", :scale_down},
+        {"at_max_enlarge", :contain}
+      ]
+
+      for {wire, atom} <- mapping do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
+                 Options.parse("w-100,c-#{wire}")
+      end
+    end
+
+    test "cm- crop modes map to canonical fit atoms" do
+      mapping = [
         {"extract", :extract},
         {"pad_extract", :pad},
         {"pad_resize", :pad}
@@ -25,21 +36,28 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
       for {wire, atom} <- mapping do
         assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
-                 Options.parse("w-100,c-#{wire}")
-
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
                  Options.parse("w-100,cm-#{wire}")
+      end
+    end
+
+    test "a crop mode under c- or a crop strategy under cm- is refused, as ImageKit ignores it" do
+      for wire <- ["extract", "pad_extract", "pad_resize"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-100,c-#{wire}")
+      end
+
+      for wire <- ["maintain_ratio", "force", "at_least", "at_max", "at_max_enlarge"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-100,cm-#{wire}")
       end
     end
 
     test "fo-custom + decimal x-/y- place the crop by the slack fraction (an extension)" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
-               Options.parse("w-100,c-extract,fo-custom,x-0.25,y-0.75")
+               Options.parse("w-100,cm-extract,fo-custom,x-0.25,y-0.75")
     end
 
     test "fo-custom + integer x-/y- are the crop's top-left corner in resized pixels" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_offset, 300, 0}}]}} =
-               Options.parse("w-100,c-extract,fo-custom,x-300,y-0")
+               Options.parse("w-100,cm-extract,fo-custom,x-300,y-0")
     end
 
     test "fo-custom + xc-/yc- are the crop's centre in resized pixels" do
@@ -89,7 +107,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       test "mixing pixel and relative x/y (#{x}, #{y}) errors" do
         assert {:error, %Error{tag: :invalid_option}} =
                  Options.parse(
-                   "w-100,c-extract,fo-custom,x-" <> unquote(x) <> ",y-" <> unquote(y)
+                   "w-100,cm-extract,fo-custom,x-" <> unquote(x) <> ",y-" <> unquote(y)
                  )
       end
     end
@@ -97,18 +115,18 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     for value <- ["-1", "1.5", "abc", "1e2", "0.5.5", ""] do
       test "malformed focal coordinate #{inspect(value)} errors" do
         assert {:error, %Error{tag: :invalid_option}} =
-                 Options.parse("w-100,c-extract,fo-custom,x-" <> unquote(value) <> ",y-10")
+                 Options.parse("w-100,cm-extract,fo-custom,x-" <> unquote(value) <> ",y-10")
       end
     end
 
     test "fo-top maps to gravity :north" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :north}]}} =
-               Options.parse("w-100,c-extract,fo-top")
+               Options.parse("w-100,cm-extract,fo-top")
     end
 
     test "fo-face maps to :face" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :face}]}} =
-               Options.parse("w-100,c-extract,fo-face")
+               Options.parse("w-100,cm-extract,fo-face")
     end
 
     test "dpr is capped at 3" do
@@ -258,7 +276,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   describe "round-trip canonical ordering" do
     test "rotate -> resize -> background -> border -> adjust -> sharpen -> blur" do
       {:ok, pipeline} =
-        Options.parse("e-blur-200,e-sharpen-20,e-contrast,b-2_fff,bg-000,w-200,c-extract,rt-90")
+        Options.parse("e-blur-200,e-sharpen-20,e-contrast,b-2_fff,bg-000,w-200,cm-extract,rt-90")
 
       kinds = Enum.map(pipeline.ops, & &1.__struct__)
 

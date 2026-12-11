@@ -7,7 +7,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   implements the common subset that maps cleanly onto the canonical
   IR:
 
-  * Sizing: `w`, `h`, `dpr`, `c` / `cm` (crop mode), `fo` (focus =
+  * Sizing: `w`, `h`, `dpr`, `c` (crop strategy), `cm` (crop mode), `fo` (focus =
     gravity), `x` / `y` (top-left of the crop, in resized pixels with
     `maintain_ratio` and original pixels with `extract`; decimals in
     0..1 place it by the slack fraction, an image_plug extension), `xc`
@@ -38,13 +38,18 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   require Logger
 
-  # ImageKit `c-` / `cm-` modes → canonical fit + (optional) gravity hint.
-  @c_to_fit %{
+  # ImageKit crop strategies (`c-`) and crop modes (`cm-`) → canonical
+  # fit. ImageKit reads each value under its own key only: it ignores
+  # `c-extract` or `cm-force`, so they are refused here.
+  @crop_strategies %{
     "maintain_ratio" => :cover,
     "force" => :squeeze,
     "at_least" => :outside,
     "at_max" => :scale_down,
-    "at_max_enlarge" => :contain,
+    "at_max_enlarge" => :contain
+  }
+
+  @crop_modes %{
     "extract" => :extract,
     "pad_extract" => :pad,
     "pad_resize" => :pad
@@ -114,7 +119,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   ### Examples
 
       iex> alias Image.Plug.Provider.ImageKit.Options
-      iex> {:ok, pipeline} = Options.parse("w-200,c-extract,f-webp,q-80")
+      iex> {:ok, pipeline} = Options.parse("w-200,cm-extract,f-webp,q-80")
       iex> [resize] = pipeline.ops
       iex> {resize.width, resize.fit}
       {200, :extract}
@@ -494,8 +499,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp apply_entry("c", value, acc, _strict?), do: apply_crop_mode(value, acc)
-  defp apply_entry("cm", value, acc, _strict?), do: apply_crop_mode(value, acc)
+  defp apply_entry("c", value, acc, _strict?), do: apply_crop("c", @crop_strategies, value, acc)
+  defp apply_entry("cm", value, acc, _strict?), do: apply_crop("cm", @crop_modes, value, acc)
 
   defp apply_entry("fo", value, acc, _strict?) do
     case Map.fetch(@fo_to_gravity, value) do
@@ -684,13 +689,14 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # ---------- helpers ----------
 
-  defp apply_crop_mode(value, acc) do
-    case Map.fetch(@c_to_fit, value) do
+  defp apply_crop(key, fits, value, acc) do
+    case Map.fetch(fits, value) do
       {:ok, fit} ->
-        {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:fit, fit)}}
+        resize = ensure_resize(acc.resize)
+        {:ok, %{acc | resize: %{resize | fit: fit}}}
 
       :error ->
-        {:error, invalid("c", value)}
+        {:error, invalid(key, value)}
     end
   end
 

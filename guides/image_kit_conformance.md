@@ -47,14 +47,15 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `w-<n>` | ✅ | Positive integer. |
 | `h-<n>` | ✅ | Positive integer. |
 | `dpr-<n>` | ⚠️ | ImageKit accepts up to `auto`; we cap at 3. |
-| `c-maintain_ratio` / `cm-maintain_ratio` | ✅ | The default when no `c-` is given. Maps to `Resize{fit: :cover}`: exactly the requested size, the excess cropped. |
-| `c-force` / `cm-force` | ✅ | Maps to `Resize{fit: :squeeze}`. |
+| `c-maintain_ratio` | ✅ | The default when no `c-` is given. Maps to `Resize{fit: :cover}`: exactly the requested size, the excess cropped. |
+| `c-force` | ✅ | Maps to `Resize{fit: :squeeze}`. |
 | `c-at_max` | ✅ | Maps to `Resize{fit: :scale_down}`: within the requested size, never enlarged. |
 | `c-at_least` | ✅ | Maps to `Resize{fit: :outside}`: scaled, keeping the aspect ratio, to the smallest size that covers the requested one; nothing is cropped. |
 | `c-at_max_enlarge` | ⚠️ | Approximated as `:contain`; the upscaling-when-smaller behaviour is not implemented. |
-| `c-extract` / `cm-extract` | ✅ | Maps to `Resize{fit: :extract}`: the requested size is cut out of the original without resizing, placed by `fo-`, `x`/`y` or `xc`/`yc`; a dimension not given is the image's own. Where ImageKit fails a box that runs past the image, image_plug clamps it to the image. |
-| `c-pad_extract` / `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad}`. |
-| `c-pad_resize` / `cm-pad_resize` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `cm-extract` | ✅ | Maps to `Resize{fit: :extract}`: the requested size is cut out of the original without resizing, placed by `fo-`, `x`/`y` or `xc`/`yc`; a dimension not given is the image's own. Where ImageKit fails a box that runs past the image, image_plug clamps it to the image. |
+| `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `cm-pad_resize` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `c-` with a crop mode, `cm-` with a crop strategy | ✅ | Refused as an invalid option. ImageKit reads crop strategies only under `c-` and crop modes only under `cm-`, and ignores them elsewhere. |
 | `fo-<position>` | ✅ | `top`, `bottom`, `left`, `right`, `top_left`, etc. → compass gravities. |
 | `fo-face` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `fo-auto` | ⚠️ | Maps to libvips' `:entropy` crop; ImageKit's content-aware crop is approximated. |

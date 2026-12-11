@@ -22,9 +22,9 @@ defmodule Image.Plug.Integration.ImageKitTest do
     assert Image.width(decoded) == 200
   end
 
-  test "c-extract with explicit dims produces exact dims", %{base_url: base_url} do
+  test "cm-extract with explicit dims produces exact dims", %{base_url: base_url} do
     {:ok, response} =
-      request("/tr:w-150,h-150,c-extract,f-jpg/portrait.jpg", base_url: base_url)
+      request("/tr:w-150,h-150,cm-extract,f-jpg/portrait.jpg", base_url: base_url)
 
     assert response.status == 200
     {:ok, decoded} = Image.from_binary(response.body)
