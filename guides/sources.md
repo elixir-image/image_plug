@@ -218,8 +218,8 @@ defmodule MyApp.S3Resolver do
   Source resolver that streams images from an S3 bucket.
 
   Maps `Image.Plug.Source{kind: :path}` onto
-  `s3://<bucket>/<region-aware-key>` and streams the GET into
-  libvips chunk-by-chunk via `Image.from_req_stream/2`.
+  `s3://<bucket>/<region-aware-key>` and streams the signed GET into
+  libvips chunk-by-chunk via `Image.from_req_stream_with_response/2`.
 
   ### Configuration
 
@@ -262,15 +262,17 @@ defmodule MyApp.S3Resolver do
       region: region
     ]
 
-    case Image.from_req_stream(url, aws_sigv4: aws_sigv4, receive_timeout: timeout) do
-      {:ok, image} ->
+    request = Req.new(url: url, aws_sigv4: aws_sigv4)
+
+    case Image.from_req_stream_with_response(request, timeout: timeout) do
+      {:ok, image, response} ->
         {:ok, image,
          %{
            content_type: content_type_for(key),
-           etag_seed: "s3:#{bucket}/#{key}"
+           etag_seed: "s3:#{bucket}/#{key}:#{Req.Response.get_header(response, "etag")}"
          }}
 
-      {:error, %{status: 404}} ->
+      {:error, %Image.Error{reason: :http_error, value: 404}} ->
         {:error, Error.new(:source_not_found, "S3 object not found",
           details: %{bucket: bucket, key: key})}
 
@@ -316,9 +318,9 @@ A request to `/img/cdn-cgi/image/width=600/cat.jpg` now signs and streams `s3://
 
 ### A few production notes
 
-* **`etag_seed`.** The example above derives the ETag seed from the bucket + key. That gives a stable per-key ETag — fine if the object is immutable. If you mutate objects in place, prefer the upstream S3 ETag (one HEAD before the GET) or the last-modified timestamp.
+* **`etag_seed`.** The example above derives the ETag seed from the bucket, the key and the object's S3 ETag, which `Image.from_req_stream_with_response/2` returns with the image from the same GET. An object replaced in place therefore gets a new ETag. Implement `c:Image.Plug.SourceResolver.etag_seed/2` with a `HEAD` request too if the resolver serves `draw` overlays.
 
-* **`last_modified`.** A two-stage HEAD-then-GET lets you populate `:last_modified` from the upstream `Last-Modified` header. The skeleton above skips it for simplicity.
+* **`last_modified`.** The same response carries the upstream `Last-Modified` header, from which you can populate `:last_modified`. The skeleton above skips it for simplicity.
 
 * **Caching the credentials provider.** `&ExAws.Config.new/0` resolves on every request — cheap for static credentials but expensive for IAM-role refresh. Wrap with a cached provider in production.
 

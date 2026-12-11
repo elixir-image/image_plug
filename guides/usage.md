@@ -173,15 +173,15 @@ Reads from a configured root directory.
 
 ### `Image.Plug.SourceResolver.HTTP`
 
-Streams from `http(s)://` URLs via `Image.from_req_stream/2`. Requires the optional `:req` dependency.
+Streams from `http(s)://` URLs via `Image.from_req_stream_with_response/2`. Requires the optional `:req` dependency.
 
 ```elixir
 {Image.Plug.SourceResolver.HTTP, allowed_hosts: ["assets.example.com"]}
 ```
 
 * `:allowed_hosts` (required) — list of hostnames, or `:any` to disable the allow-list.
-* `:timeout` — milliseconds between chunks (default 5000).
-* The streaming decode does not surface upstream response headers; `etag_seed` is `sha256(url)`. Document this when you cache.
+* `:timeout` — milliseconds between chunks, and for an overlay's `HEAD` (default 5000).
+* The `etag_seed` is the URL with the upstream `ETag`, or with `Last-Modified` when there is no `ETag`, so a changed upstream image gets a new ETag. An upstream that sends neither is identified by its URL alone.
 
 ### `Image.Plug.SourceResolver.Composite`
 

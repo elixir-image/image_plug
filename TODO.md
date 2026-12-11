@@ -14,10 +14,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 * [ ] **Content-aware auto-contrast** — ImageKit `e-contrast` is approximated as `Adjust{contrast: 1.1}`; one of the `enhance/1` family would be sharper.
 
-## Blocked
-
-* [ ] **HTTP sources keyed on the URL alone** — `SourceResolver.HTTP` seeds the ETag with `sha256(url)`, so a changed upstream image keeps its ETag and derivative cache entry. Planned for v0.4.1, which waits for it: seed `load/2` from the GET's `ETag` or `Last-Modified` and `etag_seed/2` from a HEAD. Blocked on `Image.from_req_stream/2` returning the upstream response headers.
-
 ## Deferred
 
 * [ ] **Auto-quality model** — a content-aware quality picker for Cloudinary `q_auto`. Out of scope for `Image`; would need a calibrated heuristic.
@@ -25,6 +21,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **HTTP sources keyed on upstream validators** — `SourceResolver.HTTP` seeds from the upstream `ETag` or `Last-Modified` (GET for sources, HEAD for overlays). 2026-12-11, v0.4.1.
 
 * [x] **`:otp_app` options resolved per request** — `Image.Plug` no longer memoises them in `:persistent_term`; resolution costs under a microsecond. 2026-12-11, v0.4.1.
 

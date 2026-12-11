@@ -37,24 +37,116 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
              HTTP.load(source, allowed_hosts: ["other.example"])
   end
 
-  describe "etag_seed/2" do
-    test "returns the seed load/2 puts in its meta, without fetching", %{
-      bypass: bypass,
-      port: port
-    } do
-      bytes = File.read!(@fixture)
+  describe "the seed load/2 returns" do
+    test "is the URL alone when the upstream sends no validators", %{bypass: bypass, port: port} do
+      url = "http://localhost:#{port}/sample.jpg"
+      serve(bypass, "GET", [])
 
-      Bypass.expect_once(bypass, "GET", "/sample.jpg", fn conn ->
+      assert load_seed(url) == :crypto.hash(:sha256, url)
+    end
+
+    test "follows the upstream ETag", %{bypass: bypass, port: port} do
+      url = "http://localhost:#{port}/sample.jpg"
+      serve(bypass, "GET", [{"etag", ~s("v1")}])
+      first = load_seed(url)
+
+      serve(bypass, "GET", [{"etag", ~s("v1")}])
+      assert load_seed(url) == first
+
+      serve(bypass, "GET", [{"etag", ~s("v2")}])
+      second = load_seed(url)
+
+      refute first == second
+      refute first == :crypto.hash(:sha256, url)
+    end
+
+    test "follows Last-Modified when there is no ETag", %{bypass: bypass, port: port} do
+      url = "http://localhost:#{port}/sample.jpg"
+      serve(bypass, "GET", [{"last-modified", "Wed, 09 Dec 2026 10:00:00 GMT"}])
+      first = load_seed(url)
+
+      serve(bypass, "GET", [{"last-modified", "Thu, 10 Dec 2026 10:00:00 GMT"}])
+
+      refute load_seed(url) == first
+      refute first == :crypto.hash(:sha256, url)
+    end
+
+    test "prefers the ETag to Last-Modified", %{bypass: bypass, port: port} do
+      url = "http://localhost:#{port}/sample.jpg"
+
+      serve(bypass, "GET", [
+        {"etag", ~s("v1")},
+        {"last-modified", "Wed, 09 Dec 2026 10:00:00 GMT"}
+      ])
+
+      first = load_seed(url)
+
+      serve(bypass, "GET", [
+        {"etag", ~s("v1")},
+        {"last-modified", "Thu, 10 Dec 2026 10:00:00 GMT"}
+      ])
+
+      assert load_seed(url) == first
+    end
+
+    test "differs between URLs with the same ETag", %{bypass: bypass, port: port} do
+      serve(bypass, "GET", [{"etag", ~s("v1")}])
+      first = load_seed("http://localhost:#{port}/sample.jpg")
+
+      Bypass.expect_once(bypass, "GET", "/other.jpg", fn conn ->
         conn
+        |> Plug.Conn.put_resp_header("etag", ~s("v1"))
         |> Plug.Conn.put_resp_content_type("image/jpeg")
-        |> Plug.Conn.resp(200, bytes)
+        |> Plug.Conn.resp(200, File.read!(@fixture))
       end)
 
-      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
-      {:ok, _image, meta} = HTTP.load(source, allowed_hosts: ["localhost"])
+      refute load_seed("http://localhost:#{port}/other.jpg") == first
+    end
+  end
 
-      # Bypass allows the one GET above, so a fetch here would fail it.
-      assert HTTP.etag_seed(source, allowed_hosts: ["localhost"]) == {:ok, meta.etag_seed}
+  describe "etag_seed/2" do
+    test "matches load/2's seed for the same upstream validators", %{bypass: bypass, port: port} do
+      url = "http://localhost:#{port}/sample.jpg"
+      {:ok, source} = Source.url(url)
+      headers = [{"etag", ~s("v1")}]
+
+      serve(bypass, "GET", headers)
+      serve(bypass, "HEAD", headers)
+
+      assert HTTP.etag_seed(source, allowed_hosts: ["localhost"]) == {:ok, load_seed(url)}
+    end
+
+    test "follows the upstream ETag from a HEAD", %{bypass: bypass, port: port} do
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+
+      serve(bypass, "HEAD", [{"etag", ~s("v1")}])
+      {:ok, first} = HTTP.etag_seed(source, allowed_hosts: ["localhost"])
+
+      serve(bypass, "HEAD", [{"etag", ~s("v2")}])
+      {:ok, second} = HTTP.etag_seed(source, allowed_hosts: ["localhost"])
+
+      refute first == second
+    end
+
+    test "falls back to the URL when the HEAD is refused", %{bypass: bypass, port: port} do
+      url = "http://localhost:#{port}/sample.jpg"
+      {:ok, source} = Source.url(url)
+
+      Bypass.expect_once(bypass, "HEAD", "/sample.jpg", fn conn ->
+        Plug.Conn.resp(conn, 403, "")
+      end)
+
+      assert HTTP.etag_seed(source, allowed_hosts: ["localhost"]) ==
+               {:ok, :crypto.hash(:sha256, url)}
+    end
+
+    test "falls back to the URL when the upstream is down", %{bypass: bypass, port: port} do
+      url = "http://localhost:#{port}/sample.jpg"
+      {:ok, source} = Source.url(url)
+      Bypass.down(bypass)
+
+      assert HTTP.etag_seed(source, allowed_hosts: ["localhost"]) ==
+               {:ok, :crypto.hash(:sha256, url)}
     end
 
     test "rejects hosts not on the allow-list", %{port: port} do
@@ -86,6 +178,25 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
 
     assert {:error, %Error{tag: :source_fetch_error}} =
              HTTP.load(source, allowed_hosts: :any)
+  end
+
+  defp serve(bypass, method, headers) do
+    bytes = File.read!(@fixture)
+
+    Bypass.expect_once(bypass, method, "/sample.jpg", fn conn ->
+      headers
+      |> Enum.reduce(conn, fn {name, value}, conn ->
+        Plug.Conn.put_resp_header(conn, name, value)
+      end)
+      |> Plug.Conn.put_resp_content_type("image/jpeg")
+      |> Plug.Conn.resp(200, bytes)
+    end)
+  end
+
+  defp load_seed(url) do
+    {:ok, source} = Source.url(url)
+    {:ok, _image, meta} = HTTP.load(source, allowed_hosts: ["localhost"])
+    meta.etag_seed
   end
 
   describe ":allowed_formats" do
