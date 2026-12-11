@@ -5,9 +5,10 @@ defmodule Image.Plug.FaceAwareTest do
   These tests run regardless of whether `:image_vision` is
   installed — when absent, the module returns
   `{:error, :unavailable}` and the assertions verify that
-  contract. End-to-end face-aware crop behaviour is tested
-  in the `image_vision` test suite where
-  `Image.FaceDetection` is loaded.
+  contract. End-to-end face gravity and face pixelation are
+  tested in `Image.Plug.Pipeline.InterpreterTest`, and run
+  where `Image.FaceDetection` is loaded (`image_vision` with
+  `ortex`).
   """
   use ExUnit.Case, async: true
 

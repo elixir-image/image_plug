@@ -8,6 +8,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   doctest Interpreter
 
   @fixture Path.expand("../../../fixtures/images/sample.jpg", __DIR__)
+  @portrait Path.expand("../../../fixtures/images/portrait.jpg", __DIR__)
 
   setup do
     {:ok, image} = Image.open(@fixture)
@@ -1108,6 +1109,109 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         assert Image.width(resized) <= 200
         assert Image.height(resized) <= 200
       end
+    end
+  end
+
+  # These run only where face detection works: `image_vision` with
+  # ortex, which this project's CI does not install.
+  describe "face detection, with :image_vision" do
+    if not Code.ensure_loaded?(Image.FaceDetection) do
+      @describetag skip: "needs Image.FaceDetection (image_vision with ortex)"
+    end
+
+    # A loud checkerboard at the left of a grey canvas and the portrait
+    # at its right: saliency crops to the checkerboard, face gravity to
+    # the face. Wider than about 2:1, image_vision stretches the image
+    # out of shape before detecting, and finds no face.
+    defp face_and_decoy do
+      {:ok, portrait} = Image.open(@portrait)
+
+      Image.new!(700, 340, color: [128, 128, 128])
+      |> Image.compose!(checkerboard(200, 25), x: 20, y: 70)
+      |> Image.compose!(portrait, x: 400, y: 6)
+    end
+
+    defp checkerboard(size, cell) do
+      {:ok, coordinates} = Vix.Vips.Operation.xyz(size, size)
+      [x, y] = Enum.map([0, 1], &Vix.Vips.Operation.extract_band!(coordinates, &1))
+
+      parity =
+        x
+        |> cells(cell)
+        |> Vix.Vips.Operation.boolean!(cells(y, cell), :VIPS_OPERATION_BOOLEAN_EOR)
+        |> Vix.Vips.Operation.boolean_const!(:VIPS_OPERATION_BOOLEAN_AND, [1])
+        |> Vix.Vips.Operation.relational_const!(:VIPS_OPERATION_RELATIONAL_EQUAL, [1.0])
+
+      Vix.Vips.Operation.ifthenelse!(
+        parity,
+        Image.new!(size, size, color: [255, 220, 0]),
+        Image.new!(size, size, color: [220, 0, 40])
+      )
+    end
+
+    defp cells(coordinate, cell) do
+      coordinate
+      |> Vix.Vips.Operation.linear!([1 / cell], [0.0])
+      |> Vix.Vips.Operation.cast!(:VIPS_FORMAT_INT)
+    end
+
+    defp render_with(provider, options, image) do
+      {:ok, parsed} = provider.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, rendered} = Interpreter.execute(pipeline, image)
+      rendered
+    end
+
+    defp face?(image) do
+      match?({:ok, _crop}, Image.Plug.FaceAware.face_crop(image, 0.5))
+    end
+
+    test "each provider's face gravity crops to the face, where saliency does not" do
+      image = face_and_decoy()
+      assert face?(image)
+
+      for {provider, face, saliency} <- [
+            {Image.Plug.Provider.Cloudflare.Options,
+             "width=250,height=340,fit=cover,gravity=face",
+             "width=250,height=340,fit=cover,gravity=auto"},
+            {Image.Plug.Provider.Cloudinary.Options, "w_250,h_340,c_fill,g_face",
+             "w_250,h_340,c_fill,g_auto"},
+            {Image.Plug.Provider.ImageKit.Options, "w-250,h-340,fo-face", "w-250,h-340,fo-auto"},
+            {Image.Plug.Provider.Imgix.Options, "w=250&h=340&fit=crop&crop=faces",
+             "w=250&h=340&fit=crop&crop=entropy"}
+          ] do
+        assert {face, face?(render_with(provider, face, image))} == {face, true}
+        assert {saliency, face?(render_with(provider, saliency, image))} == {saliency, false}
+      end
+    end
+
+    test "a source stored turned is made upright before the face is found" do
+      {:ok, portrait} = Image.open(@portrait)
+
+      # The portrait stored turned by each angle, with the EXIF
+      # orientation that turns it back for viewing.
+      for {angle, orientation} <- [{90.0, 8}, {180.0, 3}, {270.0, 6}] do
+        {:ok, stored} = Image.rotate(portrait, angle)
+        {:ok, tagged} = Image.set_orientation(stored, orientation)
+        refute face?(stored)
+
+        cropped =
+          render_with(Image.Plug.Provider.Cloudinary.Options, "w_200,h_200,c_fill,g_face", tagged)
+
+        assert {Image.width(cropped), Image.height(cropped)} == {200, 200}
+        assert {orientation, face?(cropped)} == {orientation, true}
+      end
+    end
+
+    test "Cloudinary e_pixelate_faces pixelates the face and leaves the rest" do
+      image = face_and_decoy()
+
+      pixelated =
+        render_with(Image.Plug.Provider.Cloudinary.Options, "e_pixelate_faces:20", image)
+
+      assert Image.get_pixel!(pixelated, 100, 150) == Image.get_pixel!(image, 100, 150)
+      assert face?(image)
+      refute face?(pixelated)
     end
   end
 
