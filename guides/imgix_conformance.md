@@ -86,7 +86,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | --- | --- | --- |
 | `flip=h/v/hv` | ✅ | |
 | `rot` | ✅ | Any angle, counter-clockwise. The image keeps its frame and is zoomed so no corner shows, as imgix does. |
-| `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration. Maps to `Image.set_orientation/2`; survives the encoder's metadata-strip path. |
+| `orient` / `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration, or `90`, `180`, `270`. Replaces the image's own orientation before it is turned upright, as imgix does. |
 | `trim=auto` | ⚠️ | Maps to `Trim{mode: :border}`, trimming edges matching the top-left pixel. `trimmd` and `trimsd` are refused as unknown options. |
 | `trim=color` + `trimcolor` | ⚠️ | Trims edges matching `trimcolor` (or the top-left pixel without it). `trimtol` is refused as an unknown option, so the tolerance is always 10 per channel. |
 | `border=W,#hex` | ✅ | Uniform-width border. Per-side border not supported in imgix's grammar. |
@@ -114,6 +114,10 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `ixlib` / `ixid` | ✅ | imgix client-identification keys. Recognised and silently ignored. |
 
 ## Behavioural differences
+
+### EXIF orientation
+
+Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. imgix does the same; `orient` replaces the orientation it uses.
 
 ### Canonical-string for signing
 

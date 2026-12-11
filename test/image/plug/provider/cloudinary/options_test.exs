@@ -248,6 +248,10 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
+    test "a_ignore keeps the pixels as stored, ignoring the EXIF orientation" do
+      assert {:ok, %Pipeline{ops: [%Ops.Orientation{value: 1}]}} = Options.parse("a_ignore")
+    end
+
     test "a_ with a value that is not a number errors" do
       for value <- ["", "abc", "45deg", "vflip"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("a_" <> value)

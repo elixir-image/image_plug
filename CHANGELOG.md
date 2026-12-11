@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Sources and overlays are turned upright from their EXIF orientation before any op, as the CDNs do; a resize of a rotated photo came out at the wrong size. Cloudinary `a_ignore` and imgix `orient` (and `or`) override it, and IIIF `info.json` reports the upright size.
+
 * Cloudflare `fit=pad`, on the image or a `draw=` layer, no longer enlarges the image within the canvas, as Cloudflare documents.
 
 * A trim colour is honoured: imgix `trimcolor` with `trim=color` was ignored. ImageKit `t-` is trim, not a named transformation (`n-`).

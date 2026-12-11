@@ -65,11 +65,45 @@ defmodule Image.Plug.Pipeline.Interpreter do
   def execute(pipeline, image, options \\ [])
 
   def execute(%Pipeline{ops: ops}, %Vix.Vips.Image{} = image, options) when is_list(options) do
-    Enum.reduce_while(ops, {:ok, image}, fn op, {:ok, acc} ->
-      op
-      |> run_op(acc, options)
-      |> to_reduction()
-    end)
+    {overrides, rest} = Enum.split_with(ops, &match?(%Ops.Orientation{}, &1))
+
+    with {:ok, upright} <- orient_upright(image, List.last(overrides)) do
+      Enum.reduce_while(rest, {:ok, upright}, fn op, {:ok, acc} ->
+        op
+        |> run_op(acc, options)
+        |> to_reduction()
+      end)
+    end
+  end
+
+  # The CDNs turn an image upright from its EXIF orientation before
+  # transforming it, so every op (and the size a resize computes) sees
+  # the picture as it is meant to be viewed. An `Ops.Orientation`
+  # replaces the image's own orientation first; orientation 1 leaves
+  # the pixels as they are stored.
+  defp orient_upright(image, nil) do
+    autorotate(image)
+  end
+
+  defp orient_upright(image, %Ops.Orientation{value: value}) do
+    case Image.set_orientation(image, value) do
+      {:ok, overridden} -> autorotate(overridden)
+      {:error, reason} -> {:error, op_error("orientation", reason)}
+    end
+  end
+
+  defp autorotate(image) do
+    case Vix.Vips.Image.header_value(image, "orientation") do
+      {:ok, orientation} when orientation in 2..8 -> rotate_upright(image)
+      _upright_or_untagged -> {:ok, image}
+    end
+  end
+
+  defp rotate_upright(image) do
+    case Image.autorotate(image) do
+      {:ok, {upright, _flags}} -> {:ok, upright}
+      {:error, reason} -> {:error, op_error("orientation", reason)}
+    end
   end
 
   # Runs one op between two pixel-limit checks. The first refuses an
@@ -432,15 +466,6 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  # ---------- Orientation ----------
-
-  defp apply_op(%Ops.Orientation{value: value}, image, _options) do
-    case Image.set_orientation(image, value) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("orientation", reason)}
-    end
-  end
-
   # ---------- Segment (placeholder) ----------
 
   defp apply_op(%Ops.Segment{}, image, _options) do
@@ -577,7 +602,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # The resolver may return an `Image.Plug.Error` or a library error.
   defp resolve_layer(resolver, source) do
     case resolver.(source) do
-      {:ok, _overlay} = success -> success
+      {:ok, overlay} -> orient_upright(overlay, nil)
       {:error, %Error{}} = error -> error
       {:error, reason} -> {:error, op_error("draw", reason)}
     end

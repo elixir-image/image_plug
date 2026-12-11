@@ -452,10 +452,8 @@ defmodule Image.Plug do
   defp run_info(conn, :iiif_image_info, source, options) do
     with {:ok, image, _meta} <-
            wrap(options.source_resolver.load(source, options.source_resolver_options)) do
-      width = Image.width(image)
-      height = Image.height(image)
       id = canonical_iiif_id(conn)
-      doc = Image.Plug.Provider.IIIF.InfoJson.build(id, {width, height})
+      doc = Image.Plug.Provider.IIIF.InfoJson.build(id, upright_dimensions(image))
       body = :json.encode(doc) |> IO.iodata_to_binary()
 
       conn
@@ -464,6 +462,19 @@ defmodule Image.Plug do
       |> Plug.Conn.put_resp_header("cache-control", "public, max-age=86400")
       |> Plug.Conn.send_resp(200, body)
       |> then(&{:ok, &1})
+    end
+  end
+
+  # The size of the image once it is turned upright from its EXIF
+  # orientation, as every render sees it: orientations 5 to 8 are a
+  # quarter turn, which swaps the width and height.
+  defp upright_dimensions(image) do
+    width = Image.width(image)
+    height = Image.height(image)
+
+    case Vix.Vips.Image.header_value(image, "orientation") do
+      {:ok, orientation} when orientation in 5..8 -> {height, width}
+      _other -> {width, height}
     end
   end
 

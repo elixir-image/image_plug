@@ -96,6 +96,10 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 
 ## Behavioural differences
 
+### EXIF orientation
+
+Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. Cloudflare documents the same.
+
 These are intentional choices where `image_plug` does something Cloudflare does not (or vice versa).
 
 ### Format negotiation for `format=auto`

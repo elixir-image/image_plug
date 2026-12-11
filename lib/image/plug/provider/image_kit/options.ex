@@ -685,6 +685,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # ImageKit rotates clockwise by any angle, and counter-clockwise when
   # the angle is written `N<degrees>`. The exposed corners are
   # transparent (white in a JPEG).
+  # Every image is turned upright from its EXIF orientation before it is
+  # transformed, so `rt-auto` asks for nothing more.
+  defp apply_entry("rt", "auto", acc, _strict?) do
+    {:ok, acc}
+  end
+
   defp apply_entry("rt", "N" <> value, acc, _strict?) do
     with {:ok, degrees} <- parse_unsigned_degrees("rt", value) do
       op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(-degrees)}

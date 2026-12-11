@@ -127,6 +127,22 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("rot=abc")
     end
 
+    test "orient and or take an EXIF orientation or a degree alias" do
+      for {query, value} <- [
+            {"orient=2", 2},
+            {"or=8", 8},
+            {"orient=90", 6},
+            {"orient=180", 3},
+            {"or=270", 8}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Orientation{value: ^value}]}} = Options.parse(query)
+      end
+
+      for query <- ["orient=0", "orient=9", "or=45", "orient=x"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(query)
+      end
+    end
+
     test "trimcolor sets the colour trim=color trims, and is ignored with trim=auto" do
       assert {:ok, %Pipeline{ops: [%Ops.Trim{color: [255, 255, 0]}]}} =
                Options.parse("trim=color&trimcolor=ff0")

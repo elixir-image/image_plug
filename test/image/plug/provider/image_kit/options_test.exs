@@ -201,7 +201,9 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "rt- with a minus sign or a value that is not a number errors" do
-      for value <- ["-45", "", "N", "abc", "auto"] do
+      assert {:ok, %Pipeline{ops: []}} = Options.parse("rt-auto")
+
+      for value <- ["-45", "", "N", "abc"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("rt-" <> value)
       end
     end

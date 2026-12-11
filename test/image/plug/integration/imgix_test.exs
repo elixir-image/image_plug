@@ -67,12 +67,18 @@ defmodule Image.Plug.Integration.ImgixTest do
     assert {:ok, _decoded} = Image.from_binary(response.body)
   end
 
-  test "or=<n> overrides the EXIF orientation tag", %{base_url: base_url} do
-    {:ok, response} = request("/portrait.jpg?or=6&fm=jpeg", base_url: base_url)
+  test "or=<n> and orient=<n> override the EXIF orientation, and the image is turned upright",
+       %{base_url: base_url} do
+    # portrait.jpg is 300×328 with no rotation tagged; orientation 6 is
+    # a quarter turn.
+    for query <- ["or=6", "orient=6", "orient=90"] do
+      {:ok, response} = request("/portrait.jpg?#{query}&fm=jpeg", base_url: base_url)
 
-    assert response.status == 200
-    {:ok, decoded} = Image.from_binary(response.body)
-    assert {:ok, 6} = Vix.Vips.Image.header_value(decoded, "orientation")
+      assert response.status == 200
+      {:ok, decoded} = Image.from_binary(response.body)
+      assert {Image.width(decoded), Image.height(decoded)} == {328, 300}
+      assert {:ok, 1} = Vix.Vips.Image.header_value(decoded, "orientation")
+    end
   end
 
   test "unknown key returns 400 :unknown_option", %{base_url: base_url} do

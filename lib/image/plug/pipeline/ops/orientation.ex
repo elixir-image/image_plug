@@ -1,10 +1,11 @@
 defmodule Image.Plug.Pipeline.Ops.Orientation do
   @moduledoc """
-  EXIF orientation override. `:value` is an integer in `1..8`
-  per the EXIF orientation enumeration; the interpreter calls
-  `Image.set_orientation/2` to write the metadata field
-  without rotating the underlying pixels. Maps to imgix's
-  `or=N`.
+  EXIF orientation override. The interpreter turns every image
+  upright from its EXIF orientation before running any op; this op
+  replaces the orientation it uses. `:value` is an integer in `1..8`
+  per the EXIF orientation enumeration, and `1` keeps the pixels as
+  they are stored. Maps to imgix's `orient=N` (or `or=N`) and to
+  Cloudinary's `a_ignore` (`1`).
 
   """
 

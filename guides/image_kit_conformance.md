@@ -94,7 +94,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` (EXIF orientation) is not parsed. |
+| `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
 | `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border. Per-side border not supported in ImageKit's grammar. |
 | `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
 | `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented in v0.1. |
@@ -118,6 +118,10 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `z-<n>` (zoom) | ⚠️ | Acts on the largest detected face when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded. `0.0` keeps loose context, `1.0` tight-crops to the face bounding box. Without `:image_vision`, the option is parsed but does not affect the output (the regular thumbnail / `fo-` gravity flow still runs). |
 
 ## Behavioural differences
+
+### EXIF orientation
+
+Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. ImageKit's documentation describes auto-rotation from the EXIF tag but does not say whether it is the default without `rt-auto`.
 
 ### Multi-stage chained transforms collapse to one stage
 

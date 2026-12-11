@@ -101,6 +101,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | Key | Status | Notes |
 | --- | --- | --- |
 | `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as Cloudinary does; in a later stage, after. Corners are transparent, white in a JPEG. |
+| `a_ignore` | ✅ | Keeps the pixels as stored. Without it the image is turned upright from its EXIF orientation, as Cloudinary does by default. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
 | `bo_<W>px_solid_<color>` | ✅ | Uniform-width border. Per-side border not supported in Cloudinary's grammar. |
 | `e_trim[:<tolerance>][:<colour>]` | ✅ | Trims edges within `tolerance` percent (0–100, default 10) of the corner colour, or of a named or hex colour, on each channel. Calibrated against live Cloudinary. Transparent edges are trimmed. In a chained URL the trim runs before the resize, wherever it is written. |
@@ -126,6 +127,10 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `vc_<codec>` / `ac_<codec>` / `br_<rate>` | ❌ | Video-only options. Returns `:unsupported_option`. |
 
 ## Behavioural differences
+
+### EXIF orientation
+
+Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. Cloudinary does the same by default; `a_ignore` turns it off.
 
 ### Multi-stage chained transforms collapse to one stage
 
@@ -155,7 +160,7 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 | Sizing options (`w`/`h`/`c_`/`g_`/`x_`/`y_`) | High | `c_imagga_*` and `g_auto:*` approximated. |
 | Output format (`f_`, `q_`, `dpr_`) | High | `q_auto` doesn't auto-tune; `dpr_` capped at 3. |
 | Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects plus `e_replace_color` work; vignette/pixelate/cartoonify/fade/improve still deferred to `Image` upstream. |
-| Geometry (`a_`/`bo_`) | Medium | `a_` takes any angle; its compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`, `a_ignore`) and `r_` and `o_` not implemented. |
+| Geometry (`a_`/`bo_`) | Medium | `a_` takes any angle; `a_ignore` keeps the stored orientation; the compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`) and `r_` and `o_` not implemented. |
 | Overlays (`l_`) | Partial | Base layer form only. |
 | Colour-space (`cs_`) | High | Named colorspaces (`srgb`, `tinysrgb`, `cmyk`, `no_cmyk`) supported; arbitrary ICC profiles deferred. |
 | Signed URLs | Full | Wire-format-compatible with Cloudinary's hosted service (SHA-256 / 32 url-safe-base64 chars). |

@@ -562,6 +562,49 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
                {{2000, 1500}, {864, 576}}
     end
 
+    # A 300×100 image stored with EXIF orientation 6 (a quarter turn
+    # clockwise to view), as a phone writes a portrait photo.
+    defp exif_rotated do
+      {:ok, oriented} = Image.set_orientation(Image.new!(300, 100, color: :red), 6)
+      {:ok, binary} = Image.write(oriented, :memory, suffix: ".jpg")
+      {:ok, image} = Image.from_binary(binary)
+      image
+    end
+
+    defp oriented_size(provider, options) do
+      {:ok, parsed} = provider.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, image} = Interpreter.execute(pipeline, exif_rotated())
+      {Image.width(image), Image.height(image)}
+    end
+
+    test "an image is turned upright from its EXIF orientation before any op" do
+      cloudflare = Image.Plug.Provider.Cloudflare.Options
+
+      assert oriented_size(cloudflare, "blur=5") == {100, 300}
+      assert oriented_size(cloudflare, "width=50") == {50, 150}
+      assert oriented_size(cloudflare, "width=50,height=50,fit=cover") == {50, 50}
+
+      # Turned upright, the image carries no rotation to apply again.
+      {:ok, image} = Interpreter.execute(Pipeline.new(), exif_rotated())
+
+      refute match?(
+               {:ok, orientation} when orientation in 2..8,
+               Vix.Vips.Image.header_value(image, "orientation")
+             )
+    end
+
+    test "Cloudinary a_ignore and imgix orient override the EXIF orientation" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+      imgix = Image.Plug.Provider.Imgix.Options
+
+      assert oriented_size(cloudinary, "w_50") == {50, 150}
+      assert oriented_size(cloudinary, "w_50,a_ignore") == {50, 17}
+      assert oriented_size(imgix, "w=50&orient=1") == {50, 17}
+      assert oriented_size(imgix, "w=50&orient=3") == {50, 17}
+      assert oriented_size(imgix, "w=50&orient=8") == {50, 150}
+    end
+
     test "Cloudflare with no fit keeps a smaller image at its size (scale-down)" do
       {:ok, pipeline} = Image.Plug.Provider.Cloudflare.Options.parse("width=1000,height=1000")
       {:ok, image} = Interpreter.execute(pipeline, Image.new!(800, 600))

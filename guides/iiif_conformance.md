@@ -51,6 +51,8 @@ The `<prefix>` segment is fully configurable via the `:endpoint` option — `"ii
 | Float `0.0`–`360.0` | ✅ | `Ops.Rotate{angle: n}` (float preserved). |
 | `!N` (mirror-then-rotate) | ⚠️ | The angle parses correctly but the leading mirror is silently dropped — there is no `Mirror` op in the IR yet. Roadmap. |
 
+Rotation applies to the image turned upright from its EXIF orientation: every source is oriented before any transform runs.
+
 ## Quality segment
 
 | Form | `image_plug` | Notes |

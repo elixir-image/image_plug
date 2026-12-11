@@ -229,7 +229,7 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
       assert response.status == 200
       assert response.headers["content-type"] == ["application/ld+json"]
 
-      assert {:ok, doc} = Jason.decode(response.body)
+      doc = :json.decode(response.body)
       assert doc["@context"] == "http://iiif.io/api/image/3/context.json"
       assert doc["protocol"] == "http://iiif.io/api/image"
       assert doc["profile"] == "level2"
@@ -245,6 +245,21 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
       assert "webp" in doc["extraFormats"]
       assert "regionByPx" in doc["extraFeatures"]
       assert "rotationArbitrary" in doc["extraFeatures"]
+    end
+
+    # exif_rotated.jpg is stored 300×100 with EXIF orientation 6, a
+    # quarter turn: it is served, and described, as 100×300.
+    test "reports the size of the image turned upright from its EXIF orientation",
+         %{base_url: base_url} do
+      assert {:ok, response} = request("/iiif/3/exif_rotated.jpg/info.json", base_url: base_url)
+      assert response.status == 200
+      doc = :json.decode(response.body)
+      assert {doc["width"], doc["height"]} == {100, 300}
+
+      url = iiif_url("exif_rotated.jpg", "full", "max", "0", "default.jpg")
+      assert {:ok, response} = request(url, base_url: base_url)
+      assert {:ok, image} = Image.from_binary(response.body)
+      assert {Image.width(image), Image.height(image)} == {100, 300}
     end
 
     test "carries a profile Link header", %{base_url: base_url} do

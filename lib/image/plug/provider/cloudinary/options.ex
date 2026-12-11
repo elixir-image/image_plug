@@ -353,6 +353,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp append_in_canonical_order(pipeline, acc) do
     [
+      find_one(acc.appended, Ops.Orientation),
       find_one(acc.appended, Ops.Trim),
       find_one(acc.appended, Ops.Rotate),
       find_one(acc.appended, Ops.Flip),
@@ -603,6 +604,13 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # Geometry ---------------------------------------------------------
+
+  # `a_ignore` keeps the pixels as stored instead of turning the image
+  # upright from its EXIF orientation, which Cloudinary does by default.
+  defp apply_entry("a", "ignore", acc, _strict?) do
+    op = %Ops.Orientation{value: 1}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+  end
 
   # Cloudinary rotates clockwise by any angle; the exposed corners are
   # transparent (white in a JPEG).

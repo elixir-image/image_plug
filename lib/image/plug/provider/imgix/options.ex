@@ -246,6 +246,22 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  defp orientation_value("90") do
+    {:ok, 6}
+  end
+
+  defp orientation_value("180") do
+    {:ok, 3}
+  end
+
+  defp orientation_value("270") do
+    {:ok, 8}
+  end
+
+  defp orientation_value(value) do
+    parse_int_in_range_value(value, 1..8)
+  end
+
   defp replace_or_append(appended, %module{} = op) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
       nil -> appended ++ [op]
@@ -584,17 +600,17 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  # imgix `or=N` overrides the EXIF orientation tag. `N` is an
-  # integer in the EXIF orientation enumeration (1..8). Maps to
-  # `Image.set_orientation/2`.
-  defp apply_entry("or", value, acc, _strict?) do
-    case parse_int_in_range_value(value, 1..8) do
+  # imgix `orient=N` (also written `or=N`) replaces the image's EXIF
+  # orientation before it is turned upright. `N` is an EXIF orientation
+  # (1..8) or the degree alias 90, 180 or 270 (orientations 6, 3, 8).
+  defp apply_entry(key, value, acc, _strict?) when key in ["orient", "or"] do
+    case orientation_value(value) do
       {:ok, n} ->
         op = %Ops.Orientation{value: n}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
 
       :error ->
-        {:error, invalid("or", value)}
+        {:error, invalid(key, value)}
     end
   end
 
