@@ -115,6 +115,15 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
     test "garbage size → malformed_url" do
       assert {:error, %{tag: :malformed_url}} = parse("full", "junk", "0", "default.jpg")
     end
+
+    for size <- [",0", ",x", "0,", "x,", "10,x", "x,10", "0,10", "!10", "!10,x", "!x,10", "^!0,5"] do
+      test "malformed size #{inspect(size)} names the whole size segment" do
+        assert {:error, %{tag: :malformed_url, details: %{segment: "size", value: value}}} =
+                 parse("full", unquote(size), "0", "default.jpg")
+
+        assert value == String.trim_leading(unquote(size), "^")
+      end
+    end
   end
 
   describe "rotation" do

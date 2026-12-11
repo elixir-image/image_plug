@@ -57,7 +57,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `fo-<position>` | ✅ | `top`, `bottom`, `left`, `right`, `top_left`, etc. → compass gravities. |
 | `fo-face` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `fo-auto` | ⚠️ | Maps to libvips' `:entropy` crop; ImageKit's content-aware crop is approximated. |
-| `fo-custom` + `x-<n>` + `y-<n>` | ✅ | 0..1 normalised focal point. |
+| `fo-custom` + `x-<n>` + `y-<n>` | ✅ | Focal point in source pixels (integers), as ImageKit takes it; the crop is centred on it. As an extension, decimals in 0..1 are a relative focal point, which ImageKit itself ignores. `x` and `y` must use the same form. |
 
 ### Format / output
 

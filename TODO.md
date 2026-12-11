@@ -4,8 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **Overlay `opacity` and `background` ignored** — `Ops.Draw.Layer` carries `opacity` and `background` (Cloudflare `draw=…;opacity=0.5;background=#hex`) but `Interpreter.render_layer/4` never applies them; `repeat` is also unexecuted. Found 2026-12-11.
-
 * [ ] **Variants from other providers** — Cloudinary `t_<name>` and ImageKit `n-<name>` name server-side transformations but are refused; they could resolve against the variant store, which needs a provider result that chains a variant with other ops. Found 2026-11-28.
 
 * [ ] **ICC profile aliases** — `Image.to_colorspace/3` works through a directly constructed `Ops.IccTransform{profile, intent}`, but URL tokens like `cs_adobergb1998` still return `:unsupported_option` because custom ICC paths are deliberately never synthesised from URL strings. An application-level `:icc_aliases` option could map known tokens to local profile paths.
@@ -23,6 +21,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Overlay fields and compass gravity** — `draw` layers apply `opacity`, `background`, `repeat`, `gravity` and every `fit`; cover/crop resizes honour compass and focal-point gravity. 2026-12-11, v0.4.1.
 
 * [x] **`pixelate_faces/2` keeps its bands** — regions are drawn back with `Image.Draw.image/5` from the original image, so no alpha band is added and overlaps do not compound. 2026-12-11, v0.4.1.
 

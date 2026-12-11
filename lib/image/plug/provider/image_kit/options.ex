@@ -8,8 +8,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   IR:
 
   * Sizing: `w`, `h`, `dpr`, `c` / `cm` (crop mode), `fo` (focus =
-    gravity), `x` / `y` (focal point — derived together with
-    `fo-custom` or `fo-xy_center`).
+    gravity), `x` / `y` (focal point with `fo-custom` or
+    `fo-xy_center`: integers are source pixels, decimals in 0..1 are
+    relative, an image_plug extension).
 
   * Output: `q`, `f`.
 
@@ -173,10 +174,18 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp finalise({:error, _} = error), do: error
 
   defp finalise({:ok, acc}) do
+    sized = apply_aspect_ratio(acc)
+
+    with {:ok, focused} <- apply_focal_point(sized) do
+      build_pipeline(focused)
+    end
+  end
+
+  defp build_pipeline(acc) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.ImageKit)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(acc |> apply_aspect_ratio() |> apply_focal_point())
+      |> append_in_canonical_order(acc)
 
     {:ok, pipeline}
   end
@@ -203,18 +212,40 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # `x` and `y` are a focal point in source pixels (integers, as the CDN
+  # takes them) or, as an extension, relative to the image (decimals in
+  # 0..1). Both must use the same form.
   defp apply_focal_point(
-         %{resize: %Ops.Resize{gravity: :focalpoint} = resize, focal_point: fp} = acc
+         %{resize: %Ops.Resize{gravity: :focalpoint} = resize, focal_point: %{x: x, y: y}} = acc
        )
-       when not is_nil(fp.x) and not is_nil(fp.y) do
-    %{acc | resize: %{resize | gravity: {:xy, fp.x, fp.y}}}
+       when not is_nil(x) and not is_nil(y) do
+    with {:ok, gravity} <- focal_gravity(x, y) do
+      {:ok, %{acc | resize: %{resize | gravity: gravity}}}
+    end
   end
 
   defp apply_focal_point(%{resize: %Ops.Resize{gravity: :focalpoint} = resize} = acc) do
-    %{acc | resize: %{resize | gravity: :center}}
+    {:ok, %{acc | resize: %{resize | gravity: :center}}}
   end
 
-  defp apply_focal_point(acc), do: acc
+  defp apply_focal_point(acc) do
+    {:ok, acc}
+  end
+
+  defp focal_gravity({:pixel, x}, {:pixel, y}) do
+    {:ok, {:pixel, x, y}}
+  end
+
+  defp focal_gravity({:relative, x}, {:relative, y}) do
+    {:ok, {:xy, x, y}}
+  end
+
+  defp focal_gravity({_x_form, x}, {_y_form, y}) do
+    {:error,
+     Error.new(:invalid_option, "x and y must both be pixels or both be relative",
+       details: %{x: x, y: y}
+     )}
+  end
 
   defp append_in_canonical_order(pipeline, acc) do
     [
@@ -374,6 +405,23 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # An integer is a coordinate in source pixels; a decimal in 0..1 is
+  # relative to the image.
+  defp parse_coordinate(key, value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer >= 0 -> {:ok, {:pixel, integer}}
+      {_integer, "." <> _fraction} -> relative_coordinate(key, value)
+      _ -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp relative_coordinate(key, value) do
+    case parse_unit_float(key, value) do
+      {:ok, float} -> {:ok, {:relative, float}}
+      error -> error
+    end
+  end
+
   # ---------- per-key parsers ----------
   # Sizing -----------------------------------------------------------
 
@@ -442,13 +490,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp apply_entry("x", value, acc, _strict?) do
-    with {:ok, x} <- parse_unit_float("x", value) do
+    with {:ok, x} <- parse_coordinate("x", value) do
       {:ok, %{acc | focal_point: %{acc.focal_point | x: x}}}
     end
   end
 
   defp apply_entry("y", value, acc, _strict?) do
-    with {:ok, y} <- parse_unit_float("y", value) do
+    with {:ok, y} <- parse_coordinate("y", value) do
       {:ok, %{acc | focal_point: %{acc.focal_point | y: y}}}
     end
   end

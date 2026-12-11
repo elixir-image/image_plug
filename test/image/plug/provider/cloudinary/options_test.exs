@@ -34,6 +34,25 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("w_100,c_fill,g_xy_center,x_0.25,y_0.75")
     end
 
+    test "integer x/y are a focal point in source pixels, as the CDN takes them" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:pixel, 300, 0}}]}} =
+               Options.parse("w_100,c_fill,g_xy_center,x_300,y_0")
+    end
+
+    for {x, y} <- [{"300", "0.5"}, {"0.5", "300"}] do
+      test "mixing pixel and relative x/y (#{x}, #{y}) errors" do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse("w_100,c_fill,g_xy_center,x_" <> unquote(x) <> ",y_" <> unquote(y))
+      end
+    end
+
+    for value <- ["-1", "1.5", "abc", "1e2", "0.5.5", ""] do
+      test "malformed focal coordinate #{inspect(value)} errors" do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse("w_100,c_fill,g_xy_center,x_" <> unquote(value) <> ",y_10")
+      end
+    end
+
     test "g_north maps to gravity :north" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :north}]}} =
                Options.parse("w_100,c_fill,g_north")

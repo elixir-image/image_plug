@@ -144,35 +144,26 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp parse_size_body("!" <> rest, upscale?) do
-    case parse_two_dims(rest) do
-      {:ok, w, h} when is_integer(w) and is_integer(h) ->
-        {:ok, %Ops.Resize{width: w, height: h, fit: :contain, upscale?: upscale?}}
-
-      _ ->
-        {:error, invalid_size("!" <> rest)}
+    with {:ok, w, h} <- parse_two_dims(rest, "!" <> rest) do
+      {:ok, %Ops.Resize{width: w, height: h, fit: :contain, upscale?: upscale?}}
     end
   end
 
   defp parse_size_body(body, upscale?) do
     case String.split(body, ",", parts: 2) do
       ["", h_str] ->
-        case parse_dim(h_str) do
-          {:ok, h} -> {:ok, %Ops.Resize{height: h, upscale?: upscale?}}
-          :error -> {:error, invalid_size(body)}
+        with {:ok, h} <- parse_dim(h_str, body) do
+          {:ok, %Ops.Resize{height: h, upscale?: upscale?}}
         end
 
       [w_str, ""] ->
-        case parse_dim(w_str) do
-          {:ok, w} -> {:ok, %Ops.Resize{width: w, upscale?: upscale?}}
-          :error -> {:error, invalid_size(body)}
+        with {:ok, w} <- parse_dim(w_str, body) do
+          {:ok, %Ops.Resize{width: w, upscale?: upscale?}}
         end
 
-      [w_str, h_str] ->
-        with {:ok, w} <- parse_dim(w_str),
-             {:ok, h} <- parse_dim(h_str) do
+      [_w_str, _h_str] ->
+        with {:ok, w, h} <- parse_two_dims(body, body) do
           {:ok, %Ops.Resize{width: w, height: h, fit: :squeeze, upscale?: upscale?}}
-        else
-          _ -> {:error, invalid_size(body)}
         end
 
       _ ->
@@ -180,20 +171,25 @@ defmodule Image.Plug.Provider.IIIF.Options do
     end
   end
 
-  defp parse_two_dims(body) do
-    with [w_str, h_str] <- String.split(body, ",", parts: 2),
-         {:ok, w} <- parse_dim(w_str),
-         {:ok, h} <- parse_dim(h_str) do
-      {:ok, w, h}
-    else
-      _ -> :error
+  # `size` is the whole size parameter, named in the error.
+  defp parse_two_dims(body, size) do
+    case String.split(body, ",", parts: 2) do
+      [w_str, h_str] -> parse_both_dims(w_str, h_str, size)
+      _ -> {:error, invalid_size(size)}
     end
   end
 
-  defp parse_dim(s) do
-    case Integer.parse(s) do
+  defp parse_both_dims(w_str, h_str, size) do
+    with {:ok, w} <- parse_dim(w_str, size),
+         {:ok, h} <- parse_dim(h_str, size) do
+      {:ok, w, h}
+    end
+  end
+
+  defp parse_dim(string, size) do
+    case Integer.parse(string) do
       {n, ""} when n > 0 -> {:ok, n}
-      _ -> :error
+      _ -> {:error, invalid_size(size)}
     end
   end
 

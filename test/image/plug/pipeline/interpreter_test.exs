@@ -183,6 +183,101 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     assert Image.height(resized) == 100
   end
 
+  describe "Resize gravity with fit :cover and :crop" do
+    # 40×10: red on the left half, green on the right.
+    defp red_green do
+      {:ok, image} =
+        Image.compose(
+          Image.new!(40, 10, color: [255, 0, 0]),
+          Image.new!(20, 10, color: [0, 255, 0]),
+          x: 20,
+          y: 0
+        )
+
+      image
+    end
+
+    defp cropped(fit, gravity) do
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Resize{width: 10, height: 10, fit: fit, gravity: gravity})
+
+      {:ok, resized} = Interpreter.execute(pipeline, red_green())
+      resized
+    end
+
+    for fit <- [:cover, :crop] do
+      test "#{fit} keeps the side a compass gravity names" do
+        assert Image.get_pixel!(cropped(unquote(fit), :west), 5, 5) |> Enum.take(3) == [255, 0, 0]
+        assert Image.get_pixel!(cropped(unquote(fit), :east), 5, 5) |> Enum.take(3) == [0, 255, 0]
+
+        assert Image.get_pixel!(cropped(unquote(fit), :north_west), 5, 5) |> Enum.take(3) ==
+                 [255, 0, 0]
+      end
+
+      test "#{fit} keeps the part a focal point names" do
+        assert Image.get_pixel!(cropped(unquote(fit), {:xy, 0.0, 0.5}), 5, 5) |> Enum.take(3) ==
+                 [255, 0, 0]
+
+        assert Image.get_pixel!(cropped(unquote(fit), {:xy, 1.0, 0.5}), 5, 5) |> Enum.take(3) ==
+                 [0, 255, 0]
+      end
+
+      test "#{fit} with a compass gravity returns the target box" do
+        assert {10, 10, _bands} = Image.shape(cropped(unquote(fit), :west))
+      end
+    end
+
+    test "a pixel focal point centres the crop on that pixel" do
+      # Centred on x = 25 the crop spans 20..29, all green; read as a
+      # fraction of the slack (25/40) it would start at 19, which is red.
+      resized = cropped(:cover, {:pixel, 25, 5})
+
+      assert Image.get_pixel!(resized, 0, 5) |> Enum.take(3) == [0, 255, 0]
+      assert Image.get_pixel!(resized, 9, 5) |> Enum.take(3) == [0, 255, 0]
+    end
+
+    test "a pixel focal point is in source pixels, before the resize" do
+      {:ok, double} = Image.resize(red_green(), 2.0, interpolate: :nearest)
+
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Resize{
+          width: 10,
+          height: 10,
+          fit: :cover,
+          gravity: {:pixel, 24, 10}
+        })
+
+      # The 80×20 source is halved to 40×10, so x = 24 becomes x = 12 and
+      # the crop spans 7..16, all red. Read as x = 24 of the halved image
+      # it would span 19..28, ending in green.
+      {:ok, resized} = Interpreter.execute(pipeline, double)
+
+      assert {10, 10, _bands} = Image.shape(resized)
+      assert Image.get_pixel!(resized, 0, 5) |> Enum.take(3) == [255, 0, 0]
+      assert Image.get_pixel!(resized, 9, 5) |> Enum.take(3) == [255, 0, 0]
+    end
+
+    test "a pixel focal point outside the image is clamped to its edge" do
+      assert Image.get_pixel!(cropped(:cover, {:pixel, 1000, 1000}), 9, 5) |> Enum.take(3) ==
+               [0, 255, 0]
+
+      assert Image.get_pixel!(cropped(:cover, {:pixel, 0, 0}), 0, 5) |> Enum.take(3) ==
+               [255, 0, 0]
+    end
+
+    test "crop with a compass gravity never enlarges" do
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Resize{width: 100, height: 100, fit: :crop, gravity: :west})
+
+      {:ok, resized} = Interpreter.execute(pipeline, red_green())
+
+      assert {40, 10, _bands} = Image.shape(resized)
+    end
+  end
+
   test "Segment is a no-op placeholder", %{image: image} do
     pipeline = Pipeline.new() |> Pipeline.append(%Ops.Segment{kind: :foreground})
 
@@ -254,6 +349,139 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       assert {:ok, _composed} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
+    end
+  end
+
+  describe "Draw layer fields" do
+    @blue [0, 0, 255]
+    @red [255, 0, 0]
+    @green [0, 255, 0]
+
+    # A 100×80 opaque blue base and the layer drawn onto it.
+    defp draw(overlay, fields, base \\ Image.new!(100, 80, color: [0, 0, 255])) do
+      layer = struct!(Ops.Draw.Layer, [source: Image.Plug.Source.hosted("a", "b.png")] ++ fields)
+      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Draw{layers: [layer]})
+
+      Interpreter.execute(pipeline, base, resolve_layer_source: fn _source -> {:ok, overlay} end)
+    end
+
+    defp red(width, height) do
+      Image.new!(width, height, color: [255, 0, 0])
+    end
+
+    defp at_origin do
+      {:offset, [top: 0, right: nil, bottom: nil, left: 0]}
+    end
+
+    test "keeps an opaque base opaque" do
+      {:ok, drawn} = draw(red(20, 10), position: at_origin())
+
+      assert Image.shape(drawn) == {100, 80, 3}
+      assert Image.get_pixel!(drawn, 5, 5) == @red
+      assert Image.get_pixel!(drawn, 50, 50) == @blue
+    end
+
+    test "keeps a base's alpha band" do
+      base = Image.new!(100, 80, color: [0, 0, 255, 255])
+      {:ok, drawn} = draw(red(20, 10), [position: at_origin()], base)
+
+      assert Image.shape(drawn) == {100, 80, 4}
+    end
+
+    test ":opacity blends the layer with the base" do
+      {:ok, drawn} = draw(red(20, 10), position: at_origin(), opacity: 0.5)
+      [r, g, b] = Image.get_pixel!(drawn, 5, 5)
+
+      assert_in_delta r, 128, 2
+      assert g == 0
+      assert_in_delta b, 128, 2
+      assert Image.get_pixel!(drawn, 50, 50) == @blue
+    end
+
+    test ":opacity of zero leaves the base unchanged" do
+      {:ok, drawn} = draw(red(20, 10), position: at_origin(), opacity: 0.0)
+
+      assert Image.get_pixel!(drawn, 5, 5) == @blue
+    end
+
+    test ":background fills a layer's transparent pixels" do
+      transparent = Image.new!(20, 10, color: [255, 0, 0, 0])
+
+      {:ok, without} = draw(transparent, position: at_origin())
+      {:ok, with} = draw(transparent, position: at_origin(), background: "#00ff00")
+
+      assert Image.get_pixel!(without, 5, 5) == @blue
+      assert Image.get_pixel!(with, 5, 5) == @green
+    end
+
+    test "repeat: true tiles the layer over the whole base" do
+      {:ok, drawn} = draw(red(20, 10), repeat: true)
+
+      for {x, y} <- [{0, 0}, {99, 0}, {0, 79}, {99, 79}, {50, 40}] do
+        assert Image.get_pixel!(drawn, x, y) == @red
+      end
+    end
+
+    test "repeat: :x tiles a row at the layer's vertical position" do
+      position = {:offset, [top: 30, right: nil, bottom: nil, left: 40]}
+      {:ok, drawn} = draw(red(20, 10), repeat: :x, position: position)
+
+      assert Image.get_pixel!(drawn, 0, 35) == @red
+      assert Image.get_pixel!(drawn, 99, 35) == @red
+      assert Image.get_pixel!(drawn, 50, 5) == @blue
+      assert Image.get_pixel!(drawn, 50, 70) == @blue
+    end
+
+    test "repeat: :y tiles a column at the layer's horizontal position" do
+      position = {:offset, [top: 30, right: nil, bottom: nil, left: 40]}
+      {:ok, drawn} = draw(red(20, 10), repeat: :y, position: position)
+
+      assert Image.get_pixel!(drawn, 45, 0) == @red
+      assert Image.get_pixel!(drawn, 45, 79) == @red
+      assert Image.get_pixel!(drawn, 5, 40) == @blue
+      assert Image.get_pixel!(drawn, 90, 40) == @blue
+    end
+
+    test "fit: :pad pads the layer to its box transparently" do
+      {:ok, drawn} = draw(red(20, 10), position: at_origin(), width: 40, height: 40, fit: :pad)
+
+      # Contained to 40×20 and centred in the 40×40 box.
+      assert Image.get_pixel!(drawn, 20, 5) == @blue
+      assert Image.get_pixel!(drawn, 20, 20) == @red
+      assert Image.get_pixel!(drawn, 20, 35) == @blue
+    end
+
+    test "fit: :pad with a background fills the padding" do
+      {:ok, drawn} =
+        draw(red(20, 10),
+          position: at_origin(),
+          width: 40,
+          height: 40,
+          fit: :pad,
+          background: "#00ff00"
+        )
+
+      assert Image.get_pixel!(drawn, 20, 5) == @green
+      assert Image.get_pixel!(drawn, 20, 20) == @red
+    end
+
+    test "fit: :scale_down never enlarges the layer" do
+      {:ok, contained} = draw(red(20, 10), position: at_origin(), width: 40, fit: :contain)
+      {:ok, scaled_down} = draw(red(20, 10), position: at_origin(), width: 40, fit: :scale_down)
+
+      assert Image.get_pixel!(contained, 30, 5) == @red
+      assert Image.get_pixel!(scaled_down, 30, 5) == @blue
+    end
+
+    test ":gravity chooses the part a cover crop keeps" do
+      {:ok, overlay} = Image.compose(red(40, 10), Image.new!(20, 10, color: @green), x: 20, y: 0)
+      fields = [position: at_origin(), width: 10, height: 10, fit: :cover]
+
+      {:ok, east} = draw(overlay, [gravity: :east] ++ fields)
+      {:ok, west} = draw(overlay, [gravity: :west] ++ fields)
+
+      assert Image.get_pixel!(east, 5, 5) == @green
+      assert Image.get_pixel!(west, 5, 5) == @red
     end
   end
 

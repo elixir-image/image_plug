@@ -139,4 +139,40 @@ defmodule Image.Plug.AdminTest do
     assert conn.status == 400
     assert get_resp_header(conn, "x-image-plug-error") == ["invalid_option"]
   end
+
+  test "PATCH /:name 404s for unknown before reading the body", %{plug_options: plug_options} do
+    conn = call(:patch, "/nope", "{bad json", plug_options)
+    assert conn.status == 404
+    assert get_resp_header(conn, "x-image-plug-error") == ["variant_not_found"]
+  end
+
+  for method <- [:put, :patch] do
+    test "#{method} /:name errors 400 on bad options and stores nothing new",
+         %{plug_options: plug_options} do
+      _ = call(:put, "/v", %{"options" => "width=100"}, plug_options)
+
+      conn = call(unquote(method), "/v", %{"options" => "wat=1"}, plug_options)
+      assert conn.status == 400
+      assert get_resp_header(conn, "x-image-plug-error") == ["unknown_option"]
+      assert decode(call(:get, "/v", nil, plug_options))["options"] == "width=100"
+    end
+
+    test "#{method} /:name rejects a malformed JSON body", %{plug_options: plug_options} do
+      _ = call(:put, "/v", %{"options" => "width=100"}, plug_options)
+
+      conn = call(unquote(method), "/v", "{bad json", plug_options)
+      assert conn.status == 400
+      assert get_resp_header(conn, "x-image-plug-error") == ["invalid_option"]
+    end
+  end
+
+  test "POST / 409 on conflict leaves the stored variant unchanged",
+       %{plug_options: plug_options} do
+    _ = call(:post, "/", %{"name" => "c", "options" => "width=100"}, plug_options)
+
+    conn = call(:post, "/", %{"name" => "c", "options" => "width=200"}, plug_options)
+    assert conn.status == 409
+    assert get_resp_header(conn, "x-image-plug-error") == ["variant_already_exists"]
+    assert decode(call(:get, "/c", nil, plug_options))["options"] == "width=100"
+  end
 end

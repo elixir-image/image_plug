@@ -182,7 +182,7 @@ defmodule MyApp.AssetResolver do
   @impl Image.Plug.SourceResolver
   def load(%Source{kind: :hosted, ref: {account, image_id}}, options) do
     with {:ok, bytes, meta} <- fetch(account, image_id, options),
-         {:ok, image} <- Image.from_binary(bytes) do
+         {:ok, image} <- decode(bytes) do
       {:ok, image,
        %{
          content_type: meta.content_type,
@@ -190,19 +190,43 @@ defmodule MyApp.AssetResolver do
          last_modified: meta.last_modified,
          byte_size: meta.byte_size
        }}
-    else
-      {:error, :not_found} ->
-        {:error, Error.new(:source_not_found, "asset not found",
-          details: %{account: account, image_id: image_id})}
     end
   end
 
   def load(%Source{kind: kind}, _options) do
-    {:error, Error.new(:invalid_option, "unsupported source kind",
-      details: %{kind: kind})}
+    {:error, Error.new(:invalid_option, "unsupported source kind", details: %{kind: kind})}
   end
 
-  defp fetch(_account, _image_id, _options), do: {:error, :not_found}
+  # The `:assets` option, a map of `{account, image_id}` to
+  # `{bytes, meta}`, stands in for your own store. Every step returns an
+  # `Image.Plug.Error`, so the `with` above passes a failure straight back.
+  defp fetch(account, image_id, options) do
+    assets = Keyword.get(options, :assets, %{})
+
+    case Map.fetch(assets, {account, image_id}) do
+      {:ok, {bytes, meta}} ->
+        {:ok, bytes, meta}
+
+      :error ->
+        {:error,
+         Error.new(:source_not_found, "asset not found",
+           details: %{account: account, image_id: image_id}
+         )}
+    end
+  end
+
+  defp decode(bytes) do
+    case Image.from_binary(bytes) do
+      {:ok, _image} = success ->
+        success
+
+      {:error, reason} ->
+        {:error,
+         Error.new(:unsupported_source_format, "asset could not be decoded",
+           details: %{reason: reason}
+         )}
+    end
+  end
 end
 ```
 

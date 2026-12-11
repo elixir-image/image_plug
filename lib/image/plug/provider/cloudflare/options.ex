@@ -519,14 +519,19 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp parse_xy_gravity(value) do
-    with [x_str, y_str] <- String.split(value, "x", parts: 2),
-         {:ok, x} <- parse_unit_float(x_str),
-         {:ok, y} <- parse_unit_float(y_str),
-         true <- x >= 0.0 and x <= 1.0 and y >= 0.0 and y <= 1.0 do
-      {:ok, {:xy, x, y}}
-    else
+    case String.split(value, "x", parts: 2) do
+      [x_str, y_str] -> xy_gravity(parse_unit_float(x_str), parse_unit_float(y_str), value)
       _ -> {:error, invalid("gravity", value)}
     end
+  end
+
+  defp xy_gravity({:ok, x}, {:ok, y}, _value)
+       when x >= 0.0 and x <= 1.0 and y >= 0.0 and y <= 1.0 do
+    {:ok, {:xy, x, y}}
+  end
+
+  defp xy_gravity(_x, _y, value) do
+    {:error, invalid("gravity", value)}
   end
 
   defp parse_unit_float(value) do
@@ -561,18 +566,30 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp parse_trim("border"), do: {:ok, %Ops.Trim{mode: :border}}
 
   defp parse_trim(value) when is_binary(value) do
-    with [t, r, b, l] <- String.split(value, ";"),
-         {:ok, top} <- parse_non_neg_integer("trim", t),
-         {:ok, right} <- parse_non_neg_integer("trim", r),
-         {:ok, bottom} <- parse_non_neg_integer("trim", b),
-         {:ok, left} <- parse_non_neg_integer("trim", l) do
-      {:ok, %Ops.Trim{mode: :explicit, top: top, right: right, bottom: bottom, left: left}}
-    else
+    case String.split(value, ";") do
+      [t, r, b, l] -> explicit_trim(t, r, b, l, value)
       _ -> {:error, invalid("trim", value)}
     end
   end
 
   defp parse_trim(value), do: {:error, invalid("trim", value)}
+
+  # A bad side reports the whole `trim` value.
+  defp explicit_trim(t, r, b, l, value) do
+    with {:ok, top} <- trim_side(t, value),
+         {:ok, right} <- trim_side(r, value),
+         {:ok, bottom} <- trim_side(b, value),
+         {:ok, left} <- trim_side(l, value) do
+      {:ok, %Ops.Trim{mode: :explicit, top: top, right: right, bottom: bottom, left: left}}
+    end
+  end
+
+  defp trim_side(side, value) do
+    case Integer.parse(side) do
+      {integer, ""} when integer >= 0 -> {:ok, integer}
+      _ -> {:error, invalid("trim", value)}
+    end
+  end
 
   # `border=color=#hex;width=N` or per-side: `border=color=#hex;top=N;...`.
   defp parse_border(value) when is_binary(value) do

@@ -30,6 +30,12 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.FaceAware.pixelate_faces/2` keeps the image's bands instead of adding an alpha band, and overlapping faces are pixelated once.
 
+* A `fit: :cover` or `:crop` resize with a compass or focal-point gravity crops at that gravity; it used to crop at the centre.
+
+* Cloudinary `g_xy_center` and ImageKit `fo-custom` accept `x`/`y` in source pixels, as the CDNs do, and centre the crop there; they used to reject them.
+
+* `draw` overlays apply their `opacity`, `background`, `repeat`, `gravity` and `fit` (`pad`, `scale_down`), and an opaque base stays opaque.
+
 ## [v0.4.0] — 2026-12-11
 
 ### Breaking changes

@@ -45,7 +45,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 | `width` (`w`) | ✅ | Positive integer or `auto`. |
 | `height` (`h`) | ✅ | Positive integer. |
 | `fit` | ✅ | `contain`, `cover`, `crop`, `pad`, `scale-down`, `squeeze` — every documented value. |
-| `gravity` (`g`) | ✅ | Named (`auto`/`face`/compass directions) and normalised `XxY` form. `face` uses YuNet via the optional `:image_vision` dep when present; falls back to libvips' `:attention` saliency crop otherwise. |
+| `gravity` (`g`) | ✅ | Cloudflare's `auto`, `face`, `left`, `right`, `top`, `bottom` and normalised `XxY` forms. As an extension, `north`, `south`, `east`, `west`, `northeast`, `northwest`, `southeast` and `southwest` are accepted too; Cloudflare does not define them. `face` uses YuNet via the optional `:image_vision` dep when present; falls back to libvips' `:attention` saliency crop otherwise. |
 | `dpr` | ✅ | Multiplies output dimensions. Cloudflare documents 1..2; we accept up to 3. |
 | `zoom` / `face-zoom` | ⚠️ | Acts on the largest detected face when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded — `0.0` keeps loose context, `1.0` tight-crops to the bounding box. Without `:image_vision`, falls back to libvips' `:attention` saliency crop (still a sensible result, just not face-aware). |
 
@@ -85,7 +85,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `draw` | ⚠️ | Cloudflare's docs only define `draw` for the Workers binding (a JSON array). We invent a URL grammar of the form `draw=url(<absolute-url>);width=N;height=N;fit=...;gravity=...;opacity=0.5;repeat=true|x|y;top=N;right=N;bottom=N;left=N;background=#hex;rotate=90`. Multiple `draw=` entries become multiple layers in declaration order. The inner `url(...)` and `;` separators must be percent-encoded so the path-split survives. Each overlay is loaded through the source resolver (SVG only if `:allowed_formats` admits it), resized and composited at its position; `opacity` and `background` are parsed but not yet applied. |
+| `draw` | ⚠️ | Cloudflare's docs only define `draw` for the Workers binding (a JSON array). We invent a URL grammar of the form `draw=url(<absolute-url>);width=N;height=N;fit=...;gravity=...;opacity=0.5;repeat=true|x|y;top=N;right=N;bottom=N;left=N;background=#hex;rotate=90`. Multiple `draw=` entries become multiple layers in declaration order. The inner `url(...)` and `;` separators must be percent-encoded so the path-split survives. Each overlay is loaded through the source resolver (SVG only if `:allowed_formats` admits it), sized by the same `fit` and `gravity` rules as the main image (`pad` pads transparently), rotated, backed by `background`, faded by `opacity`, tiled by `repeat` (`true` over the whole image from its top-left corner, `x` a row at the overlay's vertical position, `y` a column at its horizontal position) and composited at its position. |
 
 ### Misc
 
@@ -123,11 +123,11 @@ Cloudflare's documented URL grammar is consumed by client markup the developer w
 | Category | Conformance | Notes |
 | --- | --- | --- |
 | URL forms | High | Both `/cdn-cgi/image/...` and hosted forms; signed URLs deferred. |
-| Sizing options (`width`/`height`/`fit`/`gravity`/`dpr`) | High | `zoom`/`face-zoom` is a parsed-but-no-op stub. |
+| Sizing options (`width`/`height`/`fit`/`gravity`/`dpr`) | High | `face-zoom` acts only when the optional `:image_vision` dependency is loaded. |
 | Output format negotiation (`format=auto`, `Accept`) | High | AVIF gated on libvips capability; documented soft fallback. |
 | Effects (`background`/`blur`/`sharpen`/colour adjustments) | Full | Every documented value handled. |
 | Geometry (`rotate`/`flip`/`trim`/`border`) | Full | `rotate` is slightly more permissive than Cloudflare. |
-| Drawing/overlays (`draw=`) | Partial | URL grammar invented (Cloudflare doesn't define one); size, fit, rotation and position implemented; `opacity`, `background` and `repeat=true|x|y` not yet executed. |
+| Drawing/overlays (`draw=`) | Partial | URL grammar invented (Cloudflare doesn't define one); size, fit, gravity, rotation, position, opacity, background and `repeat=true|x|y` implemented. |
 | Metadata (`metadata=copyright`) | Partial | Treats `:copyright` as `:none` for now. |
 | Animation (`anim=false`) | Stub | Parsed; encoder doesn't yet collapse animated inputs. |
 | Subject segmentation (`segment=foreground`) | Stub | Parsed; interpreter is a no-op. |

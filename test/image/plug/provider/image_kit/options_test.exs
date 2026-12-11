@@ -37,6 +37,27 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Options.parse("w-100,c-extract,fo-custom,x-0.25,y-0.75")
     end
 
+    test "integer x/y are a focal point in source pixels, as the CDN takes them" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:pixel, 300, 0}}]}} =
+               Options.parse("w-100,c-extract,fo-custom,x-300,y-0")
+    end
+
+    for {x, y} <- [{"300", "0.5"}, {"0.5", "300"}] do
+      test "mixing pixel and relative x/y (#{x}, #{y}) errors" do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse(
+                   "w-100,c-extract,fo-custom,x-" <> unquote(x) <> ",y-" <> unquote(y)
+                 )
+      end
+    end
+
+    for value <- ["-1", "1.5", "abc", "1e2", "0.5.5", ""] do
+      test "malformed focal coordinate #{inspect(value)} errors" do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse("w-100,c-extract,fo-custom,x-" <> unquote(value) <> ",y-10")
+      end
+    end
+
     test "fo-top maps to gravity :north" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :north}]}} =
                Options.parse("w-100,c-extract,fo-top")

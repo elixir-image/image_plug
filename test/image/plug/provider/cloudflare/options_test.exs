@@ -210,6 +210,22 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     test "trim with too few segments errors" do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("trim=5;6")
     end
+
+    for value <- ["x;6;7;8", "5;x;7;8", "5;6;x;8", "5;6;7;x", "5;6;7;-1", "5;6;7;8;9"] do
+      test "malformed trim #{inspect(value)} reports the whole value" do
+        assert {:error,
+                %Error{tag: :invalid_option, details: %{key: "trim", value: unquote(value)}}} =
+                 Options.parse("trim=" <> unquote(value))
+      end
+    end
+
+    for value <- ["0.5", "ax0.5", "0.5xa", "-0.1x0.5", "0.5x1.1", "0.5x0.5x0.5", "1e400x0.5"] do
+      test "malformed gravity #{inspect(value)} reports the whole value" do
+        assert {:error,
+                %Error{tag: :invalid_option, details: %{key: "gravity", value: unquote(value)}}} =
+                 Options.parse("gravity=" <> unquote(value))
+      end
+    end
   end
 
   describe "border" do

@@ -155,12 +155,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp apply_op(%Ops.Flip{direction: :both}, image, _options) do
-    with {:ok, h} <- Image.flip(image, :horizontal),
-         {:ok, _} = success <- Image.flip(h, :vertical) do
-      success
-    else
-      {:error, reason} -> {:error, op_error("flip", reason)}
+  defp apply_op(%Ops.Flip{direction: :both}, image, options) do
+    with {:ok, flipped} <- apply_op(%Ops.Flip{direction: :horizontal}, image, options) do
+      apply_op(%Ops.Flip{direction: :vertical}, flipped, options)
     end
   end
 
@@ -549,16 +546,34 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end)
   end
 
+  # A layer is sized (the main image's fit and gravity rules, with `:pad`
+  # padding transparently), rotated, backed by its `:background`, faded by
+  # its `:opacity`, tiled by its `:repeat`, and composited at its position.
   defp render_layer(base, %Ops.Draw.Layer{} = layer, resolver, max_pixels) do
-    with {:ok, overlay} <- resolver.(layer.source),
+    with {:ok, overlay} <- resolve_layer(resolver, layer.source),
          :ok <- check_projected(layer_dimensions(overlay, layer), max_pixels, layer),
-         {:ok, sized} <- maybe_resize_layer(overlay, layer),
+         {:ok, sized} <- size_layer(overlay, layer),
          {:ok, rotated} <- maybe_rotate_layer(sized, layer.rotate),
-         {x, y} = layer_position(base, rotated, layer.position),
-         {:ok, _} = success <- Image.compose(base, rotated, x: x, y: y) do
-      success
-    else
-      {:error, %Error{} = error} -> {:error, error}
+         {:ok, backed} <- maybe_layer_background(rotated, layer.background),
+         {:ok, faded} <- maybe_layer_opacity(backed, layer.opacity),
+         {:ok, tiled, position} <- tile_layer(base, faded, layer),
+         {:ok, composed} <- compose_layer(base, tiled, position) do
+      keep_base_bands(composed, base)
+    end
+  end
+
+  # The resolver may return an `Image.Plug.Error` or a library error.
+  defp resolve_layer(resolver, source) do
+    case resolver.(source) do
+      {:ok, _overlay} = success -> success
+      {:error, %Error{}} = error -> error
+      {:error, reason} -> {:error, op_error("draw", reason)}
+    end
+  end
+
+  defp compose_layer(base, overlay, {x, y}) do
+    case Image.compose(base, overlay, x: x, y: y) do
+      {:ok, _composed} = success -> success
       {:error, reason} -> {:error, op_error("draw", reason)}
     end
   end
@@ -571,21 +586,133 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {w || Image.width(overlay), h || Image.height(overlay)}
   end
 
-  defp maybe_resize_layer(overlay, %Ops.Draw.Layer{width: nil, height: nil}), do: {:ok, overlay}
+  defp size_layer(overlay, %Ops.Draw.Layer{width: nil, height: nil}) do
+    {:ok, overlay}
+  end
 
-  defp maybe_resize_layer(overlay, %Ops.Draw.Layer{width: w, height: h, fit: fit}) do
-    target_w = w || Image.width(overlay)
-    target_h = h || Image.height(overlay)
+  defp size_layer(overlay, %Ops.Draw.Layer{fit: :pad} = layer) do
+    resize = layer_resize(layer, :contain)
+    {target_width, target_height} = resolve_dimensions(resize, overlay)
 
-    case Image.thumbnail(overlay, "#{target_w}x#{target_h}", fit: thumbnail_fit_for_layer(fit)) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("draw layer resize", reason)}
+    with {:ok, sized} <- do_resize(resize, overlay),
+         {:ok, with_alpha} <- ensure_layer_alpha(sized) do
+      case Image.embed(with_alpha, target_width, target_height) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("draw layer pad", reason)}
+      end
     end
   end
 
-  defp thumbnail_fit_for_layer(:cover), do: :cover
-  defp thumbnail_fit_for_layer(:crop), do: :cover
-  defp thumbnail_fit_for_layer(_other), do: :contain
+  defp size_layer(overlay, %Ops.Draw.Layer{fit: fit} = layer) do
+    do_resize(layer_resize(layer, fit), overlay)
+  end
+
+  # The layer's box, fit and gravity as a `Resize`, so a layer is sized by
+  # the same rules as the main image.
+  defp layer_resize(%Ops.Draw.Layer{width: width, height: height, gravity: gravity}, fit) do
+    %Ops.Resize{width: width, height: height, fit: fit, gravity: gravity}
+  end
+
+  defp ensure_layer_alpha(image) do
+    if Image.has_alpha?(image) do
+      {:ok, image}
+    else
+      case Image.add_alpha(image, :opaque) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("draw layer alpha", reason)}
+      end
+    end
+  end
+
+  # `:background` fills the layer's transparent pixels, padding included.
+  defp maybe_layer_background(image, nil) do
+    {:ok, image}
+  end
+
+  defp maybe_layer_background(image, color) do
+    if Image.has_alpha?(image) do
+      case Image.flatten(image, background: color) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("draw layer background", reason)}
+      end
+    else
+      {:ok, image}
+    end
+  end
+
+  defp maybe_layer_opacity(image, opacity) when opacity == 1.0 do
+    {:ok, image}
+  end
+
+  defp maybe_layer_opacity(image, opacity) do
+    case Image.multiply_alpha(image, opacity) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("draw layer opacity", reason)}
+    end
+  end
+
+  # `repeat: true` tiles the layer over the whole base from its top-left
+  # corner; `:x` tiles a row across the base at the layer's vertical
+  # position and `:y` a column at its horizontal position. The tiles are
+  # cropped to the base.
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: false, position: position}) do
+    {:ok, overlay, layer_position(base, overlay, position)}
+  end
+
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: true}) do
+    with {:ok, tiled} <- replicate_layer(overlay, Image.width(base), Image.height(base)) do
+      {:ok, tiled, {0, 0}}
+    end
+  end
+
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :x, position: position}) do
+    {_x, y} = layer_position(base, overlay, position)
+
+    with {:ok, tiled} <- replicate_layer(overlay, Image.width(base), Image.height(overlay)) do
+      {:ok, tiled, {0, y}}
+    end
+  end
+
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :y, position: position}) do
+    {x, _y} = layer_position(base, overlay, position)
+
+    with {:ok, tiled} <- replicate_layer(overlay, Image.width(overlay), Image.height(base)) do
+      {:ok, tiled, {x, 0}}
+    end
+  end
+
+  defp replicate_layer(overlay, width, height) do
+    across = ceil_div(width, Image.width(overlay))
+    down = ceil_div(height, Image.height(overlay))
+
+    case Vix.Vips.Operation.replicate(overlay, across, down) do
+      {:ok, tiled} -> crop_tiles(tiled, width, height)
+      {:error, reason} -> {:error, op_error("draw layer repeat", reason)}
+    end
+  end
+
+  defp crop_tiles(tiled, width, height) do
+    case Image.crop(tiled, 0, 0, width, height) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("draw layer repeat", reason)}
+    end
+  end
+
+  defp ceil_div(numerator, denominator) do
+    div(numerator + denominator - 1, denominator)
+  end
+
+  # Compositing a layer with an alpha band onto an opaque base yields an
+  # alpha band that is opaque everywhere; dropping it keeps the base's
+  # bands, as every other op does.
+  defp keep_base_bands(composed, base) do
+    if Image.has_alpha?(base) or not Image.has_alpha?(composed) do
+      {:ok, composed}
+    else
+      {without_alpha, _alpha} = Image.split_alpha(composed)
+      {:ok, without_alpha}
+    end
+  end
 
   defp maybe_rotate_layer(image, 0), do: {:ok, image}
 
@@ -666,6 +793,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # dimensions from the source size at apply time, then delegates
   # to the standard width/height path so all the same fit /
   # gravity / face-aware logic applies.
+  # A focal point in source pixels becomes a point relative to the image,
+  # so it survives the resize; the crop is then centred on it.
+  defp do_resize(%Ops.Resize{gravity: {:pixel, x, y}} = resize, image) do
+    point = {:point, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
+    do_resize(%{resize | gravity: point}, image)
+  end
+
   defp do_resize(%Ops.Resize{size_pct: pct} = resize, image)
        when is_number(pct) and pct > 0 do
     do_resize(percent_resize(resize, image), image)
@@ -687,7 +821,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
     # `:attention` saliency crop takes over.
     {prepared_image, prepared_resize} = maybe_face_aware_precrop(image, resize)
 
-    options = thumbnail_options(prepared_resize)
+    {dimensions, options} =
+      thumbnail_request(prepared_resize, prepared_image, target_width, target_height, dimensions)
 
     case Image.thumbnail(prepared_image, dimensions, options) do
       {:ok, thumbnailed} ->
@@ -757,6 +892,44 @@ defmodule Image.Plug.Pipeline.Interpreter do
     max(round(source_dim * other_dim / source_other_dim), 1)
   end
 
+  # A cover or crop with a compass or focal-point gravity is thumbnailed
+  # to the box that covers the target without cropping, and
+  # `maybe_compass_crop/4` then cuts the target out at the gravity's
+  # position. libvips' own crop only knows centre and saliency, and
+  # `crop: :none` makes `thumbnail` contain rather than cover.
+  defp thumbnail_request(%Ops.Resize{fit: fit, gravity: gravity} = resize, image, tw, th, dims)
+       when fit in [:cover, :crop] do
+    if compass_gravity?(gravity) do
+      {cover_dimensions(image, tw, th, fit), [fit: :contain]}
+    else
+      {dims, thumbnail_options(resize)}
+    end
+  end
+
+  defp thumbnail_request(resize, _image, _target_width, _target_height, dimensions) do
+    {dimensions, thumbnail_options(resize)}
+  end
+
+  # `:crop` never enlarges, so its scale stops at 1.
+  defp cover_dimensions(image, target_width, target_height, fit) do
+    width = Image.width(image)
+    height = Image.height(image)
+    cover_scale = max(target_width / width, target_height / height)
+
+    scale =
+      if fit == :crop do
+        min(cover_scale, 1.0)
+      else
+        cover_scale
+      end
+
+    "#{max(ceil(width * scale), 1)}x#{max(ceil(height * scale), 1)}"
+  end
+
+  defp compass_gravity?(gravity) do
+    gravity not in [:center, :auto, :face, :entropy, :attention]
+  end
+
   defp thumbnail_options(%Ops.Resize{fit: :contain}) do
     [fit: :contain]
   end
@@ -798,8 +971,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # `:center` and `:auto`/`:face`/`:entropy` libvips already cropped
   # correctly so this is a no-op.
   defp maybe_compass_crop(image, %Ops.Resize{fit: fit, gravity: gravity}, target_w, target_h)
-       when fit in [:cover, :crop] and
-              gravity not in [:center, :auto, :face, :entropy, :attention] do
+       when fit in [:cover, :crop] do
+    if compass_gravity?(gravity) do
+      compass_crop(image, gravity, target_w, target_h)
+    else
+      {:ok, image}
+    end
+  end
+
+  defp maybe_compass_crop(image, _resize, _target_w, _target_h), do: {:ok, image}
+
+  defp compass_crop(image, gravity, target_w, target_h) do
     width = Image.width(image)
     height = Image.height(image)
     {x, y} = focal_offset(gravity, width, height, target_w, target_h)
@@ -809,8 +991,6 @@ defmodule Image.Plug.Pipeline.Interpreter do
       {:error, reason} -> {:error, op_error("crop", reason)}
     end
   end
-
-  defp maybe_compass_crop(image, _resize, _target_w, _target_h), do: {:ok, image}
 
   defp focal_offset(:north, w, _h, tw, _th), do: {center_x(w, tw), 0}
   defp focal_offset(:south, w, h, tw, th), do: {center_x(w, tw), max(h - th, 0)}
@@ -824,6 +1004,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp focal_offset({:xy, fx, fy}, w, h, tw, th) do
     x = round((w - tw) * fx) |> clamp_offset(w - tw)
     y = round((h - th) * fy) |> clamp_offset(h - th)
+    {x, y}
+  end
+
+  defp focal_offset({:point, fx, fy}, w, h, tw, th) do
+    x = round(w * fx - tw / 2) |> clamp_offset(w - tw)
+    y = round(h * fy - th / 2) |> clamp_offset(h - th)
     {x, y}
   end
 

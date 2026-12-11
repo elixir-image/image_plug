@@ -104,46 +104,69 @@ defmodule Image.Plug.Admin do
 
   defp handle_create(conn, config) do
     {store_module, store_options} = config.store
-
-    with {:ok, params} <- read_json(conn),
-         {:ok, name} <- fetch_name(params),
-         {:error, :not_found} <- store_module.get(name, store_options),
-         {:ok, variant} <- build_variant(name, params, config) do
-      put_and_respond(conn, store_module, store_options, variant, 201)
-    else
-      {:ok, %Variant{}} ->
-        respond_error(conn, Error.new(:variant_already_exists, "variant already exists"))
-
-      {:error, %Error{} = error} ->
-        respond_error(conn, error)
-    end
+    result = create_variant(conn, config)
+    respond_with_variant(conn, result, store_module, store_options, 201)
   end
 
   defp handle_upsert(conn, config, name) do
     {store_module, store_options} = config.store
-
-    with {:ok, params} <- read_json(conn),
-         params = Map.put(params, "name", name),
-         {:ok, variant} <- build_variant(name, params, config) do
-      put_and_respond(conn, store_module, store_options, variant, 200)
-    else
-      {:error, %Error{} = error} -> respond_error(conn, error)
-    end
+    result = upsert_variant(conn, config, name)
+    respond_with_variant(conn, result, store_module, store_options, 200)
   end
 
   defp handle_patch(conn, config, name) do
     {store_module, store_options} = config.store
+    result = patch_variant(conn, config, name)
+    respond_with_variant(conn, result, store_module, store_options, 200)
+  end
 
-    with {:ok, existing} <- store_module.get(name, store_options),
-         {:ok, params} <- read_json(conn),
-         {:ok, merged} <- merge_variant(existing, params, config) do
-      put_and_respond(conn, store_module, store_options, merged, 200)
-    else
+  defp create_variant(conn, config) do
+    {store_module, store_options} = config.store
+
+    with {:ok, params} <- read_json(conn),
+         {:ok, name} <- fetch_name(params),
+         :ok <- ensure_variant_absent(store_module, name, store_options) do
+      build_variant(name, params, config)
+    end
+  end
+
+  defp upsert_variant(conn, config, name) do
+    with {:ok, params} <- read_json(conn) do
+      build_variant(name, Map.put(params, "name", name), config)
+    end
+  end
+
+  defp patch_variant(conn, config, name) do
+    {store_module, store_options} = config.store
+
+    with {:ok, existing} <- fetch_variant(store_module, name, store_options),
+         {:ok, params} <- read_json(conn) do
+      merge_variant(existing, params, config)
+    end
+  end
+
+  defp respond_with_variant(conn, {:ok, variant}, store_module, store_options, status) do
+    put_and_respond(conn, store_module, store_options, variant, status)
+  end
+
+  defp respond_with_variant(conn, {:error, %Error{} = error}, _module, _options, _status) do
+    respond_error(conn, error)
+  end
+
+  defp ensure_variant_absent(store_module, name, store_options) do
+    case store_module.get(name, store_options) do
       {:error, :not_found} ->
-        respond_error(conn, Error.new(:variant_not_found, "no such variant"))
+        :ok
 
-      {:error, %Error{} = error} ->
-        respond_error(conn, error)
+      {:ok, %Variant{}} ->
+        {:error, Error.new(:variant_already_exists, "variant already exists")}
+    end
+  end
+
+  defp fetch_variant(store_module, name, store_options) do
+    case store_module.get(name, store_options) do
+      {:ok, %Variant{}} = success -> success
+      {:error, :not_found} -> {:error, Error.new(:variant_not_found, "no such variant")}
     end
   end
 

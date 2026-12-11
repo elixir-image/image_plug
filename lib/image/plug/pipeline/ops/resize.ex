@@ -11,6 +11,11 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   client-hint-driven sizing. The interpreter resolves it to a concrete
   pixel count from request hints; if no hint is available it falls back
   to the source width.
+
+  A `:gravity` of `{:xy, x, y}` places the crop by the fraction of the
+  slack in each axis (`0.0` keeps the left or top edge, `1.0` the right
+  or bottom). `{:pixel, x, y}` is a focal point in the pixels of the
+  image being resized: the crop is centred on it, clamped to the image.
   """
 
   @type fit :: :contain | :cover | :crop | :pad | :scale_down | :squeeze
@@ -28,6 +33,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           | :south_east
           | :south_west
           | {:xy, float(), float()}
+          | {:pixel, non_neg_integer(), non_neg_integer()}
 
   @type t :: %__MODULE__{
           width: nil | :auto | pos_integer(),

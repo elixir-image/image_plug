@@ -4,8 +4,22 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
 
   The interpreter loads the layer source through the source resolver
   (an SVG overlay is decoded only if the resolver's `:allowed_formats`
-  admits SVG), optionally resizes and rotates it, and composites it at
-  its position.
+  admits SVG) and then, in order:
+
+  * sizes it to `:width` × `:height` by the main image's `:fit` and
+    `:gravity` rules, with `:pad` padding transparently;
+
+  * rotates it by `:rotate`;
+
+  * fills its transparent pixels, padding included, with `:background`;
+
+  * multiplies its alpha by `:opacity`;
+
+  * tiles it by `:repeat`: `true` over the whole base from its top-left
+    corner, `:x` as a row at its vertical position, `:y` as a column at
+    its horizontal position;
+
+  * composites it at its position, keeping the base's bands.
 
   Position is either `nil` (centre) or `{:offset, ...}` with any
   combination of `:top` / `:bottom` and `:left` / `:right` (a side and

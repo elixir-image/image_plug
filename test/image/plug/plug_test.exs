@@ -160,7 +160,6 @@ defmodule Image.PlugTest do
 
       runtime = Image.Plug.init(otp_app: :image_plug, key: key)
       path = "/cdn-cgi/image/width=100,format=jpeg/sample.jpg"
-      persistent_terms_before = :persistent_term.info().count
 
       assert Image.Plug.call(conn(:get, path), runtime).status == 200
 
@@ -171,7 +170,10 @@ defmodule Image.PlugTest do
       )
 
       assert Image.Plug.call(conn(:get, path), runtime).status == 404
-      assert :persistent_term.info().count == persistent_terms_before
+      # Nothing is memoised: no `:persistent_term` entry names this mount.
+      refute Enum.any?(:persistent_term.get(), fn {stored_key, _value} ->
+               match?({Image.Plug, :runtime_options, _, _, _}, stored_key)
+             end)
     end
 
     test "an invalid runtime configuration raises on the first request" do
