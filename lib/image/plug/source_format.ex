@@ -181,7 +181,7 @@ defmodule Image.Plug.SourceFormat do
   * `{:error, %Image.Plug.Error{tag: :unsupported_source_format}}`
     when the image carries no loader name.
 
-  ### Examples
+  ### Example
 
       iex> image = Image.open!("test/fixtures/images/sample.png")
       iex> Image.Plug.SourceFormat.loaded(image)

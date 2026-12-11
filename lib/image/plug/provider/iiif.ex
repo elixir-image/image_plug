@@ -41,7 +41,7 @@ defmodule Image.Plug.Provider.IIIF do
   Two endpoints are also defined by the spec:
 
   * `<mount>/<endpoint>/<identifier>/info.json` — the discovery
-    document. Handled by `Image.Plug.Provider.IIIF.InfoJson` (Phase 4).
+    document. Handled by `Image.Plug.Provider.IIIF.InfoJson`.
 
   * `<mount>/<endpoint>/<identifier>` — bare identifier; the spec
     requires a `303 See Other` redirect to the info.json. Currently
@@ -69,7 +69,7 @@ defmodule Image.Plug.Provider.IIIF do
   * The `square` region form parses to a centred square crop using
     `Image.Plug.Pipeline.Ops.Crop` with computed pixel coordinates.
     Servers serve images from their own `info.json`; since this
-    provider ships its own info doc (Phase 4), the computation is
+    provider ships its own info doc, the computation is
     self-consistent.
 
   * The mirror-then-rotate form (`!N`) parses into a `Rotate` op but

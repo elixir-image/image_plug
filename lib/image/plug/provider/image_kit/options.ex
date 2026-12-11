@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   Parses an [ImageKit transform string](https://imagekit.io/docs/transformations)
   into a canonical `Image.Plug.Pipeline`.
 
-  ImageKit's transform vocabulary is medium-sized (~50 keys). v0.1
+  ImageKit's transform vocabulary is medium-sized (~50 keys). This parser
   implements the common subset that maps cleanly onto the canonical
   IR:
 
@@ -25,7 +25,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   Multiple chained transform stages (`tr:w-200:rt-90`) are flattened
   to a single comma-joined list by the URL recogniser. The canonical
-  IR doesn't model chained transforms in v0.1, so order-dependent
+  IR doesn't model chained transforms, so order-dependent
   multi-stage recipes collapse to last-write-wins. Documented in
   `guides/image_kit_conformance.md`.
 
@@ -84,8 +84,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   }
 
   @unsupported_effects %{
-    "gradient" =>
-      "imagekit `e-gradient` needs a gradient overlay helper in the Image library — see TODO.md",
+    "gradient" => "imagekit `e-gradient` is not implemented",
     "removedotbg" =>
       "imagekit `e-removedotbg` is a third-party AI background-removal call; not implemented",
     "bgremove" => "imagekit `e-bgremove` is an AI background-removal call; not implemented",
@@ -95,8 +94,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   }
 
   @unsupported_keys %{
-    "ot" => "imagekit overlay-text (`ot-`) is not implemented in v0.1",
-    "obg" => "imagekit overlay-background (`obg-`) is not implemented in v0.1",
+    "ot" => "imagekit overlay-text (`ot-`) is not implemented",
+    "obg" => "imagekit overlay-background (`obg-`) is not implemented",
     "t" => "imagekit named transformation (`t-`) is a server-side alias not modelled by the IR"
   }
 
@@ -109,9 +108,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     by `Image.Plug.Provider.ImageKit.URL` (multiple stages already
     flattened to one comma-separated list).
 
-  * `parser_options` — keyword list. `:strict?` (default `true`)
-    controls whether an unknown key returns an `:unknown_option` error
-    (`true`) or is logged and ignored (`false`).
+  * `parser_options` is a keyword list of options.
+
+  ### Options
+
+  * `:strict?` — when `true`, the default, an unknown key returns an
+    `:unknown_option` error; when `false` it is logged and ignored.
 
   ### Returns
 
@@ -119,7 +121,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   * `{:error, %Image.Plug.Error{}}` on the first malformed entry.
 
-  ### Examples
+  ### Example
 
       iex> alias Image.Plug.Provider.ImageKit.Options
       iex> {:ok, pipeline} = Options.parse("w-200,cm-extract,f-webp,q-80")

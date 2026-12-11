@@ -82,7 +82,7 @@ defmodule Image.Plug.VariantStore.ETS do
 
   * A `t:Supervisor.child_spec/0`.
 
-  ### Examples
+  ### Example
 
       iex> spec = Image.Plug.VariantStore.ETS.child_spec(name: :my_variants, table: :my_variants)
       iex> spec.id

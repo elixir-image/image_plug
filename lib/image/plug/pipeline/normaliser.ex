@@ -197,7 +197,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
   * `{:error, %Image.Plug.Error{tag: :invalid_option}}` on a
     cardinality violation.
 
-  ### Examples
+  ### Example
 
       iex> alias Image.Plug.Pipeline
       iex> alias Image.Plug.Pipeline.Ops.{Resize, Rotate, Sharpen}

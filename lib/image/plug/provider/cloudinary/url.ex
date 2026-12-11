@@ -10,18 +10,18 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
 
   * `<account>` — the cloud name (e.g. `demo`).
 
-  * `<resource-type>` — `image`, `video`, `raw`. v0.1 supports `image`.
+  * `<resource-type>` — `image`, `video`, `raw`. Only `image` is supported.
 
   * `<delivery>` — `upload`, `fetch`, `private`, `authenticated`, `sprite`,
-    `facebook`, etc. v0.1 recognises any value but only `upload` and
-    `fetch` are exercised by tests.
+    `facebook`, etc. Any value is recognised; `upload` and `fetch`
+    are the ones tested.
 
   * `<signature>` — optional `s--<hex>--` segment for signed URLs.
 
   * `<transforms>` — zero or more comma-separated transform stages,
-    each separated by `/`. v0.1 collapses multi-stage transforms by
-    concatenating with commas; the canonical IR doesn't model chained
-    transforms as v0.1.
+    each separated by `/`. Multi-stage transforms are collapsed by
+    concatenating them with commas; the canonical IR doesn't model
+    chained transforms.
 
   * `<source>` — the public id (with extension); for `delivery=fetch`
     it's a percent-encoded HTTPS URL.
@@ -88,7 +88,7 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   * `{:error, %Image.Plug.Error{tag: :malformed_url}}` when the path
     is under the mount but has too few segments.
 
-  ### Examples
+  ### Example
 
       iex> conn = %Plug.Conn{
       ...>   path_info: ["demo", "image", "upload", "w_200,c_fill", "sample.jpg"],

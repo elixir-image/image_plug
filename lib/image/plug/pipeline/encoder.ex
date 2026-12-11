@@ -80,7 +80,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   * `format` is the pipeline's `Image.Plug.Pipeline.Ops.Format`
     struct. The encoder reads `:type`, `:quality`, and `:metadata`.
 
-  * `encode_options` is a keyword list:
+  * `encode_options` is a keyword list of options.
 
   ### Options
 
@@ -104,6 +104,17 @@ defmodule Image.Plug.Pipeline.Encoder do
     needs to add response headers (currently only the AVIF fallback).
 
   * `{:error, %Image.Plug.Error{}}` on encode failure.
+
+  ### Example
+
+      iex> image = Image.new!(8, 8, color: :red)
+      iex> format = %Image.Plug.Pipeline.Ops.Format{type: :png}
+      iex> {:ok, {:bytes, bytes}, content_type} =
+      ...>   Image.Plug.Pipeline.Encoder.encode(image, format, buffer: :bytes)
+      iex> content_type
+      "image/png"
+      iex> binary_part(IO.iodata_to_binary(bytes), 1, 3)
+      "PNG"
 
   """
   @spec encode(Vix.Vips.Image.t(), Ops.Format.t(), keyword()) ::

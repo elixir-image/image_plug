@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   Parses an [imgix](https://docs.imgix.com/en/latest/apis/rendering)
   query string into a canonical `Image.Plug.Pipeline`.
 
-  Imgix exposes ~80 documented parameters. v0.1 implements the
+  Imgix exposes ~80 documented parameters. This parser implements the
   common subset that maps cleanly onto the canonical IR:
 
   * Sizing: `w`, `h`, `dpr`, `fit`, `crop`, `fp-x`, `fp-y`.
@@ -105,9 +105,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   * `query_string` — the raw query string (no leading `?`).
 
-  * `parser_options` — keyword list. `:strict?` (default `true`)
-    controls whether an unknown key returns an `:unknown_option` error
-    (`true`) or is logged and ignored (`false`).
+  * `parser_options` is a keyword list of options.
+
+  ### Options
+
+  * `:strict?` — when `true`, the default, an unknown key returns an
+    `:unknown_option` error; when `false` it is logged and ignored.
 
   ### Returns
 
@@ -115,7 +118,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   * `{:error, %Image.Plug.Error{}}` on the first malformed entry.
 
-  ### Examples
+  ### Example
 
       iex> alias Image.Plug.Provider.Imgix.Options
       iex> {:ok, pipeline} = Options.parse("w=200&fit=crop&fm=webp&q=80")

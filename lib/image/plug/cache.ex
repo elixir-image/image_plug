@@ -116,11 +116,33 @@ defmodule Image.Plug.Cache do
   end
 
   @doc """
-  Returns true when the request's `If-None-Match` header matches the
-  computed ETag (i.e. we should respond 304).
+  Returns whether the request's `If-None-Match` header matches the
+  computed ETag, so the response can be a 304.
 
   Accepts the bare ETag form and the `W/"..."` weak form, since some
   intermediaries strip the surrounding quotes.
+
+  ### Arguments
+
+  * `conn` is a `t:Plug.Conn.t/0`.
+
+  * `etag` is the response's ETag, quoted or bare.
+
+  ### Returns
+
+  * `true` when any entry of any `If-None-Match` header matches, or
+
+  * `false` otherwise.
+
+  ### Example
+
+      iex> conn =
+      ...>   Plug.Test.conn(:get, "/")
+      ...>   |> Plug.Conn.put_req_header("if-none-match", ~s(W/"abc", "def"))
+      iex> Image.Plug.Cache.fresh?(conn, "def")
+      true
+      iex> Image.Plug.Cache.fresh?(conn, "xyz")
+      false
 
   """
   @spec fresh?(Plug.Conn.t(), String.t()) :: boolean()
@@ -142,6 +164,25 @@ defmodule Image.Plug.Cache do
   @doc """
   Computes a stable fingerprint for a normalised pipeline. Used by
   `compute/4` and exposed for tests.
+
+  ### Arguments
+
+  * `pipeline` is an `Image.Plug.Pipeline`.
+
+  ### Returns
+
+  * A 32-byte SHA-256 digest of the pipeline's ops and output format.
+    Pipelines with the same ops and output have the same fingerprint.
+
+  ### Example
+
+      iex> alias Image.Plug.Pipeline
+      iex> a = Pipeline.append(Pipeline.new(), %Pipeline.Ops.Resize{width: 100})
+      iex> b = Pipeline.append(Pipeline.new(), %Pipeline.Ops.Resize{width: 200})
+      iex> byte_size(Image.Plug.Cache.fingerprint(a))
+      32
+      iex> Image.Plug.Cache.fingerprint(a) == Image.Plug.Cache.fingerprint(b)
+      false
 
   """
   @spec fingerprint(Pipeline.t()) :: binary()

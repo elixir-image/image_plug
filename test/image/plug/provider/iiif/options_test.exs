@@ -9,6 +9,8 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
   use ExUnit.Case, async: true
 
   alias Image.Plug.Provider.IIIF.Options
+
+  doctest Options
   alias Image.Plug.Pipeline
   alias Image.Plug.Pipeline.Ops
 

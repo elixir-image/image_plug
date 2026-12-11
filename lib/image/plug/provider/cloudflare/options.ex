@@ -19,7 +19,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   * Misc: `segment`, `onerror`.
 
   Aliases normalise to the canonical key before dispatch. Unknown
-  keys raise `:unknown_option` by default; pass `strict?: false` to
+  keys return an `:unknown_option` error by default; pass `strict?: false` to
   log and ignore them. Drawing/overlays via the URL `draw=` grammar
   (`url(...)`, `width`, `height`, `fit`, `gravity`, `opacity`, `top`,
   `left`, `bottom`, `right`, `rotate`, `repeat`, `background`) are
@@ -122,7 +122,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   * `{:error, %Image.Plug.Error{}}` on the first malformed entry.
 
-  ### Examples
+  ### Example
 
       iex> alias Image.Plug.Provider.Cloudflare.Options
       iex> {:ok, pipeline} = Options.parse("width=200,fit=cover,format=webp", [])

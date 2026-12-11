@@ -14,7 +14,7 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
     characters by default. We follow that convention; longer
     signatures are rejected as invalid even if the prefix matches.
 
-  v0.1 ships SHA-256 only. Cloudinary's older SHA-1 scheme (8-char
+  Only SHA-256 is supported. Cloudinary's older SHA-1 scheme (8-char
   signature, no `--` delimiters around the segment) is not
   supported — open an issue if you need it.
 
@@ -48,7 +48,12 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
 
   ### Returns
 
-  The signed path.
+  * The signed path.
+
+  ### Example
+
+      iex> Image.Plug.Provider.Cloudinary.Signing.sign("/demo/image/upload/w_200/sample.jpg", ["secret"])
+      "/demo/image/upload/s--ZUKxFvpriNkGfRQwLR9cEjDyfcg8sotm--/w_200/sample.jpg"
 
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
@@ -62,13 +67,41 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
   @doc """
   Verifies the signature on a Cloudinary path.
 
-  Returns `:ok` or an `Image.Plug.Error` with one of
-  `:signature_required`, `:invalid_signature`.
+  ### Arguments
+
+  * `path` is the path of a Cloudinary URL, with or without an
+    `s--<sig>--` segment.
+
+  * `keys` is a list of API secrets; a signature made with any of them
+    is accepted, so a secret can be rotated.
+
+  * `options` is a keyword list of options.
 
   ### Options
 
-  * `:required?` — when `true`, missing `s--<sig>--` segment produces
-    `:signature_required`. Default `false`.
+  * `:required?` — when `true`, a path with no `s--<sig>--` segment is
+    refused. Defaults to `false`.
+
+  ### Returns
+
+  * `:ok` when the signature matches, or when there is none and none
+    is required, or
+
+  * `{:error, %Image.Plug.Error{tag: :signature_required}}` when a
+    signature is required and missing, or
+
+  * `{:error, %Image.Plug.Error{tag: :invalid_signature}}` when it
+    does not match.
+
+  ### Example
+
+      iex> alias Image.Plug.Provider.Cloudinary.Signing
+      iex> signed = Signing.sign("/demo/image/upload/w_200/sample.jpg", ["secret"])
+      iex> Signing.verify(signed, ["secret"])
+      :ok
+      iex> {:error, error} = Signing.verify(signed, ["other"])
+      iex> error.tag
+      :invalid_signature
 
   """
   @spec verify(String.t(), [String.t(), ...], keyword()) :: :ok | {:error, Error.t()}
@@ -93,11 +126,24 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
   end
 
   @doc """
-  Splits a Cloudinary path into `{prefix, transforms_and_source}`
-  where `prefix` is `/<account>/<resource-type>/<delivery>` and the
-  remainder is the rest of the path with no leading `/`.
+  Splits a Cloudinary path at its delivery type, the part signing and
+  verification canonicalise.
 
-  Used by both signing and verification to canonicalise.
+  ### Arguments
+
+  * `path` is the path of a Cloudinary URL.
+
+  ### Returns
+
+  * `{prefix, transforms_and_source}`, where `prefix` is
+    `/<account>/<resource-type>/<delivery>` and the remainder is the
+    rest of the path with no leading `/`. A path with fewer than four
+    segments gives an empty prefix.
+
+  ### Example
+
+      iex> Image.Plug.Provider.Cloudinary.Signing.split_at_delivery("/demo/image/upload/w_200/sample.jpg")
+      {"/demo/image/upload", "w_200/sample.jpg"}
 
   """
   @spec split_at_delivery(String.t()) :: {String.t(), String.t()}

@@ -13,6 +13,8 @@ defmodule Image.Plug.FaceAwareTest do
 
   alias Image.Plug.FaceAware
 
+  doctest Image.Plug.FaceAware
+
   @fixture Path.expand("../../fixtures/images/sample.jpg", __DIR__)
 
   describe "available?/0" do

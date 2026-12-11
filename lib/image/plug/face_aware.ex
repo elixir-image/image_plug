@@ -45,6 +45,17 @@ defmodule Image.Plug.FaceAware do
   Cheap to call; checked on every Resize that asks for
   `gravity: :face`.
 
+  ### Returns
+
+  * `true` when `Image.FaceDetection` is loaded, or
+
+  * `false` when it is not.
+
+  ### Example
+
+      iex> Image.Plug.FaceAware.available?() == Code.ensure_loaded?(Image.FaceDetection)
+      true
+
   """
   @spec available?() :: boolean()
   def available? do
@@ -82,6 +93,12 @@ defmodule Image.Plug.FaceAware do
 
   * `{:error, :invalid_face_zoom}` if `face_zoom` is not a number
     in `[0.0, 1.0]`.
+
+  ### Example
+
+      iex> image = Image.new!(10, 10)
+      iex> Image.Plug.FaceAware.face_crop(image, 1.5)
+      {:error, :invalid_face_zoom}
 
   """
   @spec face_crop(Vimage.t(), float()) ::
@@ -134,6 +151,12 @@ defmodule Image.Plug.FaceAware do
     `Image.Draw.image/5` fails when reconstructing the result, or
 
   * `{:error, :invalid_scale}` if `scale` is not a positive number.
+
+  ### Example
+
+      iex> image = Image.new!(10, 10)
+      iex> Image.Plug.FaceAware.pixelate_faces(image, 0)
+      {:error, :invalid_scale}
 
   """
   @spec pixelate_faces(Vimage.t(), float()) ::

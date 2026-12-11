@@ -81,7 +81,7 @@ defmodule Image.Plug.Provider.IIIF.InfoJson do
 
   * A plain Elixir map ready to be serialised with `:json.encode/1`.
 
-  ### Examples
+  ### Example
 
       iex> info = Image.Plug.Provider.IIIF.InfoJson.build(
       ...>   "https://iiif.example.org/iiif/3/cat.jpg",

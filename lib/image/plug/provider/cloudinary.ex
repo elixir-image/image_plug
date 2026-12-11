@@ -12,7 +12,7 @@ defmodule Image.Plug.Provider.Cloudinary do
       <mount>/<account>/image/<delivery>/[s--<sig>--/]<transforms>/<source>
 
   where `<transforms>` may be a single comma-separated stage or
-  multiple stages joined with `/` (v0.1 flattens multiple stages
+  multiple stages joined with `/` (multiple stages are flattened
   into one).
 
   ### Options

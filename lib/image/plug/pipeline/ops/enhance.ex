@@ -11,7 +11,7 @@ defmodule Image.Plug.Pipeline.Ops.Enhance do
   `Image.enhance/2`). Results are visually similar to the
   hosted services but not byte-identical.
 
-  No tuneable fields in v0.1 — the defaults from
+  It has no tuneable fields: the defaults from
   `Image.enhance/2` are used directly.
 
   """

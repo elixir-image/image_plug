@@ -43,7 +43,7 @@ defmodule Image.Plug.Renderer.Limiter do
   * `:queued` when the caller is waiting. It will be sent
     `{:image_plug_slot, limiter_pid}` when its slot is granted.
 
-  ### Examples
+  ### Example
 
       iex> {:ok, limiter} = Image.Plug.Renderer.Limiter.start_link(max_concurrency: 1)
       iex> Image.Plug.Renderer.Limiter.acquire(limiter)
@@ -67,7 +67,7 @@ defmodule Image.Plug.Renderer.Limiter do
 
   * `%{active: non_neg_integer(), queued: non_neg_integer(), max_concurrency: pos_integer()}`.
 
-  ### Examples
+  ### Example
 
       iex> {:ok, limiter} = Image.Plug.Renderer.Limiter.start_link(max_concurrency: 2)
       iex> Image.Plug.Renderer.Limiter.stats(limiter)

@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   Parses a [Cloudinary transform string](https://cloudinary.com/documentation/transformation_reference)
   into a canonical `Image.Plug.Pipeline`.
 
-  Cloudinary's transform vocabulary is large (~100+ keys). v0.1
+  Cloudinary's transform vocabulary is large (~100+ keys). This parser
   implements the common subset that maps cleanly onto the canonical
   IR:
 
@@ -25,7 +25,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   Multiple transform stages (`w_200,c_fill/e_blur:300/`) are
   flattened by the URL recogniser into a single comma-joined string;
   this parser then walks them as one set. The canonical IR doesn't
-  model chained transforms in v0.1, so order-dependent multi-stage
+  model chained transforms, so order-dependent multi-stage
   recipes (sharpen → resize → sharpen) collapse to last-write-wins.
   This is documented in `guides/cloudinary_conformance.md`.
 
@@ -144,8 +144,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   @unsupported_keys %{
     "t" =>
       "cloudinary named transformations (`t_<name>`) are server-side aliases not modelled by the IR",
-    "u" => "cloudinary underlay `u_` is not implemented in v0.1",
-    "if" => "cloudinary conditional transforms (`if_...`) are not implemented in v0.1",
+    "u" => "cloudinary underlay `u_` is not implemented",
+    "if" => "cloudinary conditional transforms (`if_...`) are not implemented",
     "vc" => "cloudinary video codec `vc_` is video-only",
     "ac" => "cloudinary audio codec `ac_` is video-only",
     "br" => "cloudinary bitrate `br_` is video-only"
@@ -160,9 +160,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     by `Image.Plug.Provider.Cloudinary.URL` (multiple stages are
     pre-flattened to one comma-separated list).
 
-  * `parser_options` — keyword list. `:strict?` (default `true`)
-    controls whether an unknown key returns an `:unknown_option` error
-    (`true`) or is logged and ignored (`false`).
+  * `parser_options` is a keyword list of options.
+
+  ### Options
+
+  * `:strict?` — when `true`, the default, an unknown key returns an
+    `:unknown_option` error; when `false` it is logged and ignored.
 
   ### Returns
 
@@ -170,7 +173,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   * `{:error, %Image.Plug.Error{}}` on the first malformed entry.
 
-  ### Examples
+  ### Example
 
       iex> alias Image.Plug.Provider.Cloudinary.Options
       iex> {:ok, pipeline} = Options.parse("w_200,c_fill,f_webp,q_80")
@@ -623,7 +626,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # Overlays ---------------------------------------------------------
 
   defp apply_entry("l", value, acc, _strict?) when is_binary(value) and value != "" do
-    # Single-public-id overlay. v0.1 treats it as a relative path
+    # Single-public-id overlay, treated as a relative path
     # against the source resolver.
     case Image.Plug.Source.path("/" <> value) do
       {:ok, source} ->
@@ -817,7 +820,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # `e_fade[:N]` — N is a 0..100 length percentage applied to
   # the bottom edge by default (matches Cloudinary's documented
   # default). Cloudinary's directional flavours
-  # (`e_fade_top` etc.) aren't modelled in v0.1.
+  # (`e_fade_top` etc.) aren't modelled.
   defp apply_effect("fade", "", acc), do: apply_effect("fade", "20", acc)
 
   defp apply_effect("fade", value, acc) do

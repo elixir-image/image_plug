@@ -35,6 +35,11 @@ defmodule Image.Plug.Capabilities do
 
   * `:ok`.
 
+  ### Example
+
+      iex> Image.Plug.Capabilities.probe()
+      :ok
+
   """
   @spec probe() :: :ok
   def probe do

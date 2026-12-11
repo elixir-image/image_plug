@@ -84,7 +84,7 @@ defmodule Image.Plug do
 
   @behaviour Plug
 
-  alias Image.Plug.{Error, Pipeline, Renderer}
+  alias Image.Plug.{Error, Pipeline, Renderer, Variant}
   alias Image.Plug.Options
 
   require Logger
@@ -95,6 +95,10 @@ defmodule Image.Plug do
   # time or render capacity, would spend exactly what the refusal
   # protects.
   @refusal_tags [:output_too_large, :source_too_large, :overloaded, :request_timeout]
+
+  @version Mix.Project.config()[:version]
+
+  @default_store Image.Plug.VariantStore.ETS
 
   @typedoc """
   Deferred configuration produced by `init/1` when the `:otp_app` option
@@ -171,6 +175,36 @@ defmodule Image.Plug do
   @impl Plug
   @doc """
   Handles a single request end-to-end.
+
+  A request the provider does not recognise (outside its mount, say)
+  passes through untouched, so a router can hand it to the next plug.
+  A recognised request is resolved, transformed and encoded, and the
+  connection is sent and halted: with the image, with a 304 when the
+  client's `If-None-Match` matches, or with the response the
+  `:on_error` policy chooses.
+
+  ### Arguments
+
+  * `conn` is a `t:Plug.Conn.t/0`.
+
+  * `options` is the value `init/1` returned.
+
+  ### Returns
+
+  * The connection, sent and halted when the request was recognised,
+    or unchanged when it was not.
+
+  ### Example
+
+      iex> options =
+      ...>   Image.Plug.init(
+      ...>     provider: {Image.Plug.Provider.Cloudflare, []},
+      ...>     source_resolver:
+      ...>       {Image.Plug.SourceResolver.File, root: Path.expand("test/fixtures/images")}
+      ...>   )
+      iex> conn = Image.Plug.call(Plug.Test.conn(:get, "/cdn-cgi/image/width=40/sample.jpg"), options)
+      iex> {conn.status, conn.halted}
+      {200, true}
 
   """
   @spec call(Plug.Conn.t(), Options.t() | runtime_config()) :: Plug.Conn.t()
@@ -960,9 +994,7 @@ defmodule Image.Plug do
     end)
   end
 
-  # ---------- public helpers (formerly Image.Server top-level) ----------
-
-  @version Mix.Project.config()[:version]
+  # ---------- public helpers ----------
 
   @doc """
   Returns the library version as a string.
@@ -996,10 +1028,6 @@ defmodule Image.Plug do
   @spec default_telemetry_prefix() :: [atom(), ...]
   def default_telemetry_prefix, do: [:image_plug]
 
-  alias Image.Plug.{Pipeline, Variant}
-
-  @default_store Image.Plug.VariantStore.ETS
-
   @doc """
   Inserts or updates a variant.
 
@@ -1024,11 +1052,22 @@ defmodule Image.Plug do
     even when the plug's `:signing` requires one. A signature that is
     supplied is still checked. Defaults to `false`.
 
+  * `:server` — the store process to write through, for a store that
+    takes one (the ETS store's owner process).
+
   ### Returns
 
-  * `{:ok, variant}` on success.
+  * `{:ok, variant}` on success, or
 
   * `{:error, reason}` on failure (e.g. invalid options string).
+
+  ### Example
+
+      iex> {:ok, variant} = Image.Plug.put_variant("doc-put-thumb", "width=100,fit=cover")
+      iex> variant.name
+      "doc-put-thumb"
+      iex> Image.Plug.delete_variant("doc-put-thumb")
+      :ok
 
   """
   @spec put_variant(Variant.t() | String.t(), term(), keyword()) ::
@@ -1050,7 +1089,25 @@ defmodule Image.Plug do
   @doc """
   Fetches a variant by name.
 
-  Returns `{:ok, variant}` or `{:error, :not_found}`.
+  ### Arguments
+
+  * `name` is the variant's name.
+
+  * `options` is a keyword list of options.
+
+  ### Options
+
+  * `:store` — `{module, options}` tuple identifying the store.
+    Defaults to `{Image.Plug.VariantStore.ETS, []}`.
+
+  * `:table` — the table to read, for a store that takes one (the ETS
+    store's table name).
+
+  ### Returns
+
+  * `{:ok, variant}` when the variant exists, or
+
+  * `{:error, :not_found}` when it does not.
 
   ### Example
 
@@ -1071,11 +1128,30 @@ defmodule Image.Plug do
   @doc """
   Deletes a variant by name.
 
+  ### Arguments
+
+  * `name` is the variant's name.
+
+  * `options` is a keyword list of options.
+
+  ### Options
+
+  * `:store` — `{module, options}` tuple identifying the store.
+    Defaults to `{Image.Plug.VariantStore.ETS, []}`.
+
+  * `:server` — the store process to write through, for a store that
+    takes one (the ETS store's owner process).
+
   ### Returns
 
-  * `:ok` on success.
+  * `:ok` on success, or
 
   * `{:error, :not_found}` if the variant does not exist.
+
+  ### Example
+
+      iex> Image.Plug.delete_variant("no-such-variant")
+      {:error, :not_found}
 
   """
   @spec delete_variant(String.t(), keyword()) :: :ok | {:error, :not_found}
@@ -1087,10 +1163,28 @@ defmodule Image.Plug do
   @doc """
   Lists every variant in the store.
 
+  ### Arguments
+
+  * `options` is a keyword list of options.
+
+  ### Options
+
+  * `:store` — `{module, options}` tuple identifying the store.
+    Defaults to `{Image.Plug.VariantStore.ETS, []}`.
+
+  * `:table` — the table to read, for a store that takes one (the ETS
+    store's table name).
+
   ### Returns
 
-  * `{:ok, [variant]}` — the order is store-defined (the default ETS
-    store sorts by name).
+  * `{:ok, variants}`. The order is store-defined; the default ETS
+    store sorts by name.
+
+  ### Example
+
+      iex> {:ok, variants} = Image.Plug.list_variants()
+      iex> Enum.any?(variants, &(&1.name == "public"))
+      true
 
   """
   @spec list_variants(keyword()) :: {:ok, [Variant.t()]}
@@ -1101,8 +1195,11 @@ defmodule Image.Plug do
 
   defp store(options) do
     case Keyword.get(options, :store, {@default_store, []}) do
-      module when is_atom(module) -> {module, []}
-      {module, opts} when is_atom(module) and is_list(opts) -> {module, opts}
+      module when is_atom(module) ->
+        {module, []}
+
+      {module, store_options} when is_atom(module) and is_list(store_options) ->
+        {module, store_options}
     end
   end
 

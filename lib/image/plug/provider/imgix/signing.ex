@@ -36,16 +36,32 @@ defmodule Image.Plug.Provider.Imgix.Signing do
   @expiry_param "expires"
 
   @doc """
-  Signs `path_with_query` (a request path, optionally with a query
-  string) using the first key in `keys`. Returns the path with
-  `?s=<hex>` (or `&s=<hex>` if a query is already present)
-  appended.
+  Signs a request path with the first key in `keys`.
+
+  ### Arguments
+
+  * `path_with_query` is a request path, optionally with a query
+    string.
+
+  * `keys` is a non-empty list of signing tokens.
+
+  * `options` is a keyword list of options.
 
   ### Options
 
-  * `:expires_at` — `DateTime` or unix-seconds. Adds an
-    `expires=<unix>` parameter; the verifier rejects after that
-    time.
+  * `:expires_at` — a `DateTime` or unix seconds. Adds an
+    `expires=<unix>` parameter; the verifier refuses the URL after
+    that time.
+
+  ### Returns
+
+  * The path with `?s=<hex>` appended, or `&s=<hex>` when it already
+    has a query.
+
+  ### Example
+
+      iex> Image.Plug.Provider.Imgix.Signing.sign("/sample.jpg?w=200", ["secret"])
+      "/sample.jpg?w=200&s=d1a4add88e697c18b2b729c94ac7e6a48ac7f5ce4ec88cb2f9b8912b7dedd21b"
 
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
@@ -62,21 +78,44 @@ defmodule Image.Plug.Provider.Imgix.Signing do
   end
 
   @doc """
-  Verifies the signature on `path_with_query`.
+  Verifies the signature on a request path.
 
-  Returns `:ok` or an `Image.Plug.Error` with one of
-  `:signature_required`, `:invalid_signature`,
-  `:signature_expired`.
+  ### Arguments
+
+  * `path_with_query` is a request path, optionally with a query
+    string.
+
+  * `keys` is a list of signing tokens; a signature made with any of
+    them is accepted, so a token can be rotated.
+
+  * `options` is a keyword list of options.
 
   ### Options
 
-  * `:required?` — when `true`, missing `?s=` produces
-    `:signature_required`. Default `false` (defense-in-depth: a
-    bad signature is always rejected, but a missing signature
-    only fails when the deployment requires it).
+  * `:required?` — when `true`, a path with no `s` parameter is
+    refused. Defaults to `false`: a bad signature is always refused,
+    but a missing one only when the deployment requires it.
 
-  * `:now` — current unix-seconds for expiry comparison.
-    Defaults to `System.system_time(:second)`. Test-only override.
+  * `:now` — the current time in unix seconds, for the expiry check.
+    Defaults to `System.system_time(:second)`; meant for tests.
+
+  ### Returns
+
+  * `:ok` when the signature matches and has not expired, or when
+    there is none and none is required, or
+
+  * `{:error, %Image.Plug.Error{}}` tagged `:signature_required`,
+    `:invalid_signature` or `:signature_expired`.
+
+  ### Example
+
+      iex> alias Image.Plug.Provider.Imgix.Signing
+      iex> signed = Signing.sign("/sample.jpg?w=200", ["secret"])
+      iex> Signing.verify(signed, ["secret"])
+      :ok
+      iex> {:error, error} = Signing.verify(signed, ["other"])
+      iex> error.tag
+      :invalid_signature
 
   """
   @spec verify(String.t(), [String.t(), ...], keyword()) :: :ok | {:error, Error.t()}

@@ -31,16 +31,24 @@ defmodule Image.Plug.Provider.IIIF.Options do
     four-tuple of strings, exactly as produced by
     `Image.Plug.Provider.IIIF.URL.parse/2`.
 
-  * `parser_options` is a keyword list. `:strict?` (default `true`)
-    rejects malformed segments; with `:strict?` set to `false`,
-    unrecognised segments are reported with `Logger.warning/1` and
-    treated as their respective no-op (`full` / `max` / `0` / `default`).
+  * `parser_options` is a keyword list, accepted for the provider
+    interface. The IIIF parser takes no options: the Image API requires
+    a malformed segment to be refused, so parsing is always strict.
 
   ### Returns
 
-  * `{:ok, pipeline}` on success.
+  * `{:ok, pipeline}` on success, or
 
   * `{:error, %Image.Plug.Error{}}` on the first malformed segment.
+
+  ### Example
+
+      iex> alias Image.Plug.Provider.IIIF.Options
+      iex> {:ok, pipeline} = Options.parse({"full", "200,", "90", "default.png"})
+      iex> Enum.map(pipeline.ops, & &1.__struct__)
+      [Image.Plug.Pipeline.Ops.Resize, Image.Plug.Pipeline.Ops.Rotate]
+      iex> pipeline.output.type
+      :png
 
   """
   @spec parse({String.t(), String.t(), String.t(), String.t()}, keyword()) ::
@@ -48,8 +56,6 @@ defmodule Image.Plug.Provider.IIIF.Options do
   def parse({region, size, rotation, quality_dot_format}, parser_options \\ [])
       when is_binary(region) and is_binary(size) and is_binary(rotation) and
              is_binary(quality_dot_format) and is_list(parser_options) do
-    _ = parser_options
-
     with {:ok, region_op} <- parse_region(region),
          {:ok, resize_op} <- parse_size(size),
          {:ok, rotate_op} <- parse_rotation(rotation),
@@ -71,8 +77,8 @@ defmodule Image.Plug.Provider.IIIF.Options do
   #            knowing the source dimensions, so we encode it as a
   #            percentage Crop centred on the image. The interpreter
   #            resolves the actual pixel rectangle at apply time.
-  # `x,y,w,h` — pixel rectangle (Phase 3b).
-  # `pct:x,y,w,h` — percentage rectangle (Phase 3b).
+  # `x,y,w,h` — pixel rectangle.
+  # `pct:x,y,w,h` — percentage rectangle.
 
   defp parse_region("full"), do: {:ok, nil}
 

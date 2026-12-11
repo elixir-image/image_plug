@@ -94,7 +94,7 @@ defmodule Image.Plug.Renderer do
 
   * `{:error, reason}` as for `Supervisor.start_link/3`.
 
-  ### Examples
+  ### Example
 
       iex> {:ok, pid} = Image.Plug.Renderer.start_link(name: :doc_renderer, max_concurrency: 2)
       iex> is_pid(pid)
@@ -113,7 +113,16 @@ defmodule Image.Plug.Renderer do
 
   ### Arguments
 
-  * `options` is a keyword list, as for `start_link/1`.
+  * `options` is a keyword list of options.
+
+  ### Options
+
+  * `:name` — the renderer's name, used as the child's id. Defaults to
+    `Image.Plug.Renderer`.
+
+  * `:max_concurrency` — the most renders that may run at once.
+    Defaults to `config :image_plug, :max_concurrency`, or
+    `System.schedulers_online/0` when that is not set.
 
   ### Returns
 
@@ -200,7 +209,7 @@ defmodule Image.Plug.Renderer do
     `:request_timeout` when the render did not finish in time, or
     `:internal` when the renderer is not running.
 
-  ### Examples
+  ### Example
 
       iex> {:ok, _} = Image.Plug.Renderer.start_link(name: :doc_run, max_concurrency: 1)
       iex> Image.Plug.Renderer.run(fn -> {:ok, {:bytes, "abc"}, "text/plain", []} end,

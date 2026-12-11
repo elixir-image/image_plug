@@ -101,6 +101,8 @@ defmodule Image.Plug.Signing do
     accepts a signature produced with any key in the list (for
     rotation).
 
+  * `options` is a keyword list of options.
+
   ### Options
 
   * `:required?` — when `true`, a missing `?sig` parameter causes a
@@ -113,16 +115,25 @@ defmodule Image.Plug.Signing do
 
   ### Returns
 
-  * `:ok` when the signature is valid (or absent and not required).
+  * `:ok` when the signature is valid (or absent and not required), or
 
   * `{:error, %Image.Plug.Error{tag: :signature_required}}` when no
-    `?sig` is present and signing is required.
+    `?sig` is present and signing is required, or
 
   * `{:error, %Image.Plug.Error{tag: :invalid_signature}}` when the
-    `?sig` value does not match any key.
+    `?sig` value does not match any key, or
 
   * `{:error, %Image.Plug.Error{tag: :signature_expired}}` when an
     `?exp` parameter is present and has passed.
+
+  ### Example
+
+      iex> signed = Image.Plug.Signing.sign("/cdn-cgi/image/width=100/a.jpg", ["secret"])
+      iex> Image.Plug.Signing.verify(signed, ["secret"])
+      :ok
+      iex> {:error, error} = Image.Plug.Signing.verify(signed, ["other"])
+      iex> error.tag
+      :invalid_signature
 
   """
   @spec verify(String.t(), keys(), keyword()) :: :ok | {:error, Error.t()}

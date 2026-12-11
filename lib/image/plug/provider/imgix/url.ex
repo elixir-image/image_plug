@@ -61,7 +61,7 @@ defmodule Image.Plug.Provider.Imgix.URL do
     decoded source is malformed (e.g. relative path, unparseable
     URL).
 
-  ### Examples
+  ### Example
 
       iex> conn = %Plug.Conn{
       ...>   path_info: ["photos", "sunset.jpg"],

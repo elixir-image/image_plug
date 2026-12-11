@@ -7,8 +7,8 @@ defmodule Image.Plug.Pipeline.Ops.Colorspace do
 
   * **Monochrome** — `target: :bw` produces a true 1-channel
     grayscale image (smaller bytes than `Adjust{saturation: 0.0}`).
-    Used by imgix's `monochrome=<hex>` (the hex tint is not yet
-    honoured — v0.1 produces plain B&W).
+    No provider parser produces it today: imgix's `monochrome=<hex>`
+    maps to `Image.Plug.Pipeline.Ops.Tint`.
 
   * **Colorspace conversion** — any other target. Used by imgix's
     `cs=<space>` and Cloudinary's `cs_<space>`. Common values

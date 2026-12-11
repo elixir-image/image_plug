@@ -5,6 +5,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   alias Image.Plug.Pipeline.Interpreter
   alias Image.Plug.Pipeline.Ops
 
+  doctest Interpreter
+
   @fixture Path.expand("../../../fixtures/images/sample.jpg", __DIR__)
 
   setup do

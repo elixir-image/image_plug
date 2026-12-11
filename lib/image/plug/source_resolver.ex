@@ -88,6 +88,11 @@ defmodule Image.Plug.SourceResolver do
 
   * `options` is the resolver's keyword list of options.
 
+  ### Options
+
+  * The resolver's own options, passed to it unchanged; see the
+    resolver's documentation.
+
   ### Returns
 
   * `{:ok, etag_seed}` from `c:etag_seed/2` when `resolver` implements

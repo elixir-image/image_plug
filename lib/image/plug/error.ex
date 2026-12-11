@@ -66,7 +66,7 @@ defmodule Image.Plug.Error do
 
   * An `Image.Plug.Error` struct.
 
-  ### Examples
+  ### Example
 
       iex> error = Image.Plug.Error.new(:unknown_option, "no such option", details: %{key: "wat"})
       iex> error.tag

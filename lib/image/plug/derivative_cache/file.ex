@@ -86,7 +86,7 @@ defmodule Image.Plug.DerivativeCache.File do
 
   * A `t:Supervisor.child_spec/0`.
 
-  ### Examples
+  ### Example
 
       iex> spec = Image.Plug.DerivativeCache.File.child_spec(dir: "/tmp/cache", name: :my_janitor)
       iex> spec.id

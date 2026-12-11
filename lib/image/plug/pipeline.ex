@@ -65,6 +65,10 @@ defmodule Image.Plug.Pipeline do
   @doc """
   Builds a new, empty pipeline.
 
+  ### Arguments
+
+  * `options` is a keyword list of options.
+
   ### Options
 
   * `:output` is an `Image.Plug.Pipeline.Ops.Format` struct describing
@@ -81,7 +85,7 @@ defmodule Image.Plug.Pipeline do
 
   * An empty `Image.Plug.Pipeline` struct.
 
-  ### Examples
+  ### Example
 
       iex> p = Image.Plug.Pipeline.new()
       iex> p.ops
@@ -113,7 +117,7 @@ defmodule Image.Plug.Pipeline do
 
   * The pipeline with `op` appended to `:ops`.
 
-  ### Examples
+  ### Example
 
       iex> alias Image.Plug.Pipeline
       iex> alias Image.Plug.Pipeline.Ops.Rotate
@@ -140,7 +144,7 @@ defmodule Image.Plug.Pipeline do
 
   * The pipeline with `:output` replaced.
 
-  ### Examples
+  ### Example
 
       iex> alias Image.Plug.Pipeline
       iex> alias Image.Plug.Pipeline.Ops.Format

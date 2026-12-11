@@ -51,6 +51,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   * `{:error, %Image.Plug.Error{}}` on the first failed op.
 
+  ### Example
+
+      iex> alias Image.Plug.Pipeline
+      iex> pipeline = Pipeline.append(Pipeline.new(), %Pipeline.Ops.Resize{width: 50})
+      iex> {:ok, image} = Pipeline.Interpreter.execute(pipeline, Image.new!(200, 100))
+      iex> {Image.width(image), Image.height(image)}
+      {50, 25}
+
   """
   @spec execute(Pipeline.t(), Vix.Vips.Image.t(), keyword()) ::
           {:ok, Vix.Vips.Image.t()} | {:error, Error.t()}

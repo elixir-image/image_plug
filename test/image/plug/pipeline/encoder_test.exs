@@ -4,6 +4,8 @@ defmodule Image.Plug.Pipeline.EncoderTest do
   alias Image.Plug.Pipeline.Encoder
   alias Image.Plug.Pipeline.Ops
 
+  doctest Encoder
+
   @fixture Path.expand("../../../fixtures/images/sample.jpg", __DIR__)
 
   setup do

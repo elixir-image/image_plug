@@ -14,7 +14,7 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
   * Parameters: appended as `ik-s=<hex>` and optionally
     `ik-t=<unix-seconds>`.
 
-  v0.1 ships HMAC-SHA1 (matching ImageKit's documented default).
+  The signature is HMAC-SHA1, ImageKit's documented default.
 
   """
 
@@ -24,15 +24,32 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
   @expiry_param "ik-t"
 
   @doc """
-  Signs `path_with_query` (a request path, optionally with a query
-  string) using the first key in `keys`. Returns the path with
-  `?ik-s=<hex>` (or `&ik-s=<hex>` if a query is already present)
-  appended.
+  Signs a request path with the first key in `keys`.
+
+  ### Arguments
+
+  * `path_with_query` is a request path, optionally with a query
+    string.
+
+  * `keys` is a non-empty list of private keys.
+
+  * `options` is a keyword list of options.
 
   ### Options
 
-  * `:expires_at` — `DateTime` or unix-seconds. Adds an
-    `ik-t=<unix>` parameter; the verifier rejects after that time.
+  * `:expires_at` — a `DateTime` or unix seconds. Adds an
+    `ik-t=<unix>` parameter; the verifier refuses the URL after that
+    time.
+
+  ### Returns
+
+  * The path with `?ik-s=<hex>` appended, or `&ik-s=<hex>` when it
+    already has a query.
+
+  ### Example
+
+      iex> Image.Plug.Provider.ImageKit.Signing.sign("/demo/tr:w-200/sample.jpg", ["secret"])
+      "/demo/tr:w-200/sample.jpg?ik-s=7cb3c6b5d84c98ed4d1e191eaae9e666d5f0b5c5"
 
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
@@ -49,18 +66,43 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
   end
 
   @doc """
-  Verifies the signature on `path_with_query`.
+  Verifies the signature on a request path.
 
-  Returns `:ok` or an `Image.Plug.Error` with one of
-  `:signature_required`, `:invalid_signature`, `:signature_expired`.
+  ### Arguments
+
+  * `path_with_query` is a request path, optionally with a query
+    string.
+
+  * `keys` is a list of private keys; a signature made with any of
+    them is accepted, so a key can be rotated.
+
+  * `options` is a keyword list of options.
 
   ### Options
 
-  * `:required?` — when `true`, missing `?ik-s=` produces
-    `:signature_required`. Default `false`.
+  * `:required?` — when `true`, a path with no `ik-s` parameter is
+    refused. Defaults to `false`.
 
-  * `:now` — current unix-seconds for expiry comparison.
-    Defaults to `System.system_time(:second)`. Test-only override.
+  * `:now` — the current time in unix seconds, for the expiry check.
+    Defaults to `System.system_time(:second)`; meant for tests.
+
+  ### Returns
+
+  * `:ok` when the signature matches and has not expired, or when
+    there is none and none is required, or
+
+  * `{:error, %Image.Plug.Error{}}` tagged `:signature_required`,
+    `:invalid_signature` or `:signature_expired`.
+
+  ### Example
+
+      iex> alias Image.Plug.Provider.ImageKit.Signing
+      iex> signed = Signing.sign("/demo/tr:w-200/sample.jpg", ["secret"])
+      iex> Signing.verify(signed, ["secret"])
+      :ok
+      iex> {:error, error} = Signing.verify(signed, ["other"])
+      iex> error.tag
+      :invalid_signature
 
   """
   @spec verify(String.t(), [String.t(), ...], keyword()) :: :ok | {:error, Error.t()}

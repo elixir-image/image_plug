@@ -48,7 +48,7 @@ defmodule Image.Plug.DerivativeCache.File.Janitor do
     number of entries evicted and the bytes the remaining entries
     total.
 
-  ### Examples
+  ### Example
 
       iex> dir = Path.join(System.tmp_dir!(), "janitor_doc_#{System.unique_integer([:positive])}")
       iex> {:ok, janitor} = Image.Plug.DerivativeCache.File.Janitor.start_link(

@@ -138,7 +138,7 @@ defmodule Image.Plug.Source do
 
   * An `Image.Plug.Source` struct (always succeeds).
 
-  ### Examples
+  ### Example
 
       iex> source = Image.Plug.Source.hosted("acct123", "img456")
       iex> source.kind

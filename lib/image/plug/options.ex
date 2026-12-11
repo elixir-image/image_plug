@@ -126,7 +126,7 @@ defmodule Image.Plug.Options do
 
   * An `Image.Plug.Options` struct.
 
-  ### Examples
+  ### Example
 
       iex> defmodule TestProv do
       ...>   @behaviour Image.Plug.Provider

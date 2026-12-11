@@ -3,9 +3,9 @@ defmodule Image.Plug.Pipeline.Ops.Segment do
   Subject-segmentation placeholder operation. Cloudflare's `segment=foreground`
   isolates the subject and replaces the background with transparency.
 
-  The op is currently carried through the pipeline as a no-op so requests
-  using `segment=foreground` do not 400. A real implementation will land
-  alongside `:image_vision` background-removal wire-up (see `TODO.md`).
+  The interpreter carries the op through as a no-op, so a request using
+  `segment=foreground` is served unsegmented rather than refused. The
+  Cloudflare conformance guide marks it as a stub.
 
   """
 

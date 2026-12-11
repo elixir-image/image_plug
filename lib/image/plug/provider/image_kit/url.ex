@@ -16,8 +16,8 @@ defmodule Image.Plug.Provider.ImageKit.URL do
 
         <host>/<endpoint>/<source>?tr=<transforms>
 
-  Both forms are equivalent on inbound. v0.1 flattens multi-stage
-  chained transforms by joining stages with `,` (the canonical IR
+  Both forms are equivalent on inbound. Multi-stage chained
+  transforms are flattened by joining stages with `,` (the canonical IR
   doesn't model chained transforms).
 
   """
@@ -63,7 +63,7 @@ defmodule Image.Plug.Provider.ImageKit.URL do
   * `{:error, %Image.Plug.Error{tag: :malformed_url}}` when the path
     is under the mount/endpoint but has no source segment.
 
-  ### Examples
+  ### Example
 
       iex> conn = %Plug.Conn{
       ...>   path_info: ["tr:w-200,h-100", "sample.jpg"],
@@ -147,7 +147,7 @@ defmodule Image.Plug.Provider.ImageKit.URL do
   end
 
   # Multi-stage transforms separated by `:` (e.g. `w-200,h-100:rt-90`).
-  # v0.1 flattens by joining stages with `,`.
+  # Stages are flattened by joining them with `,`.
   defp flatten_chained(transforms) do
     transforms
     |> String.split(":", trim: true)
