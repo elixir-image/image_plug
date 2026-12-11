@@ -344,6 +344,54 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       |> Enum.take(3)
     end
 
+    # Sizes measured on the live CDNs: Cloudinary's demo sample.jpg is
+    # 864×576 and imgix's demo frog.jpg 2560×1920.
+    defp provider_size(provider, options, {width, height}) do
+      {:ok, pipeline} = provider.parse(options)
+      {:ok, image} = Interpreter.execute(pipeline, Image.new!(width, height))
+      {Image.width(image), Image.height(image)}
+    end
+
+    test "Cloudinary c_crop cuts an unscaled region, c_lfill fills without enlarging" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+
+      assert provider_size(cloudinary, "w_300,h_60,c_crop", {864, 576}) == {300, 60}
+      assert provider_size(cloudinary, "w_300,h_60,c_lfill", {864, 576}) == {300, 60}
+      assert provider_size(cloudinary, "w_3000,h_600,c_lfill", {864, 576}) == {864, 576}
+      assert provider_size(cloudinary, "w_3000,h_600,c_fill", {864, 576}) == {3000, 600}
+    end
+
+    test "Cloudinary with no c_ stretches to both dimensions and keeps the ratio for one" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+
+      assert provider_size(cloudinary, "w_300,h_60", {864, 576}) == {300, 60}
+      assert provider_size(cloudinary, "w_300", {864, 576}) == {300, 200}
+    end
+
+    test "Cloudinary c_crop x_/y_ place the region's top-left corner in the original" do
+      {:ok, pipeline} =
+        Image.Plug.Provider.Cloudinary.Options.parse("w_100,h_100,c_crop,x_100,y_350")
+
+      {:ok, image} = Interpreter.execute(pipeline, banded())
+
+      assert rgb(image, 0, 0) == [0, 127, 0]
+      assert rgb(image, 99, 99) == [0, 0, 127]
+    end
+
+    test "imgix fit=min crops to the aspect ratio without enlarging" do
+      imgix = Image.Plug.Provider.Imgix.Options
+
+      assert provider_size(imgix, "w=300&h=60&fit=min", {2560, 1920}) == {300, 60}
+      assert provider_size(imgix, "w=3000&h=600&fit=min", {2560, 1920}) == {2560, 512}
+    end
+
+    test "Cloudflare with no fit keeps a smaller image at its size (scale-down)" do
+      {:ok, pipeline} = Image.Plug.Provider.Cloudflare.Options.parse("width=1000,height=1000")
+      {:ok, image} = Interpreter.execute(pipeline, Image.new!(800, 600))
+
+      assert {Image.width(image), Image.height(image)} == {800, 600}
+    end
+
     test "ImageKit maintain_ratio x/y crop in resized pixels, as its docs' example" do
       # Resized to 300×300, then a 300×200 area cropped from (0, 100):
       # resized rows 100..299, source rows 200..599, green then blue.

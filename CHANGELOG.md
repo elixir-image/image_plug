@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Changed
 
+* A Cloudflare size with no `fit`, on the image or a `draw=` layer, is `scale-down` (never enlarged), Cloudflare's documented default, instead of `contain`.
+
+* A Cloudinary size with no `c_` is `c_scale`, Cloudinary's default: both dimensions stretch to them (`:squeeze`) instead of fitting inside (`:contain`).
+
 * ImageKit crop modes (`extract`, `pad_resize`, `pad_extract`) are read only under `cm-` and crop strategies only under `c-`, as ImageKit reads them; `c-extract` and the other pairings, accepted before, are now refused.
 
 * Requires Image 1.1 (`{:image, "~> 1.1"}`) for `Image.from_req_stream_with_response/2` and `Image.stream/2`.
@@ -17,6 +21,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* Cloudinary `c_crop` cuts the region from the original without resizing (`:extract`, with `x_`/`y_` as its top-left corner), and `c_lfill` fills without enlarging (`:crop`).
+
+* imgix `fit=min` crops to the requested aspect ratio without enlarging, with the new `:aspect_crop` fit, which also serves Cloudflare `fit=aspect-crop`.
 
 * `Image.Plug.FaceAware.face_crop/2` and `pixelate_faces/2` return an error for an out-of-range argument instead of raising, and `Image.Plug.init/1` raises `ArgumentError`, not `CaseClauseError`, for a non-atom `:otp_app`.
 

@@ -15,9 +15,12 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   `:outside` scales the image, keeping its aspect ratio, to the smallest
   size that covers the box, cropping nothing. `:extract` cuts the box
   out of the image without resizing it; a dimension it is not given is
-  the image's own.
+  the image's own. `:aspect_crop` crops to the box's aspect ratio and
+  never enlarges: an image smaller than the box in either dimension
+  gives the largest region of that aspect ratio, unscaled.
 
-  A `:cover`, `:crop` or `:extract` resize places its crop by `:gravity`:
+  A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
+  crop by `:gravity`:
 
   * `{:xy, x, y}` — by the fraction of the slack in each axis, `0.0`
     keeping the left or top edge and `1.0` the right or bottom.
@@ -38,7 +41,16 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
 
   """
 
-  @type fit :: :contain | :cover | :crop | :pad | :scale_down | :squeeze | :outside | :extract
+  @type fit ::
+          :contain
+          | :cover
+          | :crop
+          | :pad
+          | :scale_down
+          | :squeeze
+          | :outside
+          | :extract
+          | :aspect_crop
 
   @type gravity ::
           :auto

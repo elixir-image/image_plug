@@ -20,6 +20,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
         {"facearea", :cover},
         {"fill", :pad},
         {"max", :scale_down},
+        {"min", :aspect_crop},
         {"scale", :squeeze}
       ]
 

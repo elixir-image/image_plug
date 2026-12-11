@@ -11,7 +11,7 @@ defmodule Image.Plug.MaxPixelsTest do
   @limit 1_000_000
 
   @providers [
-    {Provider.Cloudflare, "/cdn-cgi/image/width=3000,height=3000/landscape.jpg",
+    {Provider.Cloudflare, "/cdn-cgi/image/width=3000,height=3000,fit=contain/landscape.jpg",
      "/cdn-cgi/image/width=3000,height=3000,fit=pad/landscape.jpg"},
     {Provider.Imgix, "/landscape.jpg?w=3000&h=3000", "/landscape.jpg?w=3000&h=3000&fit=fill"},
     {Provider.ImageKit, "/tr:w-3000,h-3000/landscape.jpg",
@@ -72,7 +72,9 @@ defmodule Image.Plug.MaxPixelsTest do
     test "refuses with a 413 even under policies that would answer 200" do
       for policy <- [:fallback_to_source, :render_error_image] do
         conn =
-          call("/cdn-cgi/image/width=3000,height=3000/landscape.jpg", Provider.Cloudflare,
+          call(
+            "/cdn-cgi/image/width=3000,height=3000,fit=contain/landscape.jpg",
+            Provider.Cloudflare,
             on_error: policy
           )
 

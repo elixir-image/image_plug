@@ -28,6 +28,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
     test "fit accepts every documented value" do
       for {input, expected} <- [
+            {"aspect-crop", :aspect_crop},
             {"contain", :contain},
             {"cover", :cover},
             {"crop", :crop},
@@ -38,6 +39,11 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
         assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^expected}]}} =
                  Options.parse("width=200,fit=#{input}")
       end
+    end
+
+    test "a size with no fit is scale-down, Cloudflare's default" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: :scale_down}]}} =
+               Options.parse("width=1000,height=1000")
     end
 
     test "fit with an invalid value errors :invalid_option" do
@@ -313,6 +319,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
       assert layer.source.ref == "https://example.com/wm.png"
       assert layer.opacity == 1.0
       assert layer.position == nil
+      assert layer.fit == :scale_down
     end
 
     test "with size and position fields" do

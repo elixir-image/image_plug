@@ -50,6 +50,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   }
 
   @fit_atoms %{
+    "aspect-crop" => :aspect_crop,
     "contain" => :contain,
     "cover" => :cover,
     "crop" => :crop,
@@ -480,7 +481,12 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp parse_non_neg_float(key, value), do: {:error, invalid(key, value)}
 
-  defp ensure_resize(nil), do: %Ops.Resize{}
+  # Cloudflare's default `fit` is `scale-down`: within the requested
+  # size, never enlarged.
+  defp ensure_resize(nil) do
+    %Ops.Resize{fit: :scale_down}
+  end
+
   defp ensure_resize(%Ops.Resize{} = resize), do: resize
 
   defp ensure_adjust(nil), do: %Ops.Adjust{}
@@ -669,7 +675,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp build_draw_layer(source, fields) do
     with {:ok, width} <- optional_pos_int(fields, "width"),
          {:ok, height} <- optional_pos_int(fields, "height"),
-         {:ok, fit} <- optional_atom(fields, "fit", @fit_atoms, :contain),
+         {:ok, fit} <- optional_atom(fields, "fit", @fit_atoms, :scale_down),
          {:ok, gravity} <- optional_gravity(fields, "gravity", :center),
          {:ok, opacity} <- optional_unit_float(fields, "opacity", 1.0),
          {:ok, repeat} <- optional_repeat(fields, "repeat"),

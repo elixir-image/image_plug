@@ -28,7 +28,7 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
 
   """
 
-  @type fit :: :contain | :cover | :crop | :pad | :scale_down
+  @type fit :: :contain | :cover | :crop | :pad | :scale_down | :squeeze | :aspect_crop
   @type repeat :: false | true | :x | :y
   @type position :: nil | {:offset, keyword()}
 

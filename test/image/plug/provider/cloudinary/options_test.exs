@@ -12,13 +12,25 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("w_200,h_100")
     end
 
+    test "c_crop x_/y_ are the region's top-left corner, with no gravity or g_north_west" do
+      for options <- ["w_300,h_60,c_crop,x_100,y_50", "w_300,h_60,c_crop,g_north_west,x_100,y_50"] do
+        assert {:ok,
+                %Pipeline{ops: [%Ops.Resize{fit: :extract, gravity: {:crop_offset, 100, 50}}]}} =
+                 Options.parse(options)
+      end
+
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_offset, 100, 0}}]}} =
+               Options.parse("w_300,h_60,c_crop,x_100")
+    end
+
     test "c_ values map to canonical fit atoms" do
       mapping = [
         {"scale", :squeeze},
         {"fit", :contain},
         {"limit", :scale_down},
         {"fill", :cover},
-        {"crop", :crop},
+        {"lfill", :crop},
+        {"crop", :extract},
         {"thumb", :cover},
         {"pad", :pad}
       ]

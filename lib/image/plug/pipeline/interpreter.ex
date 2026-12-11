@@ -814,6 +814,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
     do_resize(percent_resize(resize, image), image)
   end
 
+  # `:aspect_crop` crops to the box's aspect ratio and never enlarges.
+  # When the image is smaller than the box in either dimension, the
+  # largest region of that aspect ratio is cut out of it unscaled;
+  # otherwise, or with only one dimension, it is a `:crop`.
+  defp do_resize(%Ops.Resize{fit: :aspect_crop} = resize, image) do
+    {target_width, target_height} = resolve_dimensions(resize, image)
+    source = {Image.width(image), Image.height(image)}
+
+    case aspect_box(resize, source, {target_width, target_height}) do
+      {^target_width, ^target_height} ->
+        do_resize(%{resize | fit: :crop}, image)
+
+      {box_width, box_height} ->
+        compass_crop(image, resize.gravity, box_width, box_height)
+    end
+  end
+
   # `:extract` cuts the box out of the image at the gravity's position,
   # without resizing.
   defp do_resize(%Ops.Resize{fit: :extract, width: width, height: height} = resize, image)
@@ -1117,6 +1134,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {min(source_w, target_w), min(source_h, target_h)}
   end
 
+  defp resized_dimensions(%Ops.Resize{fit: :aspect_crop} = resize, source, target) do
+    resized_dimensions(%{resize | fit: :crop}, source, aspect_box(resize, source, target))
+  end
+
   defp resized_dimensions(%Ops.Resize{fit: :outside}, source, target) do
     covering(source, target)
   end
@@ -1127,6 +1148,21 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp resized_dimensions(%Ops.Resize{}, _source, target) do
+    target
+  end
+
+  # The target box, scaled down until it fits within the source, when
+  # both of its dimensions were given.
+  defp aspect_box(%Ops.Resize{width: width, height: height}, {source_w, source_h}, target)
+       when is_integer(width) and is_integer(height) do
+    {target_w, target_h} = target
+    scale = Enum.min([1.0, source_w / target_w, source_h / target_h])
+
+    {min(max(round(target_w * scale), 1), source_w),
+     min(max(round(target_h * scale), 1), source_h)}
+  end
+
+  defp aspect_box(_resize, _source, target) do
     target
   end
 

@@ -41,18 +41,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   require Logger
 
-  # Cloudinary `c_` modes → canonical fit + (optional) gravity hint.
-  # crop=:crop is preserved as a fit value distinct from :cover so
-  # the interpreter can choose absolute-pixel cropping when both
-  # width AND height are given.
+  # Cloudinary `c_` modes → canonical fit. `c_crop` cuts the region out
+  # of the original without resizing (`:extract`); `c_lfill` fills the
+  # box but never enlarges (`:crop`).
   @c_to_fit %{
     "scale" => :squeeze,
     "fit" => :contain,
     "limit" => :scale_down,
     "mfit" => :contain,
     "fill" => :cover,
-    "lfill" => :cover,
-    "crop" => :crop,
+    "lfill" => :crop,
+    "crop" => :extract,
     "thumb" => :cover,
     "pad" => :pad,
     "lpad" => :pad,
@@ -220,7 +219,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
          output: %Ops.Format{},
          draw_layer: nil,
          appended: [],
-         focal_point: %{x: nil, y: nil}
+         focal_point: %{x: nil, y: nil},
+         gravity_given?: false
        }}
 
     entries
@@ -250,6 +250,22 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, pipeline}
   end
 
+  # With `c_crop` and no gravity, or `g_north_west`, pixel `x` and `y`
+  # are the region's top-left corner in the original; a missing one is 0.
+  defp apply_focal_point(
+         %{resize: %Ops.Resize{fit: :extract} = resize, focal_point: %{x: x, y: y}} = acc
+       )
+       when (not is_nil(x) or not is_nil(y)) and
+              (not acc.gravity_given? or resize.gravity == :north_west) do
+    case {pixel_or_zero(x), pixel_or_zero(y)} do
+      {px, py} when is_integer(px) and is_integer(py) ->
+        {:ok, %{acc | resize: %{resize | gravity: {:crop_offset, px, py}}}}
+
+      _relative ->
+        {:ok, acc}
+    end
+  end
+
   # `x` and `y` are a focal point in source pixels (integers, as the CDN
   # takes them) or, as an extension, relative to the image (decimals in
   # 0..1). Both must use the same form.
@@ -269,6 +285,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_focal_point(acc) do
     {:ok, acc}
   end
+
+  defp pixel_or_zero(nil), do: 0
+  defp pixel_or_zero({:pixel, value}), do: value
+  defp pixel_or_zero({:relative, _value}), do: nil
 
   defp focal_gravity({:pixel, x}, {:pixel, y}) do
     {:ok, {:pixel, x, y}}
@@ -317,7 +337,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     Enum.find(appended, fn op -> op.__struct__ == module end)
   end
 
-  defp ensure_resize(nil), do: %Ops.Resize{}
+  # Cloudinary's default crop mode is `c_scale`: both dimensions given
+  # stretch to them; one keeps the aspect ratio.
+  defp ensure_resize(nil) do
+    %Ops.Resize{fit: :squeeze}
+  end
+
   defp ensure_resize(%Ops.Resize{} = resize), do: resize
 
   defp ensure_adjust(nil), do: %Ops.Adjust{}
@@ -448,7 +473,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_entry("g", value, acc, _strict?) do
     case Map.fetch(@g_to_gravity, value) do
       {:ok, gravity} ->
-        {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:gravity, gravity)}}
+        resize = ensure_resize(acc.resize)
+        {:ok, %{acc | resize: %{resize | gravity: gravity}, gravity_given?: true}}
 
       :error ->
         {:error, invalid("g", value)}
