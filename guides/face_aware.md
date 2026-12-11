@@ -58,7 +58,8 @@ The mapping inside `Image.Plug.FaceAware.face_crop/2` is `padding = max(1.0 - fa
 
 The first request that invokes face detection downloads the YuNet ONNX weights (`face_detection_yunet_2023mar.onnx`, ~340 KB) from HuggingFace into `image_vision`'s model cache directory:
 
-* On macOS: `~/Library/Caches/image_vision/opencv/face_detection_yunet/`
+* On macOS: `~/Library/Caches/image_vision/opencv/face_detection_yunet/`.
+
 * In a container: configure via `:image_vision, :cache_dir` (typically a mounted volume — see the `image_playground` Dockerfile).
 
 The download happens once per cache directory. Subsequent requests load the model from `:persistent_term` and run inference on every face-aware request.
@@ -93,6 +94,9 @@ Compare the bytes against the same URL with `gravity=center,face-zoom=0` (the de
 ## Related
 
 * `Image.Plug.FaceAware` — the seam itself; `available?/0`, `face_crop/2`, `pixelate_faces/2`.
+
 * `Image.FaceDetection` — the underlying detector in `image_vision`.
+
 * `image_components/guides/usage.md` — how to drive `face_zoom` through the `<.image>` Phoenix.Component.
+
 * `image_playground` — exercises this end-to-end with a slider per parameter.

@@ -6,18 +6,29 @@ For the URL grammar itself, see the conformance guide for whichever provider you
 
 ## Contents
 
-* [Quick start](#quick-start)
-* [Mounting in Phoenix](#mounting-in-phoenix)
-* [Mounting in `Plug.Router`](#mounting-in-plugrouter)
-* [Source resolvers](#source-resolvers)
-* [Variants](#variants) (including [persistence](#persistence))
-* [Caching](#caching)
-* [Error handling](#error-handling)
-* [Telemetry](#telemetry)
-* [Signed URLs](#signed-urls)
-* [Security considerations](#security-considerations)
-* [Deployment caveats](#deployment-caveats)
-* [Best practices](#best-practices)
+* [Quick start](#quick-start).
+
+* [Mounting in Phoenix](#mounting-in-phoenix).
+
+* [Mounting in `Plug.Router`](#mounting-in-plugrouter).
+
+* [Source resolvers](#source-resolvers).
+
+* [Variants](#variants) (including [persistence](#persistence)).
+
+* [Caching](#caching).
+
+* [Error handling](#error-handling).
+
+* [Telemetry](#telemetry).
+
+* [Signed URLs](#signed-urls).
+
+* [Security considerations](#security-considerations).
+
+* [Deployment caveats](#deployment-caveats).
+
+* [Best practices](#best-practices).
 
 ## Quick start
 
@@ -168,7 +179,9 @@ Reads from a configured root directory.
 ```
 
 * `:root` (required) — absolute path. Must exist at boot.
+
 * Path-traversal blocked at two levels (`Image.Plug.Source.path/1` rejects `..`; the resolver re-validates the canonical path is still under root).
+
 * Streaming-friendly decode: passes the file path to `Image.open/2` via `File.stream!(path, 2048, [])`.
 
 ### `Image.Plug.SourceResolver.HTTP`
@@ -180,7 +193,9 @@ Streams from `http(s)://` URLs via `Image.from_req_stream_with_response/2`. Requ
 ```
 
 * `:allowed_hosts` (required) — list of hostnames, or `:any` to disable the allow-list.
+
 * `:timeout` — milliseconds between chunks, and for an overlay's `HEAD` (default 5000).
+
 * The `etag_seed` is the URL with the upstream `ETag`, or with `Last-Modified` when there is no `ETag`, so a changed upstream image gets a new ETag. An upstream that sends neither is identified by its URL alone.
 
 ### `Image.Plug.SourceResolver.Composite`
@@ -500,10 +515,16 @@ Develop and CI against Elixir 1.20.0-rc.4-otp-28 (the project's pinned toolchain
 ## Where to go next
 
 * [Cloudflare conformance guide](cloudflare_conformance.md) — option-by-option support matrix for the Cloudflare grammar.
+
 * [Imgix conformance guide](imgix_conformance.md) — option-by-option support matrix for the imgix grammar.
+
 * [Cloudinary conformance guide](cloudinary_conformance.md) — option-by-option support matrix for the Cloudinary grammar.
+
 * [ImageKit conformance guide](image_kit_conformance.md) — option-by-option support matrix for the ImageKit grammar.
+
 * The `Image.Plug` moduledoc — request lifecycle in detail.
+
 * The `Image.Plug.Pipeline` moduledoc — how to build pipelines programmatically.
+
 * The `Image.Plug.Provider` moduledoc — how to write a provider for a different URL grammar.
 

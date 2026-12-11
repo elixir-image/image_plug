@@ -6,7 +6,7 @@ This is the recommended deployment pattern for self-hosted image processing at a
 
 ## The model
 
-```
+```text
    Browser ─► CDN edge ─► image_plug ─► libvips ─► transformed bytes
               (cache)      (origin)
                 ▲              │
@@ -85,7 +85,7 @@ The `etag_seed` should incorporate something that changes when the bytes change 
 
 CloudFront is the most common pairing for AWS-hosted deployments. The minimum viable setup:
 
-```
+```text
 [browser] ─► CloudFront distribution ─► Origin (image_plug behind ALB / nginx / direct)
               cache policy: "image_plug"
 ```
@@ -93,8 +93,11 @@ CloudFront is the most common pairing for AWS-hosted deployments. The minimum vi
 In CloudFront terminology you need one Distribution, one Origin pointing at your `image_plug` host, and one Cache Policy that:
 
 * **Includes the URL path in the cache key.** This is the default — leave it on.
+
 * **Includes the `Accept` header in the cache key** (only when you serve `format=auto`). CloudFront will not include client headers in the cache key by default; explicitly add `Accept` to the cache policy's "Headers" list.
+
 * **Excludes cookies and query strings from the cache key.** Default. Don't add them.
+
 * **Honours origin `Cache-Control`.** This is the default behaviour with the `CachingOptimized` managed policy or any custom policy that doesn't override TTLs.
 
 Origin-side, set `image_plug` to emit long `max-age` values (see "Immutable URLs" above) so CloudFront's edge caches keep transformed bytes for as long as possible.
@@ -228,7 +231,11 @@ A few things worth knowing before pointing real traffic at this:
 ## Related
 
 * [`sources.md`](sources.md) — how `image_plug` resolves source bytes (file, HTTP, S3); the `etag_seed` shape that enables CDN-friendly ETags.
+
 * [`usage.md`](usage.md) — mounting `Image.Plug` in your endpoint or router.
+
 * [`face_aware.md`](face_aware.md) — face detection at the origin; cached at the edge like any other transform.
+
 * `Image.Plug.Cache` — the pure module that computes ETag, `Cache-Control`, and `Vary` headers.
+
 * `Image.Plug.Capabilities` — feature probes (e.g. `avif_write?/0`); tells the deployment what formats this origin can actually produce.

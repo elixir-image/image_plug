@@ -145,7 +145,9 @@ forward "/img", Image.Plug,
 ```
 
 * `:file` — keyword list passed to `Image.Plug.SourceResolver.File`.
+
 * `:http` — keyword list passed to `Image.Plug.SourceResolver.HTTP`.
+
 * `:hosted` — `{module, options}` tuple for the host's hosted-asset resolver (see "Custom resolvers" below).
 
 A kind not configured returns `:invalid_option` at request time, so you can omit any kind you don't intend to serve.
@@ -167,6 +169,7 @@ The `Image.Plug.SourceResolver` behaviour has one required callback and one opti
 `meta()` is a small map used by the `Image.Plug.Cache` layer to build response cache headers (`ETag`, `Last-Modified`, `Cache-Control`, `Content-Type`) and to fingerprint responses. The minimum required fields are:
 
 * `:content_type` — MIME type of the source bytes.
+
 * `:etag_seed` — any stable per-source binary that changes when the source's bytes do; `Image.Plug.Cache` hashes this with the pipeline fingerprint to compute the response ETag.
 
 Optional fields: `:last_modified`, `:byte_size`, `:cache_control`, `:immutable?`.
@@ -353,8 +356,13 @@ A request to `/img/cdn-cgi/image/width=600/cat.jpg` now signs and streams `s3://
 ## Related
 
 * `Image.Plug.SourceResolver` — the behaviour.
+
 * `Image.Plug.SourceResolver.File` — file-on-disk resolver.
+
 * `Image.Plug.SourceResolver.HTTP` — streaming-HTTP resolver.
+
 * `Image.Plug.SourceResolver.Composite` — by-kind dispatcher.
+
 * `Image.Plug.Source` — the source-reference struct providers produce.
+
 * `Image.Plug.Cache` — how `:etag_seed`, the pipeline fingerprint and the rendering version combine to produce the response ETag.

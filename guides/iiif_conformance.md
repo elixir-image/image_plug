@@ -94,14 +94,18 @@ The `<id>/info.json` endpoint serves the IIIF [Image Information document](https
 
 Response headers:
 
-* `Content-Type: application/ld+json`
-* `Link: <http://iiif.io/api/image/3/level2.json>;rel="profile"` (per spec §6)
-* `Cache-Control: public, max-age=86400` (info.json is highly cacheable)
+* `Content-Type: application/ld+json`.
+
+* `Link: <http://iiif.io/api/image/3/level2.json>;rel="profile"` (per spec §6).
+
+* `Cache-Control: public, max-age=86400` (info.json is highly cacheable).
 
 What we do **not** emit (Level 3 / Image API 4.0 features):
 
 * `sizes` and `tiles` arrays — the discrete-tile and pyramid-aware features used by IIIF zoom-image viewers.
+
 * `service` extensions — auth, search, content-state.
+
 * `partOf`, `seeAlso`, `rights` JSON-LD relations.
 
 These are non-blocking for image-rendering clients but block heavyweight viewers like OpenSeadragon's pyramid mode. Roadmap.
@@ -127,14 +131,21 @@ The full source-resolver story (file, HTTP, S3, custom) is in [`sources.md`](sou
 ## Known gaps and roadmap
 
 * **`square` region as true centred-square** — needs source-aware computation in the parser, or a `:square` mode on `Ops.Crop`. Currently a `pct:0,0,100,100` fallback (whole image).
+
 * **`!N` mirror-then-rotate** — angle parses; mirror is silently dropped. Add an `Ops.Mirror` op or a flag on `Rotate`.
+
 * **`<id>` bare-identifier 303 redirect** — currently rejected with `:malformed_url`. Spec-required redirect to `<id>/info.json`.
+
 * **info.json `sizes` / `tiles` arrays** — needed for IIIF tile-pyramid clients (OpenSeadragon, Universal Viewer's pyramid mode).
+
 * **Authentication / Authorization API integration** — IIIF Image API can sit behind the IIIF Auth API; not modelled.
 
 ## Related
 
 * [`sources.md`](sources.md) — source resolution, including the S3 worked example.
+
 * [`cdn_origin.md`](cdn_origin.md) — running `image_plug` as the origin behind a CDN; applies equally to the IIIF mount.
+
 * [`face_aware.md`](face_aware.md) — face-aware crops; not used by IIIF (no `gravity=face` equivalent in the IIIF spec).
+
 * [`image_components`'s IIIF guide](https://hexdocs.pm/image_components/iiif.html) — the client-side story; how `<.image provider={:iiif}>` produces URLs this provider parses.
