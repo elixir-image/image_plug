@@ -8,10 +8,11 @@ defmodule Image.Plug.FaceAware do
   `Image.FaceDetection`. The interpreter calls
   `available?/0` to decide whether to do face-aware work or
   fall back to today's saliency-based behaviour
-  (libvips' `:attention` crop). Without `:image_vision` in
-  the consumer's deps, every function in this module returns
-  `{:error, :unavailable}` and the interpreter routes around
-  it transparently.
+  (libvips' `:attention` crop). `Image.FaceDetection` needs
+  `:image_vision` (an optional dependency, `~> 0.6`) and
+  `:ortex` in the consumer's deps. Without them, every function
+  in this module returns `{:error, :unavailable}` and the
+  interpreter routes around it transparently.
 
   ## Used by
 
@@ -28,17 +29,16 @@ defmodule Image.Plug.FaceAware do
 
   alias Vix.Vips.Image, as: Vimage
 
-  # `Image.FaceDetection` lives in the optional sibling
-  # `:image_vision` library and isn't a declared dep of
-  # `image_plug`. The function calls below are guarded at
-  # runtime by `Code.ensure_loaded?/1`; tell the compiler to
-  # treat them as known so no warnings fire when
-  # `:image_vision` is absent at build time.
+  # `Image.FaceDetection` lives in the optional `:image_vision`
+  # dependency, which compiles it only when `:ortex` is
+  # configured, so it can be missing at build time. The calls
+  # below are guarded at runtime by `Code.ensure_loaded?/1`;
+  # tell the compiler to treat them as known.
   @compile {:no_warn_undefined, Image.FaceDetection}
 
   @doc """
   Returns `true` if `Image.FaceDetection` is loaded — i.e. if
-  the consumer added `:image_vision` to their deps.
+  the consumer added `:image_vision` and `:ortex` to their deps.
 
   Cheap to call; checked on every Resize that asks for
   `gravity: :face`.
@@ -69,7 +69,7 @@ defmodule Image.Plug.FaceAware do
   * `{:ok, cropped_image}` on success.
 
   * `{:error, :no_face}` if no face was detected at the
-    default confidence threshold.
+    default confidence threshold, or detection failed.
 
   * `{:error, :unavailable}` if `Image.FaceDetection` isn't
     loaded.
@@ -83,8 +83,7 @@ defmodule Image.Plug.FaceAware do
 
       case Image.FaceDetection.crop_largest(image, padding: padding) do
         {:ok, cropped} -> {:ok, cropped}
-        {:error, :no_face_detected} -> {:error, :no_face}
-        {:error, _other} -> {:error, :no_face}
+        {:error, _error} -> {:error, :no_face}
       end
     else
       {:error, :unavailable}
@@ -115,6 +114,8 @@ defmodule Image.Plug.FaceAware do
   * `{:error, :unavailable}` if `Image.FaceDetection` isn't
     loaded.
 
+  * `{:error, %Image.Error{}}` if face detection fails.
+
   * `{:error, reason}` if `Image.crop/5`, `Image.pixelate/2`, or
     `Image.compose/3` fails when reconstructing the result.
   """
@@ -123,8 +124,9 @@ defmodule Image.Plug.FaceAware do
   def pixelate_faces(%Vimage{} = image, scale)
       when is_number(scale) and scale > 0.0 do
     if available?() do
-      faces = Image.FaceDetection.detect(image)
-      do_pixelate_faces(image, faces, scale)
+      with {:ok, faces} <- Image.FaceDetection.detect(image) do
+        do_pixelate_faces(image, faces, scale)
+      end
     else
       {:error, :unavailable}
     end

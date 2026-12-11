@@ -4,9 +4,9 @@ This guide describes how `image_plug` integrates with the optional [`image_visio
 
 ## Why a seam, not a hard dep
 
-`image_plug` does not declare `:image_vision` as a dependency. The face-detection model — YuNet ONNX, ~340 KB on disk plus the Ortex / Nx / EXLA runtime — adds tens of megabytes to the dependency closure and ML build complexity that not every consumer wants. Apps that don't need face-aware behaviour pay nothing.
+`image_plug` declares `:image_vision` as an optional dependency (`~> 0.6`), so a host that adds it gets a version whose functions return `{:ok, value}` or `{:error, %Image.Error{}}`. Face detection itself also needs Ortex, which `image_vision` leaves optional: the YuNet ONNX model (~340 KB on disk) plus the Ortex / Nx / EXLA runtime add tens of megabytes to the dependency closure and a Rust build that not every consumer wants. Apps that don't need face-aware behaviour leave both out and pay nothing.
 
-The integration point is `Image.Plug.FaceAware`. It calls into `Image.FaceDetection` only after a runtime `Code.ensure_loaded?/1` check, with `@compile {:no_warn_undefined, Image.FaceDetection}` so the build stays clean when the optional dep is absent. When `image_vision` is not loaded, every function in the seam returns `{:error, :unavailable}` and the interpreter routes around it transparently — face-aware requests fall back to libvips' attention-based saliency crop, which is a reasonable approximation in most cases.
+The integration point is `Image.Plug.FaceAware`. It calls into `Image.FaceDetection` only after a runtime `Code.ensure_loaded?/1` check, with `@compile {:no_warn_undefined, Image.FaceDetection}` so the build stays clean when it is absent. `image_vision` compiles `Image.FaceDetection` only when Ortex is configured, so the module is missing without either dependency. When it is not loaded, every function in the seam returns `{:error, :unavailable}` and the interpreter routes around it transparently — face-aware requests fall back to libvips' attention-based saliency crop, which is a reasonable approximation in most cases.
 
 ## What gets face-aware behaviour
 
@@ -65,13 +65,13 @@ The download happens once per cache directory. Subsequent requests load the mode
 
 ## Wiring it into your app
 
-Add `:image_vision` to your dependencies. `image_plug` 0.4 requires Image 1.0, and `image_vision` 0.4 still requires Image 0.x, so face-aware crops need an `image_vision` release for Image 1.0:
+Add `:image_vision` and its ML stack to your dependencies:
 
 ```elixir
 def deps do
   [
     {:image_plug, "~> 0.4"},
-    {:image_vision, "~> 0.4"},
+    {:image_vision, "~> 0.6"},
     # image_vision's ML stack:
     {:ortex, "~> 0.1"},
     {:nx, "~> 0.12"},
@@ -80,9 +80,11 @@ def deps do
 end
 ```
 
+Ortex builds its NIF from Rust source, so the build machine needs a Rust toolchain.
+
 That's it — no further configuration is required. `Image.Plug.FaceAware.available?/0` flips to `true` on next boot and the interpreter starts honouring `gravity: :face` and `Ops.PixelateFaces`. To verify end-to-end, point a Cloudflare URL at a known face image:
 
-```
+```http
 GET /cdn-cgi/image/width=300,height=300,fit=cover,gravity=face,face-zoom=0.6/portrait.jpg
 ```
 

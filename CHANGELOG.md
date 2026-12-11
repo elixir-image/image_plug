@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Requires Image 1.1 (`{:image, "~> 1.1"}`) for `Image.from_req_stream_with_response/2`.
 
+* Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
+
 ### Fixed
 
 * The ETag, and so the derivative cache key, now covers the image_plug, `image`, `vix`, `image_vision` and libvips versions. An upgrade no longer serves renders from before it or answers `304` for changed bytes.

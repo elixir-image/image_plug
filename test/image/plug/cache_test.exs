@@ -34,9 +34,20 @@ defmodule Image.Plug.CacheTest do
       assert String.ends_with?(version, ";libvips=#{Vix.Vips.version()}")
     end
 
-    # image_vision is not a dependency of image_plug, so it is absent here.
-    test "names an absent application as none" do
-      assert Cache.rendering_version() =~ ";image_vision=none;"
+    # image_vision is an optional dependency: its version when it is
+    # available to load, `none` when it is not.
+    test "names image_vision by its version, or none when it is absent" do
+      _ = Application.load(:image_vision)
+      version = Application.spec(:image_vision, :vsn)
+
+      expected =
+        if is_nil(version) do
+          "none"
+        else
+          List.to_string(version)
+        end
+
+      assert Cache.rendering_version() =~ ";image_vision=#{expected};"
     end
 
     test "is the same on every call" do

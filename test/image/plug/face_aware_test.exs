@@ -26,34 +26,24 @@ defmodule Image.Plug.FaceAwareTest do
   end
 
   describe "face_crop/2 — without :image_vision" do
-    @describetag :skip_if_face_detection_loaded
-
-    setup do
-      if Code.ensure_loaded?(Image.FaceDetection) do
-        :ignored
-      else
-        :ok
-      end
+    if Code.ensure_loaded?(Image.FaceDetection) do
+      @describetag skip: "Image.FaceDetection is loaded"
     end
 
     test "returns {:error, :unavailable} when Image.FaceDetection isn't loaded" do
-      if FaceAware.available?() do
-        :skipped
-      else
-        {:ok, image} = Image.open(@fixture)
-        assert {:error, :unavailable} = FaceAware.face_crop(image, 0.5)
-      end
+      {:ok, image} = Image.open(@fixture)
+      assert {:error, :unavailable} = FaceAware.face_crop(image, 0.5)
     end
   end
 
   describe "pixelate_faces/2 — without :image_vision" do
+    if Code.ensure_loaded?(Image.FaceDetection) do
+      @describetag skip: "Image.FaceDetection is loaded"
+    end
+
     test "returns {:error, :unavailable} when Image.FaceDetection isn't loaded" do
-      if FaceAware.available?() do
-        :skipped
-      else
-        {:ok, image} = Image.open(@fixture)
-        assert {:error, :unavailable} = FaceAware.pixelate_faces(image, 0.05)
-      end
+      {:ok, image} = Image.open(@fixture)
+      assert {:error, :unavailable} = FaceAware.pixelate_faces(image, 0.05)
     end
   end
 end

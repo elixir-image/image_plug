@@ -4,6 +4,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
+* [ ] **`pixelate_faces/2` adds an alpha band** — `Image.compose/3` returns a 4-band image when pasting the pixelated face back onto an opaque base (`{300, 328, 3}` in, `{300, 328, 4}` out), so PNG/WebP output gains an opaque alpha channel. Found 2026-12-11.
+
 * [ ] **Overlay `opacity` and `background` ignored** — `Ops.Draw.Layer` carries `opacity` and `background` (Cloudflare `draw=…;opacity=0.5;background=#hex`) but `Interpreter.render_layer/4` never applies them; `repeat` is also unexecuted. Found 2026-12-11.
 
 * [ ] **Variants from other providers** — Cloudinary `t_<name>` and ImageKit `n-<name>` name server-side transformations but are refused; they could resolve against the variant store, which needs a provider result that chains a variant with other ops. Found 2026-11-28.
