@@ -487,7 +487,7 @@ The handler emits at most 2 events per request (3 if it raises). Default ExUnit 
 
 ### Variants and cache hygiene
 
-* When you change a variant's options, the ETag changes (because the pipeline fingerprint changes). Old caches return 304 against new requests until they expire. Either bump `Cache-Control: max-age` defaults to suit your tolerance for staleness, or rename the variant (`thumbnail` → `thumbnail-v2`) when you want an immediate cache bust.
+* When you change a variant's options, the ETag changes (because the pipeline fingerprint changes), and a derivative cache renders the new options at once. Browsers and CDNs that stored the old response keep serving it without asking until its `max-age` expires; when they then revalidate, the old ETag no longer matches and they get the new rendering. Either lower the `Cache-Control: max-age` default to suit your tolerance for staleness, or rename the variant (`thumbnail` → `thumbnail-v2`) when you want an immediate cache bust.
 
 ### Sister package: `image_components`
 

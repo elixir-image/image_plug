@@ -89,6 +89,16 @@ defmodule Image.Plug.Cache do
 
   * A `t:cache_info/0` map.
 
+  ### Example
+
+      iex> pipeline = Image.Plug.Pipeline.new(provider: Image.Plug.Provider.Cloudflare)
+      iex> info = Image.Plug.Cache.compute(%{etag_seed: "photo.jpg|1024|0"}, pipeline, :webp)
+      iex> info.cache_control
+      "public, max-age=3600, stale-while-revalidate=86400"
+      iex> info.etag == Image.Plug.Cache.compute(%{etag_seed: "photo.jpg|1024|0"}, pipeline, :webp,
+      ...>   rendering_version: "image_plug=0.0.0").etag
+      false
+
   """
   @spec compute(map(), Pipeline.t(), atom(), keyword()) :: cache_info()
   def compute(meta, %Pipeline{} = pipeline, chosen_format, options \\ []) do

@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.4.1] — 2026-12-11
+
+### Added
+
+* `c:Image.Plug.SourceResolver.etag_seed/2`, an optional callback that identifies a source without decoding it, implemented by the File, HTTP and Composite resolvers. `Image.Plug.Cache.rendering_version/0` names the library versions the ETag covers.
+
+### Fixed
+
+* The ETag, and so the derivative cache key, now covers the image_plug, `image`, `vix`, `image_vision` and libvips versions. An upgrade no longer serves renders from before it or answers `304` for changed bytes.
+
+* The ETag now covers each `draw` overlay's identity, so replacing an overlay file gives a new ETag and a fresh render.
+
 ## [v0.4.0] — 2026-12-11
 
 ### Breaking changes
