@@ -219,14 +219,30 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "rt- in the same stage as the resize rotates first; in a later stage, after" do
-      for {options, before?} <- [
-            {"w-300,rt-45", true},
-            {"rt-45:w-300", true},
-            {"w-300:rt-45", false}
-          ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert %Ops.Rotate{before_resize: ^before?} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
-      end
+      assert {:ok, %Pipeline{ops: [%Ops.Rotate{before_resize: true}, %Ops.Resize{}]}} =
+               Options.parse("w-300,rt-45")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Rotate{}, %Ops.Stage{}, %Ops.Resize{width: 300}]}} =
+               Options.parse("rt-45:w-300")
+
+      assert {:ok,
+              %Pipeline{ops: [%Ops.Resize{width: 300}, %Ops.Stage{}, %Ops.Rotate{angle: 45}]}} =
+               Options.parse("w-300:rt-45")
+    end
+
+    test "each : stage keeps its own ops, in order, carrying only the output settings" do
+      assert {:ok, %Pipeline{ops: ops, output: output}} =
+               Options.parse("w-400,h-200,cm-extract,f-png:e-sharpen:w-200,q-60")
+
+      assert [
+               %Ops.Resize{fit: :extract, width: 400, height: 200},
+               %Ops.Stage{},
+               %Ops.Sharpen{},
+               %Ops.Stage{},
+               %Ops.Resize{width: 200}
+             ] = ops
+
+      assert %Ops.Format{type: :png, quality: 60} = output
     end
 
     test "b-<W>_<color> emits a uniform Border" do

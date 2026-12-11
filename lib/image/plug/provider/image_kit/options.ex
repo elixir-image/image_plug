@@ -23,13 +23,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   * Overlays: `oi` (overlay-image base form).
 
-  Multiple chained transform stages (`tr:w-200:rt-90`) arrive
-  separated by `:`. A rotation in the same stage as the resize, or an
-  earlier one, runs before it, as ImageKit's does; in a later stage,
-  after it. Otherwise the canonical IR doesn't model chained
-  transforms, so order-dependent
-  multi-stage recipes collapse to last-write-wins. Documented in
-  `guides/image_kit_conformance.md`.
+  Chained transform stages (`tr:w-400,h-200,cm-extract:w-200`) arrive
+  separated by `:`. Each stage is applied to the result of the one
+  before: the pipeline holds the stages in order, separated by
+  `Image.Plug.Pipeline.Ops.Stage`. Within a stage a rotation runs
+  before the resize, as ImageKit's does. The output settings belong to
+  the whole delivery, whichever stage carries them.
 
   ImageKit-only features that don't fit the canonical IR
   (`e-shadow`, `e-gradient`, AI tags) return an `:unsupported_option`
@@ -173,57 +172,51 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # Each stage is reduced on its own, carrying only the output settings
+  # (`f-`, `q-`, `lo-`, `pr-`, `cs-`, `dpr-`), which belong to the whole
+  # delivery.
   defp reduce_entries(entries, strict?) do
+    entries
+    |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
+    |> reduce_stages(%Ops.Format{}, [], strict?)
+  end
+
+  defp reduce_stages([], output, stages, _strict?) do
+    build_pipeline(output, Enum.reverse(stages))
+  end
+
+  defp reduce_stages([entries | rest], output, stages, strict?) do
+    with {:ok, acc} <- reduce_stage(entries, output, strict?),
+         {:ok, acc} <- apply_focal_point(apply_aspect_ratio(acc)) do
+      reduce_stages(rest, acc.output, [acc | stages], strict?)
+    end
+  end
+
+  defp reduce_stage(entries, output, strict?) do
     initial =
       {:ok,
        %{
          resize: nil,
          adjust: nil,
-         output: %Ops.Format{},
+         output: output,
          draw_layer: nil,
          appended: [],
          focal_point: %{x: nil, y: nil, xc: nil, yc: nil},
-         aspect_ratio: nil,
-         resize_stage: nil,
-         rotate_stage: nil
+         aspect_ratio: nil
        }}
 
-    entries
-    |> Enum.reduce_while(initial, fn {key, value, stage}, {:ok, acc} ->
+    Enum.reduce_while(entries, initial, fn {key, value, _stage}, {:ok, acc} ->
       case apply_entry(key, value, acc, strict?) do
-        {:ok, acc} -> {:cont, {:ok, track_stage(acc, key, stage)}}
+        {:ok, acc} -> {:cont, {:ok, acc}}
         {:error, _} = error -> {:halt, error}
       end
     end)
-    |> finalise()
   end
 
-  # The stage of the last sizing entry and of the rotation, so a rotation
-  # in the same stage as the resize, or an earlier one, runs before it.
-  defp track_stage(acc, key, stage) when key in ~w(w h c cm ar) do
-    %{acc | resize_stage: stage}
-  end
-
-  defp track_stage(acc, "rt", stage) do
-    %{acc | rotate_stage: stage}
-  end
-
-  defp track_stage(acc, _key, _stage) do
-    acc
-  end
-
-  defp finalise({:error, _} = error), do: error
-
-  defp finalise({:ok, acc}) do
-    sized = apply_aspect_ratio(acc)
-
-    with {:ok, focused} <- apply_focal_point(sized) do
-      build_pipeline(focused)
-    end
-  end
-
-  defp order_rotation(%{resize_stage: resize_stage, rotate_stage: rotate_stage} = acc)
-       when is_integer(rotate_stage) and (is_nil(resize_stage) or rotate_stage <= resize_stage) do
+  # ImageKit rotates before it resizes within a stage, so a rotation
+  # runs before the resize of its own stage, and after those of earlier
+  # stages.
+  defp order_rotation(acc) do
     appended =
       Enum.map(acc.appended, fn
         %Ops.Rotate{} = rotate -> %{rotate | before_resize: true}
@@ -233,15 +226,19 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     %{acc | appended: appended}
   end
 
-  defp order_rotation(acc) do
-    acc
-  end
-
-  defp build_pipeline(acc) do
+  # The stages run in order, separated by `Ops.Stage` boundaries.
+  defp build_pipeline(output, stages) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.ImageKit)
-      |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(pad_background(order_rotation(acc)))
+      |> Pipeline.put_output(output)
+
+    pipeline =
+      stages
+      |> Enum.map(&stage_ops(pad_background(order_rotation(&1))))
+      |> Enum.filter(&match?([_ | _], &1))
+      |> Enum.intersperse([%Ops.Stage{}])
+      |> Enum.concat()
+      |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
 
     {:ok, pipeline}
   end
@@ -332,7 +329,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     {:ok, nil}
   end
 
-  defp append_in_canonical_order(pipeline, acc) do
+  defp stage_ops(acc) do
     [
       find_one(acc.appended, Ops.Trim),
       find_one(acc.appended, Ops.Rotate),
@@ -348,7 +345,6 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       acc.draw_layer
     ]
     |> Enum.reject(&is_nil/1)
-    |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
   end
 
   defp find_one(appended, module) do

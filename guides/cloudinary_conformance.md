@@ -9,7 +9,7 @@ The reference is [Cloudinary's published transformation reference](https://cloud
 | Form | Cloudinary | `image_plug` | Notes |
 | --- | --- | --- | --- |
 | `<host>/<account>/image/upload/<transforms>/<source>` (single stage) | ✅ | ✅ | The everyday delivery URL. Source resolved by the configured `Image.Plug.SourceResolver`. |
-| `<host>/<account>/image/upload/<stage1>/<stage2>/<source>` (chained transforms) | ✅ | ⚠️ | Recognised. A rotation is ordered against the resize by stage; otherwise the stages compose into one option set, so order-dependent recipes (sharpen → resize → sharpen) collapse to last-write-wins. |
+| `<host>/<account>/image/upload/<stage1>/<stage2>/<source>` (chained transforms) | ✅ | ✅ | Each stage is applied to the result of the one before, as Cloudinary does; see [Chained transforms](#chained-transforms). |
 | `<host>/<account>/image/fetch/<transforms>/<https-url>` (web proxy) | ✅ | ✅ | Cloudinary accepts the absolute URL either fully percent-encoded or in the natural form (split across path segments); both work. Source kind is `:url`. |
 | `<host>/<account>/image/upload/s--<sig>--/<transforms>/<source>` (signed) | ✅ | ✅ | SHA-256 truncated to 32 url-safe-base64 characters. Wire-format-compatible with Cloudinary's hosted signed URLs. |
 | Eager / named / responsive transformations (`t_<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
@@ -100,7 +100,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as Cloudinary does; in a later stage, after. Corners are transparent, white in a JPEG. |
+| `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG. |
 | `a_ignore` | ✅ | Keeps the pixels as stored. Without it the image is turned upright from its EXIF orientation, as Cloudinary does by default. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
 | `bo_<W>px_solid_<color>` | ✅ | Uniform-width border. Per-side border not supported in Cloudinary's grammar. |
@@ -132,13 +132,9 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. Cloudinary does the same by default; `a_ignore` turns it off.
 
-### Multi-stage chained transforms collapse to one stage
+### Chained transforms
 
-Cloudinary lets you chain transforms with `/`: `w_200,c_fill/e_blur:300/q_auto`. Each stage runs as a separate transformation pass; later stages see the output of earlier ones. The canonical IR doesn't model multi-pass pipelines — all options compose into one Resize op, one Adjust op, etc.
-
-The provider processes the stages as a single set, except that a rotation keeps its order against the resize. For most useful transforms (resize + format + quality + a single effect) this is identical to Cloudinary. Recipes that genuinely require ordering (sharpen at original resolution → resize → sharpen at output resolution) lose information: only the second sharpen survives.
-
-If you hit a real-world case where this matters, open an issue with the URL and the expected behaviour.
+Cloudinary chains transforms with `/`: `c_crop,w_400,h_400/c_scale,w_200`. Each stage is applied to the result of the one before, so that URL crops a 400×400 region and then scales it to 200×200, and `e_sharpen/w_200/e_sharpen` sharpens at both resolutions. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Ops.Stage`, and orders the ops of each stage on their own. The output settings (`f_`, `q_`, `fl_`, `dpr_`) belong to the whole delivery, whichever stage carries them. The results were checked against the live CDN for chained crops, scales, pads and rotations.
 
 ### Canonical-string for signing
 
@@ -156,7 +152,7 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 
 | Category | Conformance | Notes |
 | --- | --- | --- |
-| URL forms | High | Single-stage upload + fetch + signed all wire-compatible; multi-stage flattens. |
+| URL forms | High | Upload, fetch, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c_`/`g_`/`x_`/`y_`) | High | `c_imagga_*` and `g_auto:*` approximated. |
 | Output format (`f_`, `q_`, `dpr_`) | High | `q_auto` doesn't auto-tune; `dpr_` capped at 3. |
 | Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects plus `e_replace_color` work; vignette/pixelate/cartoonify/fade/improve still deferred to `Image` upstream. |

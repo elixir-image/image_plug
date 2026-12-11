@@ -504,6 +504,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  defp apply_op(%Ops.Stage{}, image, _options) do
+    {:ok, image}
+  end
+
   defp apply_op(op, _image, _options) do
     {:error,
      Error.new(:not_implemented, "interpreter does not yet handle this op kind",

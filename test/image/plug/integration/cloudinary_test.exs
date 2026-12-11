@@ -45,13 +45,24 @@ defmodule Image.Plug.Integration.CloudinaryTest do
     assert response.headers["content-type"] == ["image/webp"]
   end
 
-  test "multi-stage transforms flatten and run", %{base_url: base_url} do
+  test "multi-stage transforms run in order", %{base_url: base_url} do
     {:ok, response} =
       request("/demo/image/upload/w_200,c_fill/f_jpg/portrait.jpg", base_url: base_url)
 
     assert response.status == 200
     {:ok, decoded} = Image.from_binary(response.body)
     assert Image.width(decoded) == 200
+
+    # Each stage resizes the result of the one before: a 100×100 crop
+    # scaled to 300 wide is 300×300, where one stage would be 300×100.
+    {:ok, response} =
+      request("/demo/image/upload/c_crop,w_100,h_100/c_scale,w_300/portrait.jpg",
+        base_url: base_url
+      )
+
+    assert response.status == 200
+    {:ok, decoded} = Image.from_binary(response.body)
+    assert {Image.width(decoded), Image.height(decoded)} == {300, 300}
   end
 
   test "no transform stage = passthrough source", %{base_url: base_url} do

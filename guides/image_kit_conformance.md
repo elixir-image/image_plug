@@ -11,7 +11,7 @@ The reference is [ImageKit's published transformation docs](https://imagekit.io/
 | `<host>/<endpoint>/tr:<transforms>/<source>` (path-prefix) | ✅ | ✅ | The default form. Source path resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<endpoint>/<source>?tr=<transforms>` (query-string) | ✅ | ✅ | Both forms recognised on inbound. The component-side adapter emits the path-prefix form. |
 | `<host>/<endpoint>/<source>` (no transforms) | ✅ | ✅ | Passthrough — the source is streamed unchanged. |
-| Chained transforms (`tr:w-200,h-100:rt-90`) | ✅ | ⚠️ | Recognised. A rotation is ordered against the resize by stage; otherwise the stages compose into one option set, so order-dependent recipes collapse to last-write-wins. |
+| Chained transforms (`tr:w-200,h-100:rt-90`) | ✅ | ✅ | Each stage is applied to the result of the one before, as ImageKit does; see [Chained transforms](#chained-transforms). |
 | Signed URLs (`?ik-s=<hex>` + `?ik-t=<unix>`) | ✅ | ✅ | HMAC-SHA1 over the path-and-query (excluding `ik-s`). Wire-format-compatible with ImageKit's hosted signed URLs. |
 | Remote-image endpoint (absolute `https://...` source) | ✅ | ✅ | Recognised; resolved by `SourceResolver.HTTP` when configured. |
 | Named transformations (`tr:n-<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
@@ -94,7 +94,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
+| `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. Within a stage the image is rotated before it is resized, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
 | `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border. Per-side border not supported in ImageKit's grammar. |
 | `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
 | `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented. |
@@ -123,11 +123,9 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. ImageKit's documentation describes auto-rotation from the EXIF tag but does not say whether it is the default without `rt-auto`.
 
-### Multi-stage chained transforms collapse to one stage
+### Chained transforms
 
-ImageKit lets you chain transforms with `:`: `tr:w-200,h-100:rt-90:e-blur-300`. The canonical IR doesn't model multi-pass pipelines — all options compose into one Resize op, one Adjust op, etc.
-
-The provider processes chained stages as a single set, except that a rotation keeps its order against the resize. For most useful transforms (resize + format + quality + a single effect) this is identical to ImageKit. Recipes that genuinely require ordering lose information: only the last write per op kind survives.
+ImageKit chains transforms with `:`: `tr:w-400,h-200,cm-extract:w-200`. Each stage is applied to the result of the one before, so that URL extracts a 400×200 region and then scales it to 200×100. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Ops.Stage`, and orders the ops of each stage on their own. The output settings (`f-`, `q-`, `lo-`, `pr-`, `cs-`, `dpr-`) belong to the whole delivery, whichever stage carries them. The results were checked against the live CDN for chained extracts, resizes, pads and rotations.
 
 ### Path-prefix vs query-string
 
@@ -145,7 +143,7 @@ ImageKit's `e-contrast` is a single boolean toggle (auto-contrast on the input).
 
 | Category | Conformance | Notes |
 | --- | --- | --- |
-| URL forms | Full | Path-prefix + query-string + signed all wire-compatible; chained transforms flatten. |
+| URL forms | Full | Path-prefix, query-string, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
 | Output format (`f-`, `q-`, `dpr-`) | High | `lo-`/`pr-`/`cp-` deferred. |
 | Effects (`bg-`/`e-blur`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects work; shadow / gradient / AI-driven calls deferred. |

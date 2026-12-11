@@ -23,14 +23,13 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   * Overlays: `l_<public-id>` (single-layer base form).
 
-  Multiple transform stages (`w_200,c_fill/e_blur:300/`) arrive
-  separated by `/`. A rotation in the same stage as the resize, or an
-  earlier one, runs before it, as Cloudinary's does; in a later stage,
-  after it. Otherwise the parser walks the stages as one set: the
-  canonical IR doesn't
-  model chained transforms, so order-dependent multi-stage
-  recipes (sharpen → resize → sharpen) collapse to last-write-wins.
-  This is documented in `guides/cloudinary_conformance.md`.
+  Chained transform stages (`c_crop,w_400,h_400/c_scale,w_200`) arrive
+  separated by `/`. Each stage is applied to the result of the one
+  before: the pipeline holds the stages in order, separated by
+  `Image.Plug.Pipeline.Ops.Stage`. Within a stage a rotation runs
+  before the resize, as Cloudinary's does. The output settings
+  (`f_`, `q_`, `fl_`, `dpr_`) belong to the whole delivery, whichever
+  stage carries them.
 
   Cloudinary-only features that don't fit the canonical IR
   (`e_vignette`, `e_pixelate`, `e_cartoonify`, `e_replace_color`,
@@ -225,55 +224,50 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
+  # Each stage is reduced on its own, carrying only the output settings
+  # (`f_`, `q_`, `fl_`, `dpr_`), which belong to the whole delivery.
   defp reduce_entries(entries, strict?) do
+    entries
+    |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
+    |> reduce_stages(%Ops.Format{}, [], strict?)
+  end
+
+  defp reduce_stages([], output, stages, _strict?) do
+    build_pipeline(output, Enum.reverse(stages))
+  end
+
+  defp reduce_stages([entries | rest], output, stages, strict?) do
+    with {:ok, acc} <- reduce_stage(entries, output, strict?),
+         {:ok, acc} <- apply_focal_point(acc) do
+      reduce_stages(rest, acc.output, [acc | stages], strict?)
+    end
+  end
+
+  defp reduce_stage(entries, output, strict?) do
     initial =
       {:ok,
        %{
          resize: nil,
          adjust: nil,
-         output: %Ops.Format{},
+         output: output,
          draw_layer: nil,
          appended: [],
          focal_point: %{x: nil, y: nil},
-         gravity_given?: false,
-         resize_stage: nil,
-         rotate_stage: nil
+         gravity_given?: false
        }}
 
-    entries
-    |> Enum.reduce_while(initial, fn {key, value, stage}, {:ok, acc} ->
+    Enum.reduce_while(entries, initial, fn {key, value, _stage}, {:ok, acc} ->
       case apply_entry(key, value, acc, strict?) do
-        {:ok, acc} -> {:cont, {:ok, track_stage(acc, key, stage)}}
+        {:ok, acc} -> {:cont, {:ok, acc}}
         {:error, _} = error -> {:halt, error}
       end
     end)
-    |> finalise()
   end
 
-  # The stage of the last sizing entry and of the rotation, so a rotation
-  # in the same stage as the resize, or an earlier one, runs before it.
-  defp track_stage(acc, key, stage) when key in ~w(w h c ar) do
-    %{acc | resize_stage: stage}
-  end
-
-  defp track_stage(acc, "a", stage) do
-    %{acc | rotate_stage: stage}
-  end
-
-  defp track_stage(acc, _key, _stage) do
-    acc
-  end
-
-  defp finalise({:error, _} = error), do: error
-
-  defp finalise({:ok, acc}) do
-    with {:ok, acc} <- apply_focal_point(acc) do
-      build_pipeline(acc)
-    end
-  end
-
-  defp order_rotation(%{resize_stage: resize_stage, rotate_stage: rotate_stage} = acc)
-       when is_integer(rotate_stage) and (is_nil(resize_stage) or rotate_stage <= resize_stage) do
+  # Cloudinary rotates before it resizes within a stage, so a rotation
+  # runs before the resize of its own stage, and after those of earlier
+  # stages.
+  defp order_rotation(acc) do
     appended =
       Enum.map(acc.appended, fn
         %Ops.Rotate{} = rotate -> %{rotate | before_resize: true}
@@ -283,15 +277,19 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     %{acc | appended: appended}
   end
 
-  defp order_rotation(acc) do
-    acc
-  end
-
-  defp build_pipeline(acc) do
+  # The stages run in order, separated by `Ops.Stage` boundaries.
+  defp build_pipeline(output, stages) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Cloudinary)
-      |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(pad_background(order_rotation(acc)))
+      |> Pipeline.put_output(output)
+
+    pipeline =
+      stages
+      |> Enum.map(&stage_ops(pad_background(order_rotation(&1))))
+      |> Enum.filter(&match?([_ | _], &1))
+      |> Enum.intersperse([%Ops.Stage{}])
+      |> Enum.concat()
+      |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
 
     {:ok, pipeline}
   end
@@ -365,7 +363,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
      )}
   end
 
-  defp append_in_canonical_order(pipeline, acc) do
+  defp stage_ops(acc) do
     [
       find_one(acc.appended, Ops.Orientation),
       find_one(acc.appended, Ops.Trim),
@@ -392,7 +390,6 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       acc.draw_layer
     ]
     |> Enum.reject(&is_nil/1)
-    |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
   end
 
   defp find_one(appended, module) do

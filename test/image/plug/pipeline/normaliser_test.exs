@@ -222,4 +222,57 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
     assert once == twice
     assert twice == thrice
   end
+
+  describe "stages" do
+    defp pipeline_of(ops) do
+      Enum.reduce(ops, Pipeline.new(), &Pipeline.append(&2, &1))
+    end
+
+    test "orders each stage on its own and never moves an op across a boundary" do
+      pipeline =
+        pipeline_of([
+          %Ops.Sharpen{sigma: 1.0},
+          %Ops.Resize{width: 400},
+          %Ops.Stage{},
+          %Ops.Sharpen{sigma: 2.0},
+          %Ops.Resize{width: 200}
+        ])
+
+      assert {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(pipeline)
+
+      assert [
+               %Ops.Resize{width: 400},
+               %Ops.Sharpen{sigma: 1.0},
+               %Ops.Stage{},
+               %Ops.Resize{width: 200},
+               %Ops.Sharpen{sigma: 2.0}
+             ] = ops
+    end
+
+    test "limits cardinality per stage" do
+      ok = pipeline_of([%Ops.Resize{width: 400}, %Ops.Stage{}, %Ops.Resize{width: 200}])
+      assert {:ok, _pipeline} = Normaliser.normalise(ok)
+
+      twice = pipeline_of([%Ops.Resize{width: 400}, %Ops.Resize{width: 200}, %Ops.Stage{}])
+      assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(twice)
+    end
+
+    test "drops empty stages and their boundaries, and is idempotent" do
+      pipeline =
+        pipeline_of([
+          %Ops.Stage{},
+          %Ops.Resize{width: 400},
+          %Ops.Stage{},
+          %Ops.Rotate{angle: 0},
+          %Ops.Stage{},
+          %Ops.Stage{},
+          %Ops.Blur{sigma: 2.0},
+          %Ops.Stage{}
+        ])
+
+      assert {:ok, once} = Normaliser.normalise(pipeline)
+      assert [%Ops.Resize{width: 400}, %Ops.Stage{}, %Ops.Blur{sigma: 2.0}] = once.ops
+      assert {:ok, ^once} = Normaliser.normalise(once)
+    end
+  end
 end

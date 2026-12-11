@@ -5,6 +5,14 @@ defmodule Image.Plug.Pipeline.Normaliser do
   that order-sensitive libvips operations land in a position where
   they actually work.
 
+  ### Stages
+
+  A chained transformation is a list of stages separated by
+  `Image.Plug.Pipeline.Ops.Stage` boundaries, each applied to the
+  result of the one before. Every rule below applies to each stage on
+  its own: no op moves across a boundary, and the cardinality limits
+  are per stage. A stage left empty is dropped with its boundary.
+
   ### Canonical operation order
 
   Mirrors the order
@@ -55,7 +63,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
 
   ### Cardinality
 
-  These ops must appear at most once per pipeline. The provider's
+  These ops must appear at most once per stage. The provider's
   options parser already de-duplicates per request, but the
   normaliser is the source of truth so any future programmatic
   pipeline-builder gets the same guarantee:
@@ -222,12 +230,45 @@ defmodule Image.Plug.Pipeline.Normaliser do
   end
 
   defp normalise_ops(ops) do
+    stages = split_stages(ops)
+
+    with {:ok, normalised} <- normalise_stages(stages, []) do
+      {:ok, join_stages(normalised)}
+    end
+  end
+
+  # The stages of a chained transformation, without their boundaries.
+  defp split_stages(ops) do
+    ops
+    |> Enum.chunk_by(&match?(%Ops.Stage{}, &1))
+    |> Enum.reject(&match?([%Ops.Stage{} | _], &1))
+  end
+
+  defp normalise_stages([], normalised) do
+    {:ok, Enum.reverse(normalised)}
+  end
+
+  defp normalise_stages([stage | rest], normalised) do
+    with {:ok, ops} <- normalise_stage(stage) do
+      normalise_stages(rest, [ops | normalised])
+    end
+  end
+
+  defp normalise_stage(ops) do
     ops = Enum.reject(ops, &noop?/1)
 
     case validate_cardinalities(ops) do
       :ok -> {:ok, sort(ops)}
       {:error, _} = error -> error
     end
+  end
+
+  # A stage left with no ops is dropped, so its boundary goes with it.
+  defp join_stages(stages) do
+    stages
+    |> Enum.filter(&match?([_ | _], &1))
+    |> Enum.intersperse([%Ops.Stage{}])
+    |> Enum.concat()
   end
 
   defp validate_cardinalities(ops) do

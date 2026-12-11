@@ -43,6 +43,7 @@ defmodule Image.Plug.Pipeline do
           | Ops.Segment.t()
           | Ops.Sepia.t()
           | Ops.Sharpen.t()
+          | Ops.Stage.t()
           | Ops.Tint.t()
           | Ops.Trim.t()
           | Ops.Vignette.t()

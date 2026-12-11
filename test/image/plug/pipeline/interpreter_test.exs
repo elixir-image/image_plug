@@ -504,6 +504,66 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       {{Image.width(image), Image.height(image)}, {Image.width(content), Image.height(content)}}
     end
 
+    # Measured on ImageKit's demo `default-image.jpg` (1000×1000), 2026-12-11.
+    test "ImageKit chained transformations apply each stage to the result of the last" do
+      image_kit = Image.Plug.Provider.ImageKit.Options
+      image = Image.new!(1000, 1000, color: :blue)
+
+      render = fn options ->
+        {:ok, parsed} = image_kit.parse(options)
+        {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+        {:ok, rendered} = Interpreter.execute(pipeline, image)
+        {{Image.width(rendered), Image.height(rendered)}, Image.get_pixel!(rendered, 1, 1)}
+      end
+
+      blue = [0, 0, 255]
+
+      for {options, result} <- [
+            {"w-400,h-200,cm-extract:w-200", {{200, 100}, blue}},
+            {"w-400,h-200,cm-extract:rt-90", {{200, 400}, blue}},
+            {"w-400,h-200,cm-extract,rt-90", {{400, 200}, blue}},
+            {"w-400,h-200,cm-extract:w-300,h-300,cm-pad_resize,bg-FF0000",
+             {{300, 300}, [255, 0, 0]}},
+            {"w-400,h-200,cm-extract:h-100:w-400", {{400, 200}, blue}},
+            {"w-100:w-400", {{400, 400}, blue}}
+          ] do
+        assert {options, render.(options)} == {options, result}
+      end
+    end
+
+    # Measured on Cloudinary's demo `sample` (864×576), 2026-12-11.
+    test "Cloudinary chained transformations apply each stage to the result of the last" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+      image = Image.new!(864, 576, color: :blue)
+
+      render = fn options ->
+        {:ok, parsed} = cloudinary.parse(options)
+        {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+        {:ok, rendered} = Interpreter.execute(pipeline, image)
+        {Image.width(rendered), Image.height(rendered)}
+      end
+
+      for {options, size} <- [
+            {"c_crop,w_400,h_400/c_scale,w_200", {200, 200}},
+            {"c_scale,w_100/c_scale,w_400", {400, 268}},
+            {"c_fill,w_300,h_300/c_scale,w_600", {600, 600}},
+            {"c_scale,w_200/c_pad,w_300,h_300,b_red", {300, 300}},
+            {"w_200,a_90", {200, 300}},
+            {"a_90/w_200", {200, 300}},
+            {"w_200/a_90", {133, 200}},
+            {"w_300,h_300,c_crop,g_center/w_300,h_300,c_mpad", {300, 300}},
+            {"w_200/e_blur:300/c_pad,w_300,h_300", {300, 300}}
+          ] do
+        assert {options, render.(options)} == {options, size}
+      end
+
+      {:ok, parsed} = cloudinary.parse("c_scale,w_200/c_pad,w_300,h_300,b_red")
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, padded} = Interpreter.execute(pipeline, image)
+      assert Image.get_pixel!(padded, 1, 1) == [255, 0, 0]
+      assert Image.get_pixel!(padded, 150, 150) == [0, 0, 255]
+    end
+
     # Measured on the live CDNs (2026-12-11): the corner pixel of a
     # 600×600 image padded to 1200×1000.
     test "padding takes each CDN's background colour and default" do

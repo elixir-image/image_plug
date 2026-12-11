@@ -271,8 +271,34 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
         assert %Ops.Rotate{before_resize: true} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
       end
 
-      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_300/a_45")
-      assert %Ops.Rotate{before_resize: false} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+      # In a later stage, it runs after the resize of the stage before.
+      assert {:ok,
+              %Pipeline{ops: [%Ops.Resize{width: 300}, %Ops.Stage{}, %Ops.Rotate{angle: 45}]}} =
+               Options.parse("w_300/a_45")
+    end
+
+    test "each / stage keeps its own ops, in order, carrying only the output settings" do
+      assert {:ok, %Pipeline{ops: ops, output: output}} =
+               Options.parse("c_crop,w_400,h_400,f_png/e_sharpen/c_scale,w_200,q_60/e_sharpen")
+
+      assert [
+               %Ops.Resize{fit: :extract, width: 400, height: 400},
+               %Ops.Stage{},
+               %Ops.Sharpen{},
+               %Ops.Stage{},
+               %Ops.Resize{fit: :squeeze, width: 200},
+               %Ops.Stage{},
+               %Ops.Sharpen{}
+             ] = ops
+
+      assert %Ops.Format{type: :png, quality: 60} = output
+    end
+
+    test "a stage with nothing to do leaves no boundary" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200}]}} =
+               Options.parse("fl_progressive/w_200")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200}]}} = Options.parse("w_200/f_png/")
     end
 
     test "bo_<W>px_solid_<color> emits a uniform Border" do

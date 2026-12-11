@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudinary (`/`) and ImageKit (`:`) chained transformations apply each stage to the result of the one before; the stages collapsed into one, last write winning. Stages are separated by the new `Image.Plug.Pipeline.Ops.Stage`.
+
 * Padding takes the background colour (`background`, `b_`, `bg-`, `bg`, imgix `fill-color`) and each CDN's default; it was always white. imgix `fill` pads only with a colour, as imgix does.
 
 * imgix 4- and 8-digit hex colours are read alpha first, and ImageKit's `RRGGBBnn` as a percentage opacity.
