@@ -31,8 +31,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   Cloudinary-only features that don't fit the canonical IR
   (`e_vignette`, `e_pixelate`, `e_cartoonify`, `e_replace_color`,
-  `e_fade`, `cs_srgb`, named transformations `t_<name>`) raise
-  `:unsupported_option` so users learn early.
+  `e_fade`, `cs_srgb`, named transformations `t_<name>`) return an
+  `:unsupported_option` error so users learn early.
+
   """
 
   alias Image.Plug.{Error, Pipeline}
@@ -160,7 +161,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     pre-flattened to one comma-separated list).
 
   * `parser_options` — keyword list. `:strict?` (default `true`)
-    controls whether unknown keys raise.
+    controls whether an unknown key returns an `:unknown_option` error
+    (`true`) or is logged and ignored (`false`).
 
   ### Returns
 

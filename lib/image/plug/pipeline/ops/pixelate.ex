@@ -5,6 +5,7 @@ defmodule Image.Plug.Pipeline.Ops.Pixelate do
   (e.g. `0.05` = ~20-pixel blocks on a 400-pixel image). Maps
   to Cloudinary's `e_pixelate[:N]` where `N` is a block size in
   pixels (the provider parser converts `N → scale = 1 / N`).
+
   """
 
   @type t :: %__MODULE__{scale: float()}

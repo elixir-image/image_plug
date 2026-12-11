@@ -47,6 +47,24 @@ defmodule Image.Plug.FaceAwareTest do
     end
   end
 
+  describe "invalid arguments" do
+    test "face_crop/2 returns an error for a face_zoom outside 0..1 or not a number" do
+      image = Image.new!(10, 10)
+
+      for face_zoom <- [-0.1, 1.5, nil, "0.5"] do
+        assert {:error, :invalid_face_zoom} = FaceAware.face_crop(image, face_zoom)
+      end
+    end
+
+    test "pixelate_faces/2 returns an error for a scale that is not a positive number" do
+      image = Image.new!(10, 10)
+
+      for scale <- [0, -1.0, nil, "0.1"] do
+        assert {:error, :invalid_scale} = FaceAware.pixelate_faces(image, scale)
+      end
+    end
+  end
+
   describe "pixelate_regions/3" do
     # A detailed photograph, so that pixelation visibly changes pixels.
     @detailed_fixture Path.expand("../../fixtures/images/landscape.jpg", __DIR__)

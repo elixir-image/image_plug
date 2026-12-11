@@ -5,6 +5,7 @@ defmodule Image.Plug.Pipeline.Ops.Fade do
   `:right`. `:length` is either an integer pixel count or a
   float fraction of the relevant dimension. Maps to
   Cloudinary's `e_fade[:N]` (`N` interpreted as a percentage).
+
   """
 
   @type edge :: :top | :bottom | :left | :right

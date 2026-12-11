@@ -10,9 +10,10 @@ defmodule Image.Plug.FaceAware do
   fall back to today's saliency-based behaviour
   (libvips' `:attention` crop). `Image.FaceDetection` needs
   `:image_vision` (an optional dependency, `~> 0.6`) and
-  `:ortex` in the consumer's deps. Without them, every function
-  in this module returns `{:error, :unavailable}` and the
-  interpreter routes around it transparently.
+  `:ortex` in the consumer's deps. Without them, `available?/0`
+  returns `false`, every other function returns
+  `{:error, :unavailable}`, and the interpreter routes around it
+  transparently.
 
   ## Used by
 
@@ -25,6 +26,7 @@ defmodule Image.Plug.FaceAware do
 
   Maps to Cloudflare `face-zoom`, ImageKit `z-`, Cloudinary
   `gravity=face` / `e_pixelate_faces`, and imgix `crop=faces`.
+
   """
 
   alias Vix.Vips.Image, as: Vimage
@@ -42,6 +44,7 @@ defmodule Image.Plug.FaceAware do
 
   Cheap to call; checked on every Resize that asks for
   `gravity: :face`.
+
   """
   @spec available?() :: boolean()
   def available? do
@@ -57,10 +60,13 @@ defmodule Image.Plug.FaceAware do
   * `image` is any `t:Vix.Vips.Image.t/0`.
 
   * `face_zoom` is a float in `[0.0, 1.0]`:
+
     * `0.0` → loose crop with lots of context around the face
       (`padding = 1.0`).
+
     * `1.0` → tight crop hugging the face bounding box
       (`padding = 0.0`).
+
     * `0.6` (Cloudflare's default) → moderate zoom
       (`padding = 0.4`).
 
@@ -72,10 +78,14 @@ defmodule Image.Plug.FaceAware do
     default confidence threshold, or detection failed.
 
   * `{:error, :unavailable}` if `Image.FaceDetection` isn't
-    loaded.
+    loaded, or
+
+  * `{:error, :invalid_face_zoom}` if `face_zoom` is not a number
+    in `[0.0, 1.0]`.
+
   """
   @spec face_crop(Vimage.t(), float()) ::
-          {:ok, Vimage.t()} | {:error, :no_face | :unavailable}
+          {:ok, Vimage.t()} | {:error, :no_face | :unavailable | :invalid_face_zoom}
   def face_crop(%Vimage{} = image, face_zoom)
       when is_number(face_zoom) and face_zoom >= 0.0 and face_zoom <= 1.0 do
     if available?() do
@@ -88,6 +98,10 @@ defmodule Image.Plug.FaceAware do
     else
       {:error, :unavailable}
     end
+  end
+
+  def face_crop(_image, _face_zoom) do
+    {:error, :invalid_face_zoom}
   end
 
   @doc """
@@ -117,10 +131,13 @@ defmodule Image.Plug.FaceAware do
   * `{:error, %Image.Error{}}` if face detection fails.
 
   * `{:error, reason}` if `Image.crop/5`, `Image.pixelate/2`, or
-    `Image.Draw.image/5` fails when reconstructing the result.
+    `Image.Draw.image/5` fails when reconstructing the result, or
+
+  * `{:error, :invalid_scale}` if `scale` is not a positive number.
+
   """
   @spec pixelate_faces(Vimage.t(), float()) ::
-          {:ok, Vimage.t()} | {:error, :unavailable | term()}
+          {:ok, Vimage.t()} | {:error, :unavailable | :invalid_scale | term()}
   def pixelate_faces(%Vimage{} = image, scale)
       when is_number(scale) and scale > 0.0 do
     if available?() do
@@ -130,6 +147,10 @@ defmodule Image.Plug.FaceAware do
     else
       {:error, :unavailable}
     end
+  end
+
+  def pixelate_faces(_image, _scale) do
+    {:error, :invalid_scale}
   end
 
   @doc false

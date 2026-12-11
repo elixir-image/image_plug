@@ -18,6 +18,7 @@ defmodule Image.Plug.Pipeline.Ops.ReplaceColor do
   In all modes, matched pixels are replaced with `:to` (defaults to
   `"#000000"`). When `:blend?` is `true`, the replacement blends
   smoothly across the boundary rather than hard-cutting.
+
   """
 
   @type color :: String.t() | atom() | non_neg_integer() | [non_neg_integer()]

@@ -7,6 +7,7 @@ defmodule Image.Plug.Pipeline.Ops.DropShadow do
 
   `:color` is normalised to a 3-element `[r, g, b]` 0..255 list
   by the provider parser.
+
   """
 
   @type t :: %__MODULE__{

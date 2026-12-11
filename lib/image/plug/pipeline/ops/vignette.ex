@@ -4,6 +4,7 @@ defmodule Image.Plug.Pipeline.Ops.Vignette do
   `[0.0, 1.0]` and matches `Image.vignette/2`'s argument of
   the same name. Maps to Cloudinary's `e_vignette[:N]`
   (`N / 100`, default `0.5`).
+
   """
 
   @type t :: %__MODULE__{strength: float()}

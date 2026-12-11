@@ -47,6 +47,7 @@ defmodule Image.Plug.VariantStore.Persistence do
   This dodges the JSON-serialisation problem for pipeline ops,
   which embed atoms and struct types that don't survive a
   round-trip cleanly.
+
   """
 
   alias Image.Plug.Variant
@@ -66,6 +67,7 @@ defmodule Image.Plug.VariantStore.Persistence do
   * `{:error, reason}` to abort boot. Use sparingly; a fresh
     install with no persisted state is the normal first-boot
     condition and should return `{:ok, []}`, not an error.
+
   """
   @callback load(options :: keyword()) :: {:ok, [Variant.t()]} | {:error, term()}
 
@@ -84,6 +86,7 @@ defmodule Image.Plug.VariantStore.Persistence do
   * `{:error, reason}` on failure. The store logs the error at
     `:warn` but does not fail the originating CRUD call —
     persistence is fire-and-forget.
+
   """
   @callback write(
               action :: :put | :delete,

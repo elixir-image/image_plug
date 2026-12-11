@@ -6,6 +6,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   with one `apply_op/2` clause per op kind. There is no implicit
   reordering — `Image.Plug.Pipeline.Normaliser` runs first, so the
   ops arrive in canonical order with no-ops already folded away.
+
   """
 
   alias Image.Plug.{Error, Pipeline}

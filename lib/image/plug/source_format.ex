@@ -100,7 +100,7 @@ defmodule Image.Plug.SourceFormat do
 
   * A list of format atoms.
 
-  ### Examples
+  ### Example
 
       iex> Image.Plug.SourceFormat.default_formats()
       [:jpeg, :png, :webp, :avif, :heif, :gif]
@@ -272,7 +272,7 @@ defmodule Image.Plug.SourceFormat do
   * A media type string. Formats without a registered image type
     return `"application/octet-stream"`.
 
-  ### Examples
+  ### Example
 
       iex> Image.Plug.SourceFormat.content_type(:avif)
       "image/avif"

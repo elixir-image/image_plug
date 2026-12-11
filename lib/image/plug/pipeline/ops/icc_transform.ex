@@ -13,6 +13,7 @@ defmodule Image.Plug.Pipeline.Ops.IccTransform do
   built-ins) or a path to an `.icc` file. `:intent` is
   forwarded to `Image.to_colorspace/3` and defaults to
   `:relative`.
+
   """
 
   @type intent :: :relative | :perceptual | :saturation | :absolute

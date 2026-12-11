@@ -37,6 +37,7 @@ defmodule Image.Plug.Provider.Imgix do
 
   See `guides/imgix_conformance.md` for the per-option support
   matrix and the documented gaps.
+
   """
 
   @behaviour Image.Plug.Provider

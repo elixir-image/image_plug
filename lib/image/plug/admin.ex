@@ -39,6 +39,7 @@ defmodule Image.Plug.Admin do
   This plug does **not** authenticate or authorise requests. Wrap it
   in your host's auth pipeline (e.g. a `:basic_auth` plug or a
   Phoenix `:require_admin` pipeline) before exposing it publicly.
+
   """
 
   @behaviour Plug

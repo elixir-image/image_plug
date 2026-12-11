@@ -40,6 +40,7 @@ defmodule Image.Plug.VariantStore.Persistence.File do
   * `:provider` — module used to re-parse persisted options
     strings at load time. Defaults to
     `Image.Plug.Provider.Cloudflare`.
+
   """
 
   @behaviour Image.Plug.VariantStore.Persistence

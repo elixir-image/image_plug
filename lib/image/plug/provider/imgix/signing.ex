@@ -5,10 +5,13 @@ defmodule Image.Plug.Provider.Imgix.Signing do
   Per [imgix's docs](https://docs.imgix.com/en/latest/setup/securing-images):
 
   * HMAC-SHA256 (we ship SHA-256 only; SHA-1 is not supported).
+
   * Payload: `secret <> path <> "?" <> query` where the query
     excludes the `s` parameter. When the query is empty the
     payload is `secret <> path` with no trailing `?`.
+
   * Hex digest, lowercase.
+
   * Parameter: appended as `s=<hex>`.
 
   Differences from `Image.Plug.Signing` (Cloudflare-flavoured):
@@ -24,6 +27,7 @@ defmodule Image.Plug.Provider.Imgix.Signing do
   `sign/3` verifies under `verify/3` with the same key. The
   module mirrors `Image.Plug.Signing`'s public API so it's a
   drop-in alternative when configuring the imgix provider.
+
   """
 
   alias Image.Plug.Error
@@ -42,6 +46,7 @@ defmodule Image.Plug.Provider.Imgix.Signing do
   * `:expires_at` — `DateTime` or unix-seconds. Adds an
     `expires=<unix>` parameter; the verifier rejects after that
     time.
+
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
   def sign(path_with_query, [primary_key | _] = _keys, options \\ [])
@@ -72,6 +77,7 @@ defmodule Image.Plug.Provider.Imgix.Signing do
 
   * `:now` — current unix-seconds for expiry comparison.
     Defaults to `System.system_time(:second)`. Test-only override.
+
   """
   @spec verify(String.t(), [String.t(), ...], keyword()) :: :ok | {:error, Error.t()}
   def verify(path_with_query, keys, options \\ [])

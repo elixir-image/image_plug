@@ -11,9 +11,12 @@ defmodule Image.Plug.Provider.IIIF.Options do
   Built incrementally over Phases 3b–3d:
 
   * **3b** — region: `full` | `square` | `<x,y,w,h>` | `pct:<x,y,w,h>`.
+
   * **3c** — size: `max` | `^max` | `<w>,` | `,<h>` | `<w>,<h>` |
     `!<w>,<h>` | `pct:<n>` plus `^` upscale prefixes.
+
   * **3d** — rotation, quality, format.
+
   """
 
   alias Image.Plug.{Error, Pipeline}
@@ -38,6 +41,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
   * `{:ok, pipeline}` on success.
 
   * `{:error, %Image.Plug.Error{}}` on the first malformed segment.
+
   """
   @spec parse({String.t(), String.t(), String.t(), String.t()}, keyword()) ::
           {:ok, Pipeline.t()} | {:error, Error.t()}

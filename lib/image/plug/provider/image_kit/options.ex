@@ -30,7 +30,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   `guides/image_kit_conformance.md`.
 
   ImageKit-only features that don't fit the canonical IR
-  (`e-shadow`, `e-gradient`, AI tags) raise `:unsupported_option`.
+  (`e-shadow`, `e-gradient`, AI tags) return an `:unsupported_option`
+  error.
+
   """
 
   alias Image.Plug.{Error, Pipeline}
@@ -108,7 +110,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     flattened to one comma-separated list).
 
   * `parser_options` — keyword list. `:strict?` (default `true`)
-    controls whether unknown keys raise.
+    controls whether an unknown key returns an `:unknown_option` error
+    (`true`) or is logged and ignored (`false`).
 
   ### Returns
 

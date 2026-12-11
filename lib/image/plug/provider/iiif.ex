@@ -75,6 +75,7 @@ defmodule Image.Plug.Provider.IIIF do
   * The mirror-then-rotate form (`!N`) parses into a `Rotate` op but
     the leading mirror is silently dropped. A `Flip` op for that
     case is on the roadmap.
+
   """
 
   @behaviour Image.Plug.Provider

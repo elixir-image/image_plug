@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* `Image.Plug.FaceAware.face_crop/2` and `pixelate_faces/2` return an error for an out-of-range argument instead of raising, and `Image.Plug.init/1` raises `ArgumentError`, not `CaseClauseError`, for a non-atom `:otp_app`.
+
 * The ETag, and so the derivative cache key, now covers the image_plug, `image`, `vix`, `image_vision` and libvips versions. An upgrade no longer serves renders from before it or answers `304` for changed bytes.
 
 * The ETag now covers each `draw` overlay's identity, so replacing an overlay file gives a new ETag and a fresh render.

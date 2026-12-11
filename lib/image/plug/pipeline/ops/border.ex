@@ -3,6 +3,7 @@ defmodule Image.Plug.Pipeline.Ops.Border do
   Border operation. Adds a coloured border of the given per-side widths
   around the working image by embedding it in a larger canvas of the
   border colour.
+
   """
 
   @type t :: %__MODULE__{

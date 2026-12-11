@@ -16,12 +16,14 @@ defmodule Image.Plug.Provider.Imgix.URL do
   Unlike Cloudflare, imgix has no path marker — every request
   under the configured mount is presumed to be a transform request.
   Options come from the query string, not the path.
+
   """
 
   alias Image.Plug.{Error, Source}
 
   @typedoc """
   The recognised URL shape.
+
   """
   @type recognised :: %{
           shape: :imgix,

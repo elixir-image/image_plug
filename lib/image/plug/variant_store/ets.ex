@@ -23,9 +23,9 @@ defmodule Image.Plug.VariantStore.ETS do
   Each entry value can be:
 
   * a Cloudflare-style options string (parsed by
-    `Image.Plug.Provider.Cloudflare.Options`),
+    `Image.Plug.Provider.Cloudflare.Options`), or
 
-  * a `{provider, options_string, variant_options}` triple,
+  * a `{provider, options_string, variant_options}` triple, or
 
   * a pre-built `Image.Plug.Pipeline`, or
 
@@ -37,8 +37,9 @@ defmodule Image.Plug.VariantStore.ETS do
 
   ### Per-call options
 
-  Every callback accepts a `:table` keyword to address a non-default
-  table — useful for tests and for hosts that run multiple isolated
+  `get/2` and `list/1` read the table named by a `:table` keyword, and
+  `put/2` and `delete/2` write through the owner process named by a
+  `:server` keyword, so tests and hosts can run several isolated
   stores.
 
   ### Supervision

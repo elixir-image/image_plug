@@ -8,6 +8,7 @@ defmodule Image.Plug.Pipeline.Ops.PixelateFaces do
   smaller values produce coarser blocks. The interpreter
   delegates to `Image.Plug.FaceAware.pixelate_faces/2`, which
   is gated on the optional `:image_vision` dependency.
+
   """
 
   @type t :: %__MODULE__{scale: float()}

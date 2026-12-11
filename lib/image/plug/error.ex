@@ -9,11 +9,13 @@ defmodule Image.Plug.Error do
   Errors are returned as `{:error, %Image.Plug.Error{}}`. They are not
   raised — `try/rescue` is reserved for true system boundaries per the
   project's code style.
+
   """
 
   @typedoc """
   A stable error tag. The set is open; callers should match the tags
   documented for the function they call and treat unknown tags as `:internal`.
+
   """
   @type tag ::
           :unknown_option

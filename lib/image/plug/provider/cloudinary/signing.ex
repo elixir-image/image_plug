@@ -5,9 +5,11 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
   Per [Cloudinary's docs](https://cloudinary.com/documentation/control_access_to_media#signed_delivery_urls):
 
   * SHA-256 (modern, default) over the canonical-string `<transforms>/<public-id><api-secret>`.
+
   * Signature appears as a path segment `s--<base64url-truncated>--`
     inserted between the delivery type (`upload`) and the first
     transform stage.
+
   * Cloudinary truncates the SHA-256 digest to 32 url-safe-base64
     characters by default. We follow that convention; longer
     signatures are rejected as invalid even if the prefix matches.
@@ -19,6 +21,7 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
   Sign and verify share the same wire format. The module mirrors
   `Image.Plug.Signing`'s public API so it's a drop-in alternative
   when configuring the Cloudinary provider.
+
   """
 
   alias Image.Plug.Error
@@ -46,6 +49,7 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
   ### Returns
 
   The signed path.
+
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
   def sign(path, [primary_key | _] = _keys, _options \\ [])
@@ -65,6 +69,7 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
 
   * `:required?` — when `true`, missing `s--<sig>--` segment produces
     `:signature_required`. Default `false`.
+
   """
   @spec verify(String.t(), [String.t(), ...], keyword()) :: :ok | {:error, Error.t()}
   def verify(path, keys, options \\ [])
@@ -93,6 +98,7 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
   remainder is the rest of the path with no leading `/`.
 
   Used by both signing and verification to canonicalise.
+
   """
   @spec split_at_delivery(String.t()) :: {String.t(), String.t()}
   def split_at_delivery(path) when is_binary(path) do

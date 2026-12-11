@@ -8,6 +8,7 @@ defmodule Image.Plug.Source do
   asset id) and the source resolver decides *where the bytes come from*.
 
   Sources never hold image bytes themselves.
+
   """
 
   @typedoc """
@@ -24,6 +25,7 @@ defmodule Image.Plug.Source do
     `Image.Plug.SourceResolver.File` reads the image id as a path under
     its root; a host with its own asset store supplies a resolver
     through `Image.Plug.SourceResolver.Composite`'s `:hosted` option.
+
   """
   @type kind :: :path | :url | :hosted
 

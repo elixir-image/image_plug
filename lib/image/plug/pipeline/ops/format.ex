@@ -7,6 +7,7 @@ defmodule Image.Plug.Pipeline.Ops.Format do
   negotiation (Accept header) at encode time. The encoder may
   substitute a fallback format and add a header noting the substitution
   (currently only `:avif -> :webp` when libvips lacks AVIF support).
+
   """
 
   @type type ::

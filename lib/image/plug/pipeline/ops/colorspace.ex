@@ -22,6 +22,7 @@ defmodule Image.Plug.Pipeline.Ops.Colorspace do
   `Adjust` (which expects RGB) and `ReplaceColor` (whose colour
   matching operates on the post-conversion bytes). When you don't
   use `Adjust` or `ReplaceColor`, the relative order doesn't matter.
+
   """
 
   @type t :: %__MODULE__{

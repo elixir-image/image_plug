@@ -29,6 +29,7 @@ defmodule Image.Plug.Pipeline.Ops.Crop do
   `Background` and before `Resize`. The IIIF spec processes operations
   in this same order — `region → size → rotation → quality → format` —
   so a IIIF round-trip preserves intent.
+
   """
 
   @type units :: :pixels | :percent

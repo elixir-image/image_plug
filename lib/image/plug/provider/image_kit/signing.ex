@@ -15,6 +15,7 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
     `ik-t=<unix-seconds>`.
 
   v0.1 ships HMAC-SHA1 (matching ImageKit's documented default).
+
   """
 
   alias Image.Plug.Error
@@ -32,6 +33,7 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
 
   * `:expires_at` — `DateTime` or unix-seconds. Adds an
     `ik-t=<unix>` parameter; the verifier rejects after that time.
+
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
   def sign(path_with_query, [primary_key | _] = _keys, options \\ [])
@@ -59,6 +61,7 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
 
   * `:now` — current unix-seconds for expiry comparison.
     Defaults to `System.system_time(:second)`. Test-only override.
+
   """
   @spec verify(String.t(), [String.t(), ...], keyword()) :: :ok | {:error, Error.t()}
   def verify(path_with_query, keys, options \\ [])

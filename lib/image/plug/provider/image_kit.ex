@@ -40,6 +40,7 @@ defmodule Image.Plug.Provider.ImageKit do
 
   See `guides/image_kit_conformance.md` for the per-option support
   matrix and the documented gaps.
+
   """
 
   @behaviour Image.Plug.Provider

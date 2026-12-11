@@ -6,6 +6,7 @@ defmodule Image.Plug.Pipeline.Ops.Background do
   The colour is parsed lazily by the interpreter — accepted forms are
   `#rgb`, `#rrggbb`, `#rrggbbaa`, CSS colour names, and `rgb()` /
   `rgba()` functional notation.
+
   """
 
   @type t :: %__MODULE__{color: String.t()}

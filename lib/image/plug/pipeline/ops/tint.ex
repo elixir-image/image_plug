@@ -9,6 +9,7 @@ defmodule Image.Plug.Pipeline.Ops.Tint do
 
   `:color` is normalised to a 3-element `[r, g, b]` 0..255 list
   by the provider parser.
+
   """
 
   @type t :: %__MODULE__{color: [non_neg_integer()]}

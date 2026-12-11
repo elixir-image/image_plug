@@ -35,6 +35,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
     resized image, before cropping.
 
   Every crop is clamped to the image.
+
   """
 
   @type fit :: :contain | :cover | :crop | :pad | :scale_down | :squeeze | :outside | :extract

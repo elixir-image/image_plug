@@ -68,7 +68,7 @@ defmodule Image.Plug.Signing do
 
   * The path with the appropriate query parameters appended.
 
-  ### Examples
+  ### Example
 
       iex> Image.Plug.Signing.sign("/foo.jpg", ["secret"]) |> String.starts_with?("/foo.jpg?sig=")
       true

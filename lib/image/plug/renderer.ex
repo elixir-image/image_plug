@@ -16,10 +16,10 @@ defmodule Image.Plug.Renderer do
   rendering, and streaming the body:
 
   * a request still waiting when the time runs out gets a 503
-    (`:overloaded`) with a `retry-after` header;
+    (`:overloaded`) with a `retry-after` header.
 
   * a render still running gets a 504 (`:request_timeout`) and its
-    task is killed, which frees its slot;
+    task is killed, which frees its slot.
 
   * a body still streaming is cut short, since its status line has
     already been sent.
@@ -39,7 +39,7 @@ defmodule Image.Plug.Renderer do
   start one:
 
       # mix.exs
-      {:image_plug, "~> 0.2", runtime: false}
+      {:image_plug, "~> 0.4", runtime: false}
 
       # application.ex
       children = [
@@ -119,7 +119,7 @@ defmodule Image.Plug.Renderer do
 
   * A `t:Supervisor.child_spec/0` whose id is the renderer's name.
 
-  ### Examples
+  ### Example
 
       iex> Image.Plug.Renderer.child_spec(name: :my_renderer).id
       :my_renderer

@@ -9,6 +9,7 @@ defmodule Image.Plug.Provider do
 
   Providers are stateless. All configuration is passed in by
   `Image.Plug` as the second argument to `c:parse/2`.
+
   """
 
   alias Image.Plug.{Error, Pipeline, Source}
@@ -17,6 +18,7 @@ defmodule Image.Plug.Provider do
   An override applied on top of a resolved variant. The provider
   produces these from per-request options that should win over the
   stored variant's defaults.
+
   """
   @type override :: {atom(), term()}
 
@@ -45,6 +47,7 @@ defmodule Image.Plug.Provider do
     `plug Image.Plug` safe to mount at the root of a Phoenix
     endpoint. Reserve `{:error, ...}` for URLs that clearly *intend*
     an image request but are malformed.
+
   """
   @type info_kind :: :iiif_image_info
 
@@ -64,6 +67,7 @@ defmodule Image.Plug.Provider do
 
   Implementations must not raise on malformed input; return a tagged
   `Image.Plug.Error` instead.
+
   """
   @callback parse(Plug.Conn.t(), options :: keyword()) ::
               {:ok, result()} | {:error, Error.t()}

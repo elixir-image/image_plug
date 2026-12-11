@@ -4,6 +4,7 @@ defmodule Image.Plug.Pipeline.Ops.Draw do
   `Image.Plug.Pipeline.Ops.Draw.Layer` structs.
 
   Layers render in list order; later entries appear on top.
+
   """
 
   alias Image.Plug.Pipeline.Ops.Draw.Layer

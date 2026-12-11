@@ -20,7 +20,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   * Signing: `s`, `expires` — handled by
     `Image.Plug.Provider.Imgix.Signing`, not here.
 
-  Unknown keys raise `:unknown_option` by default; pass
+  Unknown keys return an `:unknown_option` error by default; pass
   `strict?: false` to log and ignore.
 
   Custom-ICC colourspaces (`cs=adobergb1998`, `cs=appleRGB`, etc.)
@@ -28,6 +28,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   those from URL strings. Construct an `Ops.IccTransform{profile,
   intent}` op directly, or wire an application-level alias map.
   See `guides/imgix_conformance.md` for the per-option matrix.
+
   """
 
   alias Image.Plug.{Error, Pipeline}
@@ -105,7 +106,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   * `query_string` — the raw query string (no leading `?`).
 
   * `parser_options` — keyword list. `:strict?` (default `true`)
-    controls whether unknown keys raise.
+    controls whether an unknown key returns an `:unknown_option` error
+    (`true`) or is logged and ignored (`false`).
 
   ### Returns
 

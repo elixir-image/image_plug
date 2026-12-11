@@ -79,6 +79,7 @@ defmodule Image.Plug do
   7. The plug pipes the body to the client via
      `Plug.Conn.send_chunked/2` + `Plug.Conn.chunk/2`. Buffered bytes
      bodies use `Plug.Conn.send_resp/3`.
+
   """
 
   @behaviour Plug
@@ -100,28 +101,57 @@ defmodule Image.Plug do
   is given. The full options are read from the application environment and
   validated on each `call/2`, so that a release can configure the plug
   from `config/runtime.exs`.
+
   """
   @type runtime_config :: {:runtime, otp_app :: atom(), key :: atom(), defaults :: keyword()}
 
   @impl Plug
   @doc """
-  Validates configuration and returns an opaque options struct passed
-  through to every `call/2` invocation.
+  Validates configuration and returns the options passed to every
+  `call/2` invocation.
 
-  Raises `ArgumentError` if required configuration is missing or
-  malformed. Configuration errors are programmer errors and must surface
-  at boot time, not per-request.
+  Configuration errors are programmer errors, so they raise
+  `ArgumentError` at boot time rather than failing each request.
 
-  ### Runtime configuration
+  With `otp_app: :my_app` the configuration is read from the
+  application environment (`Application.get_env(:my_app, Image.Plug)`)
+  on each request instead of at compile time. This is what lets an
+  Elixir release configure the plug — for example a runtime `:mount`
+  path — from `config/runtime.exs`. Inline options are defaults that
+  the application-environment config overrides per key. In this mode
+  configuration errors surface on the first request rather than at
+  boot.
 
-  Pass `otp_app: :my_app` to read the configuration from the application
-  environment (`Application.get_env(:my_app, Image.Plug)`) on each
-  request instead of at compile time. This is what lets an Elixir release
-  configure the plug — for example a runtime `:mount` path — from
-  `config/runtime.exs`. Any inline options are used as defaults that the
-  application-environment config overrides per key. An optional `:key`
-  overrides the config key (defaulting to `Image.Plug`). In this mode
-  configuration errors surface on the first request rather than at boot.
+  ### Arguments
+
+  * `options` is a keyword list of options.
+
+  ### Options
+
+  * `:otp_app` — an application whose environment holds the
+    configuration, read on each request. When it is not given the
+    other options are validated now.
+
+  * `:key` — with `:otp_app`, the application-environment key that
+    holds the configuration. Defaults to `Image.Plug`.
+
+  * Every other option is described in `Image.Plug.Options`.
+
+  ### Returns
+
+  * An `Image.Plug.Options` struct, or
+
+  * `{:runtime, otp_app, key, defaults}` when `:otp_app` is given.
+
+  Raises `ArgumentError` when an option is missing or malformed,
+  including an `:otp_app` that is not an atom.
+
+  ### Example
+
+      iex> options = Image.Plug.init(otp_app: :my_app)
+      iex> elem(options, 0)
+      :runtime
+
   """
   @spec init(keyword()) :: Options.t() | runtime_config()
   def init(options) when is_list(options) do
@@ -132,12 +162,16 @@ defmodule Image.Plug do
       {otp_app, options} when is_atom(otp_app) and not is_nil(otp_app) ->
         {key, defaults} = Keyword.pop(options, :key, __MODULE__)
         {:runtime, otp_app, key, defaults}
+
+      {otp_app, _options} ->
+        raise ArgumentError, "the :otp_app option must be an atom, got: #{inspect(otp_app)}"
     end
   end
 
   @impl Plug
   @doc """
   Handles a single request end-to-end.
+
   """
   @spec call(Plug.Conn.t(), Options.t() | runtime_config()) :: Plug.Conn.t()
   def call(%Plug.Conn{} = conn, {:runtime, otp_app, key, defaults}) do
@@ -937,7 +971,7 @@ defmodule Image.Plug do
 
   * A semver-like version string such as `"0.1.0-dev"`.
 
-  ### Examples
+  ### Example
 
       iex> is_binary(Image.Plug.version())
       true
@@ -953,7 +987,7 @@ defmodule Image.Plug do
 
   * The list of atoms `[:image_plug]`.
 
-  ### Examples
+  ### Example
 
       iex> Image.Plug.default_telemetry_prefix()
       [:image_plug]
@@ -1018,7 +1052,7 @@ defmodule Image.Plug do
 
   Returns `{:ok, variant}` or `{:error, :not_found}`.
 
-  ### Examples
+  ### Example
 
       iex> case Image.Plug.get_variant("public") do
       ...>   {:ok, variant} -> variant.name

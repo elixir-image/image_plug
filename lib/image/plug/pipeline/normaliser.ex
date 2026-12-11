@@ -71,19 +71,19 @@ defmodule Image.Plug.Pipeline.Normaliser do
 
   Drops ops whose fields make them semantically inert:
 
-  * `%Resize{width: nil, height: nil}`
+  * `%Resize{width: nil, height: nil}`.
 
-  * `%Rotate{angle: 0}`
+  * `%Rotate{angle: 0}`.
 
-  * `%Flip{direction: nil}`
+  * `%Flip{direction: nil}`.
 
-  * `%Adjust{}` with every multiplier `1.0`
+  * `%Adjust{}` with every multiplier `1.0`.
 
-  * `%Sharpen{sigma: 0}`, `%Blur{sigma: 0}`
+  * `%Sharpen{sigma: 0}`, `%Blur{sigma: 0}`.
 
-  * `%Border{}` with every side `0`
+  * `%Border{}` with every side `0`.
 
-  * `%Trim{mode: :explicit}` with every side `0`
+  * `%Trim{mode: :explicit}` with every side `0`.
 
   ### Idempotence
 
@@ -94,6 +94,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
   Returns `{:error, %Image.Plug.Error{tag: :invalid_option}}` when
   the pipeline contains more than one of an op kind that must be
   unique.
+
   """
 
   alias Image.Plug.{Error, Pipeline}

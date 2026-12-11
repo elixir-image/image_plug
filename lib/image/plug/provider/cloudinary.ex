@@ -38,6 +38,7 @@ defmodule Image.Plug.Provider.Cloudinary do
 
   See `guides/cloudinary_conformance.md` for the per-option support
   matrix and the documented gaps.
+
   """
 
   @behaviour Image.Plug.Provider

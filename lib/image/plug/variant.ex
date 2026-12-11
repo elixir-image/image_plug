@@ -6,6 +6,7 @@ defmodule Image.Plug.Variant do
   reusable templates that any URL can name. The `:options` field holds
   the original provider-specific options string for round-tripping
   through the admin API; `:pipeline` holds the parsed canonical form.
+
   """
 
   alias Image.Plug.Pipeline

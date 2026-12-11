@@ -11,22 +11,41 @@ defmodule Image.Plug.Pipeline do
   `Image.Plug.Pipeline.Interpreter` (executes ops),
   `Image.Plug.Pipeline.Encoder` (serialises the result), and
   `Image.Plug.Pipeline.Normaliser` (reorders, folds, validates).
+
   """
 
   alias Image.Plug.Pipeline.Ops
 
+  # Every operation struct under `Image.Plug.Pipeline.Ops`. `Ops.Format`
+  # is the pipeline's `:output`, not an op.
   @type op ::
-          Ops.Rotate.t()
-          | Ops.Trim.t()
-          | Ops.Flip.t()
-          | Ops.Resize.t()
+          Ops.Adjust.t()
           | Ops.Background.t()
-          | Ops.Adjust.t()
-          | Ops.Sharpen.t()
           | Ops.Blur.t()
           | Ops.Border.t()
+          | Ops.Colorspace.t()
+          | Ops.Crop.t()
           | Ops.Draw.t()
+          | Ops.DropShadow.t()
+          | Ops.Enhance.t()
+          | Ops.Fade.t()
+          | Ops.Flip.t()
+          | Ops.IccTransform.t()
+          | Ops.Opacity.t()
+          | Ops.Orientation.t()
+          | Ops.Pixelate.t()
+          | Ops.PixelateFaces.t()
+          | Ops.Posterize.t()
+          | Ops.ReplaceColor.t()
+          | Ops.Resize.t()
+          | Ops.Rotate.t()
+          | Ops.Rounded.t()
           | Ops.Segment.t()
+          | Ops.Sepia.t()
+          | Ops.Sharpen.t()
+          | Ops.Tint.t()
+          | Ops.Trim.t()
+          | Ops.Vignette.t()
 
   @type on_error ::
           :auto | :render_error_image | :fallback_to_source | :raise | {:status, 100..599}

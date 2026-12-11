@@ -91,6 +91,12 @@ defmodule Image.PlugTest do
       assert {:runtime, :image_plug, Image.Plug, []} = Image.Plug.init(otp_app: :image_plug)
     end
 
+    test "init/1 raises ArgumentError for an :otp_app that is not an atom" do
+      assert_raise ArgumentError, ~r/:otp_app option must be an atom/, fn ->
+        Image.Plug.init(otp_app: "my_app")
+      end
+    end
+
     test "init/1 carries inline options as defaults and honours :key" do
       assert {:runtime, :image_plug, MyConfigKey, [on_error: :status_text]} =
                Image.Plug.init(otp_app: :image_plug, key: MyConfigKey, on_error: :status_text)

@@ -5,6 +5,7 @@ defmodule Image.Plug.Pipeline.Ops.Orientation do
   `Image.set_orientation/2` to write the metadata field
   without rotating the underlying pixels. Maps to imgix's
   `or=N`.
+
   """
 
   @type t :: %__MODULE__{value: 1..8}

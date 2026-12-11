@@ -8,6 +8,7 @@ defmodule Image.Plug.Options do
   Construct with `new!/1`. Direct struct construction is discouraged —
   the validator enforces invariants such as "the provider module must
   export `parse/2`" that are not visible from the struct shape alone.
+
   """
 
   @type module_with_options :: {module(), keyword()}
@@ -20,6 +21,7 @@ defmodule Image.Plug.Options do
   unsigned URL produces `:signature_required`. When `:required?` is
   `false`, unsigned URLs pass through but a signed URL with an
   invalid signature still 401s — defense in depth.
+
   """
   @type signing_options ::
           nil

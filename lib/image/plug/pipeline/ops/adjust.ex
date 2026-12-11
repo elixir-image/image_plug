@@ -7,6 +7,7 @@ defmodule Image.Plug.Pipeline.Ops.Adjust do
   All four fields are multipliers on the unmodified channel value. A
   value of `1.0` is a no-op; the normaliser drops the field if every
   multiplier is `1.0`.
+
   """
 
   @type t :: %__MODULE__{

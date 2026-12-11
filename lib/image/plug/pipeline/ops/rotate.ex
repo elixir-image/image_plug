@@ -19,6 +19,7 @@ defmodule Image.Plug.Pipeline.Ops.Rotate do
 
   An angle of `0` (or `+0.0`) is a no-op and is dropped by
   `Image.Plug.Pipeline.Normaliser`.
+
   """
 
   @type t :: %__MODULE__{angle: number()}

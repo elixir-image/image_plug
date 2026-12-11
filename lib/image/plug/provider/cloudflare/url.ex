@@ -30,6 +30,7 @@ defmodule Image.Plug.Provider.Cloudflare.URL do
   This module does not interpret the options string — that is
   `Image.Plug.Provider.Cloudflare.Options`' job — and it does not
   load any source bytes.
+
   """
 
   alias Image.Plug.{Error, Source}
@@ -51,6 +52,7 @@ defmodule Image.Plug.Provider.Cloudflare.URL do
     the hosted form when the trailing segment looked like options.
 
   * `:source` — the `Image.Plug.Source` derived from the URL.
+
   """
   @type recognised :: %{
           shape: :remote | :hosted,

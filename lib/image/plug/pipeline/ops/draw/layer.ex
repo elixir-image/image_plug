@@ -7,17 +7,17 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
   admits SVG) and then, in order:
 
   * sizes it to `:width` × `:height` by the main image's `:fit` and
-    `:gravity` rules, with `:pad` padding transparently;
+    `:gravity` rules, with `:pad` padding transparently.
 
-  * rotates it by `:rotate`;
+  * rotates it by `:rotate`.
 
-  * fills its transparent pixels, padding included, with `:background`;
+  * fills its transparent pixels, padding included, with `:background`.
 
-  * multiplies its alpha by `:opacity`;
+  * multiplies its alpha by `:opacity`.
 
   * tiles it by `:repeat`: `true` over the whole base from its top-left
     corner, `:x` as a row at its vertical position, `:y` as a column at
-    its horizontal position;
+    its horizontal position.
 
   * composites it at its position, keeping the base's bands.
 
@@ -25,6 +25,7 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
   combination of `:top` / `:bottom` and `:left` / `:right` (a side and
   its opposite cannot both be set; the provider rejects that at parse
   time).
+
   """
 
   @type fit :: :contain | :cover | :crop | :pad | :scale_down

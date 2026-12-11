@@ -9,21 +9,27 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   with:
 
   * `<account>` — the cloud name (e.g. `demo`).
+
   * `<resource-type>` — `image`, `video`, `raw`. v0.1 supports `image`.
+
   * `<delivery>` — `upload`, `fetch`, `private`, `authenticated`, `sprite`,
     `facebook`, etc. v0.1 recognises any value but only `upload` and
     `fetch` are exercised by tests.
+
   * `<signature>` — optional `s--<hex>--` segment for signed URLs.
+
   * `<transforms>` — zero or more comma-separated transform stages,
     each separated by `/`. v0.1 collapses multi-stage transforms by
     concatenating with commas; the canonical IR doesn't model chained
     transforms as v0.1.
+
   * `<source>` — the public id (with extension); for `delivery=fetch`
     it's a percent-encoded HTTPS URL.
 
   Unlike imgix and Cloudflare, Cloudinary embeds account + delivery
   segments in the path, so the recogniser strips them before reaching
   the source.
+
   """
 
   alias Image.Plug.{Error, Source}
@@ -42,6 +48,7 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
     parsed path segments. Used by the wiring module to verify
     signatures and to reconstruct the canonical-string for HMAC
     verification.
+
   """
   @type recognised :: %{
           shape: :cloudinary,

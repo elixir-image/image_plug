@@ -22,6 +22,7 @@ defmodule Image.Plug.Provider.IIIF.URL do
   * `:endpoint` — the IIIF version-prefix segment (e.g. `"iiif/3"`,
     `"image"`, or `""` for servers that publish at the mount root).
     Defaults to `"iiif/3"`.
+
   """
 
   alias Image.Plug.{Error, Source}
@@ -36,6 +37,7 @@ defmodule Image.Plug.Provider.IIIF.URL do
   * `:options_segments` (only for `:kind == :image`) is the four-tuple
     `{region, size, rotation, quality_dot_format}` extracted from the
     URL — left to `Image.Plug.Provider.IIIF.Options.parse/2` to decode.
+
   """
   @type recognised :: %{
           required(:kind) => :image | :info_json,
@@ -62,8 +64,11 @@ defmodule Image.Plug.Provider.IIIF.URL do
 
   * `{:ok, recognised}` on a successful match.
 
-  * `{:error, %Image.Plug.Error{}}` when the path doesn't match any
-    IIIF form.
+  * `:unrecognised` when the path is not under the configured mount
+    or endpoint, so another plug can handle it, or
+
+  * `{:error, %Image.Plug.Error{}}` when the path is under the mount
+    but doesn't match any IIIF form.
 
   ### Examples
 

@@ -30,6 +30,7 @@ defmodule Image.Plug.Cache do
   libraries a system libvips links against (libheif, libaom, libjpeg)
   are not visible from Elixir: rebuilding libvips against a new codec
   without changing its version leaves the ETag unchanged.
+
   """
 
   alias Image.Plug.Pipeline
@@ -46,6 +47,7 @@ defmodule Image.Plug.Cache do
   @typedoc """
   The shape returned by `compute/4`. The plug attaches these to the
   conn before the body is sent.
+
   """
   @type cache_info :: %{
           required(:etag) => String.t(),
@@ -119,6 +121,7 @@ defmodule Image.Plug.Cache do
 
   Accepts the bare ETag form and the `W/"..."` weak form, since some
   intermediaries strip the surrounding quotes.
+
   """
   @spec fresh?(Plug.Conn.t(), String.t()) :: boolean()
   def fresh?(%Plug.Conn{} = conn, etag) when is_binary(etag) do
@@ -139,6 +142,7 @@ defmodule Image.Plug.Cache do
   @doc """
   Computes a stable fingerprint for a normalised pipeline. Used by
   `compute/4` and exposed for tests.
+
   """
   @spec fingerprint(Pipeline.t()) :: binary()
   def fingerprint(%Pipeline{ops: ops, output: output}) do
@@ -168,8 +172,7 @@ defmodule Image.Plug.Cache do
 
   The ETag includes this string, so an upgrade of any of them gives every
   response a new ETag. The value is stored once when an
-  `Image.Plug.Renderer` starts (see `store_rendering_version/0`); before
-  then it is computed on each call.
+  `Image.Plug.Renderer` starts; before then it is computed on each call.
 
   ### Returns
 

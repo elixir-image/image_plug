@@ -20,6 +20,7 @@ defmodule Image.Plug.Provider.IIIF.InfoJson do
   The advertised `extraFeatures`, `extraQualities`, and `extraFormats`
   reflect what `Image.Plug.Provider.IIIF.Options` can parse and what
   `Image.Plug.Capabilities` confirms libvips can encode.
+
   """
 
   alias Image.Plug.Capabilities

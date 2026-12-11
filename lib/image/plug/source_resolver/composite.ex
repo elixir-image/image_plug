@@ -26,6 +26,7 @@ defmodule Image.Plug.SourceResolver.Composite do
        file:   [root: "priv/static/uploads"],
        http:   [allowed_hosts: ["assets.example.com"]],
        hosted: {MyApp.AssetResolver, table: :my_assets}}
+
   """
 
   @behaviour Image.Plug.SourceResolver

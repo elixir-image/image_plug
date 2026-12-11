@@ -24,6 +24,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   (`url(...)`, `width`, `height`, `fit`, `gravity`, `opacity`, `top`,
   `left`, `bottom`, `right`, `rotate`, `repeat`, `background`) are
   parsed into `Ops.Draw` layers.
+
   """
 
   alias Image.Plug.{Error, Pipeline}

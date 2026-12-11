@@ -50,6 +50,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   `x-image-plug-format-fallback: avif->webp` header. The plug
   forwards the header set by the encoder. Detection runs once, when
   `Image.Plug.Renderer` starts, via `Image.Plug.Capabilities.probe/0`.
+
   """
 
   alias Image.Plug.{Capabilities, Error}
@@ -58,12 +59,14 @@ defmodule Image.Plug.Pipeline.Encoder do
   @typedoc """
   The encoded body. Streaming form is preferred; the bytes form is
   used when buffering is requested or required.
+
   """
   @type body :: {:stream, Enumerable.t()} | {:bytes, iodata()}
 
   @typedoc """
   Optional response headers the plug should add. Keys are lowercase
   binaries.
+
   """
   @type extra_headers :: [{String.t(), String.t()}]
 

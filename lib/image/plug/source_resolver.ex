@@ -15,6 +15,7 @@ defmodule Image.Plug.SourceResolver do
   source without decoding it, which `Image.Plug` uses for the overlays a
   `Draw` layer names. Implement it when `c:load/2` is slow; without it,
   `etag_seed/3` loads the overlay in the connection process.
+
   """
 
   alias Image.Plug.{Error, Source}
@@ -39,6 +40,7 @@ defmodule Image.Plug.SourceResolver do
     on the response.
 
   * `:immutable?` — if `true`, the cache layer may add `immutable`.
+
   """
   @type meta :: %{
           required(:content_type) => String.t(),
@@ -54,6 +56,7 @@ defmodule Image.Plug.SourceResolver do
   `Vix.Vips.Image`.
 
   Returns the open image plus a `t:meta/0` map.
+
   """
   @callback load(Source.t(), options :: keyword()) ::
               {:ok, Vix.Vips.Image.t(), meta()} | {:error, Error.t()}
@@ -67,6 +70,7 @@ defmodule Image.Plug.SourceResolver do
   are still loaded inside the render task. It must apply the same checks
   as `c:load/2` and return the same seed. Optional: for a resolver that
   does not implement it, `etag_seed/3` calls `c:load/2` instead.
+
   """
   @callback etag_seed(Source.t(), options :: keyword()) ::
               {:ok, binary()} | {:error, Error.t()}

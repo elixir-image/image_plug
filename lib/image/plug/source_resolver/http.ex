@@ -54,6 +54,7 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   * Requires the optional `:req` dependency. If `Req` is not loaded
     the resolver returns `:not_implemented` at request time.
+
   """
 
   @behaviour Image.Plug.SourceResolver

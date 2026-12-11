@@ -19,12 +19,14 @@ defmodule Image.Plug.Provider.ImageKit.URL do
   Both forms are equivalent on inbound. v0.1 flattens multi-stage
   chained transforms by joining stages with `,` (the canonical IR
   doesn't model chained transforms).
+
   """
 
   alias Image.Plug.{Error, Source}
 
   @typedoc """
   The recognised URL shape.
+
   """
   @type recognised :: %{
           shape: :image_kit,

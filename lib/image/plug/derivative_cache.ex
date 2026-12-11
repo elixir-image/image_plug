@@ -60,6 +60,7 @@ defmodule Image.Plug.DerivativeCache do
 
   Returns `{:ok, body, entry}` on a hit and `{:error, :not_found}` on
   a miss. Any other error is treated as a miss by `Image.Plug`.
+
   """
   @callback get(key(), options :: keyword()) ::
               {:ok, body(), entry()} | {:error, :not_found | term()}
@@ -69,6 +70,7 @@ defmodule Image.Plug.DerivativeCache do
 
   Called from the render task after the response has been sent. A
   failure is logged by `Image.Plug` and does not affect any response.
+
   """
   @callback put(key(), body :: iodata(), entry(), options :: keyword()) ::
               :ok | {:error, term()}

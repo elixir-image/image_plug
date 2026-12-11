@@ -13,6 +13,7 @@ defmodule Image.Plug.Pipeline.Ops.Enhance do
 
   No tuneable fields in v0.1 — the defaults from
   `Image.enhance/2` are used directly.
+
   """
 
   @type t :: %__MODULE__{}

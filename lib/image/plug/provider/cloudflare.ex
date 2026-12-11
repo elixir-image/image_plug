@@ -26,12 +26,13 @@ defmodule Image.Plug.Provider.Cloudflare do
 
   ### URL forms recognised
 
-  * `/cdn-cgi/image/<options>/<absolute-path>`
+  * `/cdn-cgi/image/<options>/<absolute-path>`.
 
-  * `/cdn-cgi/image/<options>/<https-url>`
+  * `/cdn-cgi/image/<options>/<https-url>`.
 
   * `/<account_hash>/<image-id>/<variant-or-options>` (when
-    `:hosted_account_hash` is configured)
+    `:hosted_account_hash` is configured).
+
   """
 
   @behaviour Image.Plug.Provider
