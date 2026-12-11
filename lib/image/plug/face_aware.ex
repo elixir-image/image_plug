@@ -106,7 +106,7 @@ defmodule Image.Plug.FaceAware do
   ### Returns
 
   * `{:ok, image_with_pixelated_faces}` on success — the
-    returned image has the same dimensions as the input.
+    returned image has the same dimensions and bands as the input.
 
   * `{:ok, image}` (unchanged) when no faces are detected —
     nothing to pixelate.
@@ -117,7 +117,7 @@ defmodule Image.Plug.FaceAware do
   * `{:error, %Image.Error{}}` if face detection fails.
 
   * `{:error, reason}` if `Image.crop/5`, `Image.pixelate/2`, or
-    `Image.compose/3` fails when reconstructing the result.
+    `Image.Draw.image/5` fails when reconstructing the result.
   """
   @spec pixelate_faces(Vimage.t(), float()) ::
           {:ok, Vimage.t()} | {:error, :unavailable | term()}
@@ -125,31 +125,40 @@ defmodule Image.Plug.FaceAware do
       when is_number(scale) and scale > 0.0 do
     if available?() do
       with {:ok, faces} <- Image.FaceDetection.detect(image) do
-        do_pixelate_faces(image, faces, scale)
+        pixelate_regions(image, faces, scale)
       end
     else
       {:error, :unavailable}
     end
   end
 
-  defp do_pixelate_faces(image, [], _scale), do: {:ok, image}
+  @doc false
+  # Pixelates each face's box in place. Public so the tests can reach it:
+  # face detection does not run in image_plug's own suite.
+  @spec pixelate_regions(Vimage.t(), [%{box: {integer, integer, integer, integer}}], float()) ::
+          {:ok, Vimage.t()} | {:error, term()}
+  def pixelate_regions(image, [], _scale) do
+    {:ok, image}
+  end
 
-  defp do_pixelate_faces(image, faces, scale) do
-    # Composite a pixelated copy of each face's region back
-    # onto the original. Each face is processed independently
-    # so partial overlaps don't compound the effect.
-    Enum.reduce_while(faces, {:ok, image}, fn %{box: {x, y, w, h}}, {:ok, acc} ->
-      case pixelate_region(acc, x, y, w, h, scale) do
+  def pixelate_regions(image, faces, scale) do
+    # Each region is cropped from the original image and drawn onto the
+    # result, so overlapping faces don't compound the effect.
+    Enum.reduce_while(faces, {:ok, image}, fn %{box: box}, {:ok, acc} ->
+      case pixelate_region(image, acc, box, scale) do
         {:ok, _} = success -> {:cont, success}
         other -> {:halt, other}
       end
     end)
   end
 
-  defp pixelate_region(image, x, y, w, h, scale) do
-    with {:ok, region} <- Image.crop(image, x, y, w, h),
+  # `Image.Draw.image/5` replaces the region and keeps the target's
+  # bands, where `Image.compose/3` would add an alpha band to an opaque
+  # image. Its third and fourth arguments are x then y.
+  defp pixelate_region(source, target, {x, y, width, height}, scale) do
+    with {:ok, region} <- Image.crop(source, x, y, width, height),
          {:ok, pixelated} <- Image.pixelate(region, scale) do
-      Image.compose(image, pixelated, x: x, y: y)
+      Image.Draw.image(target, pixelated, x, y)
     end
   end
 end

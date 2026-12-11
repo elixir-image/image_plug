@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * The `:render_error_image` placeholder is drawn without libvips' SVG loader, so it no longer degrades to a 1×1 PNG when the host blocks untrusted loaders.
 
+* `Image.Plug.FaceAware.pixelate_faces/2` keeps the image's bands instead of adding an alpha band, and overlapping faces are pixelated once.
+
 ## [v0.4.0] — 2026-12-11
 
 ### Breaking changes
