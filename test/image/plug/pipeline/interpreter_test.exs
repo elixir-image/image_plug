@@ -1119,16 +1119,16 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       @describetag skip: "needs Image.FaceDetection (image_vision with ortex)"
     end
 
-    # A loud checkerboard at the left of a grey canvas and the portrait
-    # at its right: saliency crops to the checkerboard, face gravity to
-    # the face. Wider than about 2:1, image_vision stretches the image
-    # out of shape before detecting, and finds no face.
+    # A loud checkerboard at the left of a 3:1 grey canvas and the
+    # portrait at its right: saliency crops to the checkerboard, face
+    # gravity to the face. A canvas this wide needs image_vision 0.6,
+    # which detects without stretching the image out of shape.
     defp face_and_decoy do
       {:ok, portrait} = Image.open(@portrait)
 
-      Image.new!(700, 340, color: [128, 128, 128])
-      |> Image.compose!(checkerboard(200, 25), x: 20, y: 70)
-      |> Image.compose!(portrait, x: 400, y: 6)
+      Image.new!(1200, 400, color: [128, 128, 128])
+      |> Image.compose!(checkerboard(200, 25), x: 40, y: 100)
+      |> Image.compose!(portrait, x: 880, y: 36)
     end
 
     defp checkerboard(size, cell) do
@@ -1187,19 +1187,26 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "a source stored turned is made upright before the face is found" do
       {:ok, portrait} = Image.open(@portrait)
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+      upright = render_with(cloudinary, "w_200,h_200,c_fill,g_face", portrait)
+      assert face?(upright)
 
       # The portrait stored turned by each angle, with the EXIF
-      # orientation that turns it back for viewing.
+      # orientation that turns it back for viewing, crops exactly as
+      # the upright portrait does.
       for {angle, orientation} <- [{90.0, 8}, {180.0, 3}, {270.0, 6}] do
         {:ok, stored} = Image.rotate(portrait, angle)
         {:ok, tagged} = Image.set_orientation(stored, orientation)
-        refute face?(stored)
+        cropped = render_with(cloudinary, "w_200,h_200,c_fill,g_face", tagged)
 
-        cropped =
-          render_with(Image.Plug.Provider.Cloudinary.Options, "w_200,h_200,c_fill,g_face", tagged)
+        difference =
+          cropped
+          |> Vix.Vips.Operation.subtract!(upright)
+          |> Vix.Vips.Operation.abs!()
+          |> Vix.Vips.Operation.max!()
+          |> elem(0)
 
-        assert {Image.width(cropped), Image.height(cropped)} == {200, 200}
-        assert {orientation, face?(cropped)} == {orientation, true}
+        assert {orientation, difference} == {orientation, 0.0}
       end
     end
 
