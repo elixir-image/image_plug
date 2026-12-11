@@ -39,7 +39,10 @@ defmodule Image.Plug.SourceResolver do
   * `:cache_control` — optional `Cache-Control` directive to forward
     on the response.
 
-  * `:immutable?` — if `true`, the cache layer may add `immutable`.
+  * `:immutable?` — `true` when the source's bytes never change under
+    the same reference (a content-addressed path, say). Without a
+    `:cache_control` of its own the response then carries
+    `public, max-age=31536000, immutable`.
 
   """
   @type meta :: %{

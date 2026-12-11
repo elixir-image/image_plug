@@ -42,7 +42,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `h` | ✅ | Positive integer. |
 | `dpr` | ⚠️ | imgix accepts up to 5; we cap at 3 (matches what every browser actually requests). |
 | `fit=clip` | ✅ | Maps to `Resize{fit: :contain}`. |
-| `fit=clamp` | ⚠️ | Should extend edge pixels into the padded area; we currently treat as `:contain`. Real visual difference; landing in a follow-up. |
+| `fit=clamp` | ⚠️ | Treated as `fit=clip`: the image fits the box, but the rest of the box is not filled with its extended edge pixels as imgix does. |
 | `fit=crop` | ✅ | + `crop=` for position. |
 | `fit=facearea` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `fit=fill` | ✅ | Maps to `Resize{fit: :pad}`; combine with `bg=`. |
@@ -96,12 +96,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Key | Status | Notes |
 | --- | --- | --- |
 | `mark` (overlay URL) | ✅ | Resolved through the configured `SourceResolver`. If your deployment doesn't include `:url` resolution, `mark=https://...` errors with `:invalid_option`. |
-| `mark-w` / `mark-h` | ⚠️ | Parsed but the v0.1 `Draw.Layer` IR uses a single resize-fit model rather than separate W/H; rounded approximation. |
-| `mark-x` / `mark-y` | ✅ | Pixel offsets from the top-left. |
-| `mark-fit` | ✅ | Same fit modes as the base image. |
-| `mark-rot` | ✅ | Multiples of 90. |
-| `mark-pad` | ❌ | Not implemented. |
-| `markalign` (named position) | ⚠️ | `top`, `bottom`, `left`, `right` — combined into x/y offsets. `middle`/`center` only. |
+| `mark-w`, `mark-h`, `mark-x`, `mark-y`, `mark-fit`, `mark-align`, `mark-alpha`, `mark-pad`, `mark-rot`, `mark-scale`, `mark-tile` | ❌ | Not parsed: refused as unknown keys, or ignored with `strict?: false`. The overlay is drawn at its own size, centred. |
 
 ### Misc
 

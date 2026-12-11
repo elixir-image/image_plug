@@ -19,6 +19,7 @@ defmodule Image.Plug.VariantStore.ETS.Server do
           {:name, GenServer.name()}
           | {:table, atom()}
           | {:seed, [{String.t(), seed_value()}]}
+          | {:persistence, module() | {module(), keyword()} | nil}
 
   @typedoc false
   @type seed_value ::

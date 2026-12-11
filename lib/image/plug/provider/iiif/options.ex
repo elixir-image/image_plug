@@ -58,10 +58,10 @@ defmodule Image.Plug.Provider.IIIF.Options do
              is_binary(quality_dot_format) and is_list(parser_options) do
     with {:ok, region_op} <- parse_region(region),
          {:ok, resize_op} <- parse_size(size),
-         {:ok, rotate_op} <- parse_rotation(rotation),
+         {:ok, rotation_ops} <- parse_rotation(rotation),
          {:ok, quality, format} <- parse_quality_dot_format(quality_dot_format) do
       ops =
-        [region_op, resize_op, rotate_op | quality_to_ops(quality)]
+        [region_op, resize_op | rotation_ops ++ quality_to_ops(quality)]
         |> Enum.reject(&is_nil/1)
 
       output = format_to_output(format)
@@ -211,18 +211,41 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
   # ── rotation ────────────────────────────────────────────────────
   #
-  # `0`..`360`, integer or fractional. `!N` is mirror-then-rotate
-  # — we strip the `!` (mirror not yet projected to a Flip op) but
-  # accept the angle.
+  # `0`..`360`, integer or fractional, clockwise. `!N` mirrors the image
+  # and then rotates it by N. The normaliser rotates before it flips,
+  # and a mirror followed by a rotation of N is a rotation of 360 - N
+  # followed by the mirror.
 
-  defp parse_rotation("0"), do: {:ok, nil}
-  defp parse_rotation("0.0"), do: {:ok, nil}
-  defp parse_rotation("!" <> rest), do: parse_rotation(rest)
+  defp parse_rotation("!" <> angle) do
+    with {:ok, rotation} <- parse_angle(angle) do
+      {:ok, mirrored(rotation)}
+    end
+  end
 
-  defp parse_rotation(s) do
+  defp parse_rotation(angle) do
+    parse_angle(angle)
+  end
+
+  defp mirrored([]) do
+    [%Ops.Flip{direction: :horizontal}]
+  end
+
+  defp mirrored([%Ops.Rotate{angle: angle}]) do
+    [%Ops.Rotate{angle: 360 - angle}, %Ops.Flip{direction: :horizontal}]
+  end
+
+  defp parse_angle("0") do
+    {:ok, []}
+  end
+
+  defp parse_angle("0.0") do
+    {:ok, []}
+  end
+
+  defp parse_angle(s) do
     case Float.parse(s) do
       {n, ""} when n >= 0 and n <= 360 ->
-        {:ok, %Ops.Rotate{angle: rotation_value(n)}}
+        {:ok, [%Ops.Rotate{angle: rotation_value(n)}]}
 
       _ ->
         {:error,

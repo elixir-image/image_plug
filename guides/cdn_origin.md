@@ -59,10 +59,11 @@ If your source paths are content-addressed — e.g. `/uploads/<sha256>.jpg` — 
  %{
    content_type: "image/jpeg",
    etag_seed: "<sha>",
-   cache_control: "public, max-age=31536000, immutable",
    immutable?: true
  }}
 ```
+
+`immutable?: true` gives the response `Cache-Control: public, max-age=31536000, immutable`. Set `:cache_control` instead to choose the directive yourself.
 
 `max-age=31536000` (one year) plus the `immutable` directive tells browsers and CDNs to never revalidate. Coupled with content-addressed source paths (which `image_playground`'s `Uploads` module does by default), this is the configuration that lets a CDN serve the long tail of transforms without ever round-tripping back to your origin.
 

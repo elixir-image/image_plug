@@ -14,8 +14,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   * Geometry: `flip`, `rot`, `trim`, `trimcolor`, `border`.
 
-  * Overlays: `mark`, `mark-w`, `mark-h`, `mark-x`, `mark-y`,
-    `mark-fit`, `mark-rot`.
+  * Overlays: `mark`, drawn at its own size and centred. The other
+    `mark-*` keys are not parsed.
 
   * Signing: `s`, `expires` — handled by
     `Image.Plug.Provider.Imgix.Signing`, not here.

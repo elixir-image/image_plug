@@ -126,7 +126,12 @@ defmodule Image.Plug.Pipeline.Encoder do
   # ---------- :auto ----------
 
   def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :auto} = format, encode_options) do
-    chosen = pick_auto_format(encode_options)
+    chosen =
+      auto_format(
+        Keyword.get(encode_options, :accept),
+        Keyword.get(encode_options, :source_content_type)
+      )
+
     encode(image, %{format | type: chosen}, encode_options)
   end
 
@@ -177,6 +182,48 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   # ---------- raster encode helper ----------
+
+  @doc """
+  Chooses the format `format=auto` (and each provider's equivalent)
+  encodes to, from the request's `Accept` header and the source's
+  content type.
+
+  AVIF is chosen when the `Accept` header names `image/avif` and libvips
+  can write it, WebP when it names `image/webp`, and otherwise the
+  source's own format (PNG for a GIF or SVG source, JPEG for anything
+  unknown). Wildcards such as `*/*` and `image/*` choose neither: a
+  browser that cannot decode AVIF still sends them.
+
+  ### Arguments
+
+  * `accept` is the request's `Accept` header, or `nil`.
+
+  * `source_content_type` is the source image's content type, or `nil`
+    for JPEG.
+
+  ### Returns
+
+  * `:avif`, `:webp`, `:png` or `:jpeg`.
+
+  ### Examples
+
+      iex> Image.Plug.Pipeline.Encoder.auto_format("image/webp,*/*", "image/jpeg")
+      :webp
+
+      iex> Image.Plug.Pipeline.Encoder.auto_format("*/*", "image/png")
+      :png
+
+  """
+  @spec auto_format(String.t() | nil, String.t() | nil) :: :avif | :webp | :png | :jpeg
+  def auto_format(accept, source_content_type) do
+    accept = accept || ""
+
+    cond do
+      Capabilities.avif_write?() and String.contains?(accept, "image/avif") -> :avif
+      String.contains?(accept, "image/webp") -> :webp
+      true -> source_content_type_to_format(source_content_type || "image/jpeg")
+    end
+  end
 
   defp do_encode_raster(image, %Ops.Format{} = format, encode_options) do
     buffer = Keyword.get(encode_options, :buffer, :stream)
@@ -371,27 +418,6 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   defp restore_orientation(image, orientation) when is_integer(orientation) do
     Image.set_orientation(image, orientation)
-  end
-
-  defp pick_auto_format(encode_options) do
-    accept = Keyword.get(encode_options, :accept) || ""
-    source_content_type = Keyword.get(encode_options, :source_content_type, "image/jpeg")
-
-    cond do
-      Capabilities.avif_write?() and accepts?(accept, "image/avif") -> :avif
-      accepts?(accept, "image/webp") -> :webp
-      true -> source_content_type_to_format(source_content_type)
-    end
-  end
-
-  defp accepts?(accept, mime) when is_binary(accept) and is_binary(mime) do
-    # Cheap substring match. The Accept grammar allows `*/*` and
-    # `image/*` and weighted entries, but Cloudflare's behaviour is
-    # likewise simple "if the literal type appears, use it"; we
-    # match that.
-    String.contains?(accept, mime) or
-      String.contains?(accept, "image/*") or
-      String.contains?(accept, "*/*")
   end
 
   defp source_content_type_to_format("image/png"), do: :png

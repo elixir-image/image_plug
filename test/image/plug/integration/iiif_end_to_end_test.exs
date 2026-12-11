@@ -262,6 +262,19 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
       assert {Image.width(image), Image.height(image)} == {100, 300}
     end
 
+    # info.json advertises baseUriRedirect, so the base URI must redirect.
+    test "the base URI redirects to info.json with a 303", %{base_url: base_url} do
+      assert {:ok, response} =
+               request("/iiif/3/portrait.jpg", base_url: base_url, redirect: false)
+
+      assert response.status == 303
+      assert [location] = response.headers["location"]
+      assert String.ends_with?(location, "/iiif/3/portrait.jpg/info.json")
+
+      assert {:ok, response} = request("/iiif/3/portrait.jpg/info.json", base_url: base_url)
+      assert "baseUriRedirect" in :json.decode(response.body)["extraFeatures"]
+    end
+
     test "carries a profile Link header", %{base_url: base_url} do
       url = "/iiif/3/portrait.jpg/info.json"
       assert {:ok, response} = request(url, base_url: base_url)

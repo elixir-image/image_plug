@@ -58,6 +58,10 @@ defmodule Image.Plug.Cache do
 
   @default_cache_control "public, max-age=3600, stale-while-revalidate=86400"
 
+  # For a source the resolver marks `immutable?: true`: its bytes never
+  # change under the same URL, so caches need never revalidate.
+  @immutable_cache_control "public, max-age=31536000, immutable"
+
   @doc """
   Computes cache headers for a given source meta + normalised
   pipeline + chosen output format.
@@ -303,8 +307,16 @@ defmodule Image.Plug.Cache do
   defp cache_control(meta) do
     case Map.get(meta, :cache_control) do
       value when is_binary(value) and value != "" -> value
-      _ -> @default_cache_control
+      _none -> default_cache_control(Map.get(meta, :immutable?))
     end
+  end
+
+  defp default_cache_control(true) do
+    @immutable_cache_control
+  end
+
+  defp default_cache_control(_mutable) do
+    @default_cache_control
   end
 
   defp vary(_pipeline), do: ["Accept"]

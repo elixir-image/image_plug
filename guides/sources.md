@@ -70,42 +70,24 @@ Three patterns are common:
 
 * **`Path.expand("priv/static/uploads")` at boot.** Convenient in development; uploads land in `priv/static/` so `Plug.Static` can also serve them as the original. Fragile in releases — `priv/static/` lives inside the BEAM tree, and depending on how the path is captured (`Application.app_dir(:my_app, ...)` vs. compile-time `__DIR__`) you can get a resolver pointed at a path that doesn't exist at runtime.
 
-* **Read from `Application.get_env/3` at request time.** The most flexible, but `forward/3` evaluates its options at compile time (or at boot, depending on the Phoenix version), so a literal `Application.get_env/3` call inside the `forward` options usually fires too early to see your runtime config. The fix is a thin wrapper plug — see "Configuring the directory at runtime" below.
+* **Read it from `config/runtime.exs`.** The most flexible. A router's `forward` and an endpoint's `plug` evaluate their options at compile time, so a `System.fetch_env!/1` call written there runs too early; pass `otp_app:` instead and `Image.Plug` reads its configuration from the application environment on each request — see "Configuring the directory at runtime" below.
 
 ### Configuring the directory at runtime
 
-When the upload directory comes from an environment variable in `config/runtime.exs`, the literal `Application.get_env/3` call inside `forward` runs before runtime.exs has executed. The fix is a one-screen wrapper plug that resolves the resolver options on every request:
+When the upload directory comes from an environment variable read in `config/runtime.exs`, pass `otp_app:` and put the options that vary there. Options given inline beside `otp_app:` are defaults that the application environment overrides key by key:
 
 ```elixir
-defmodule MyAppWeb.RuntimeImagePlug do
-  @behaviour Plug
-
-  @impl Plug
-  def init(options), do: options
-
-  @impl Plug
-  def call(conn, options) do
-    full_options =
-      Keyword.put(
-        options,
-        :source_resolver,
-        {Image.Plug.SourceResolver.File,
-         root: Application.fetch_env!(:my_app, :upload_dir)}
-      )
-
-    Image.Plug.call(conn, Image.Plug.init(full_options))
-  end
-end
-
 # router.ex
-forward "/img", MyAppWeb.RuntimeImagePlug,
+forward "/img", Image.Plug,
+  otp_app: :my_app,
   provider: {Image.Plug.Provider.Cloudflare, []}
 
 # config/runtime.exs
-config :my_app, :upload_dir, System.fetch_env!("UPLOAD_DIR")
+config :my_app, Image.Plug,
+  source_resolver: {Image.Plug.SourceResolver.File, root: System.fetch_env!("UPLOAD_DIR")}
 ```
 
-The wrapper resolves `:upload_dir` from app config on every request, which is correct, but the lookup is essentially free (`:persistent_term`-backed). The same pattern is used by `image_playground` to make the upload dir Docker-volume-mountable; see its `lib/image_playground_web/runtime_image_plug.ex`.
+The configuration is read and validated on each request, so a change to it applies from the next one. Pass `key:` to read a key other than `Image.Plug`, for instance to run two mounts with different configuration.
 
 ## Streaming HTTP sources
 
@@ -337,11 +319,27 @@ forward "/img", Image.Plug,
     {MyApp.S3Resolver,
      bucket: "my-app-uploads",
      region: "us-east-1",
-     credentials: &ExAws.Config.new/0,
+     credentials: &MyApp.S3Credentials.fetch/0,
      key_prefix: "originals/"}
 ```
 
-A request to `/img/cdn-cgi/image/width=600/cat.jpg` now signs and streams `s3://my-app-uploads/originals/cat.jpg` through libvips and returns a 600-wide WebP without ever buffering the source object in memory.
+The credentials are a named function, so the router can compile them into its options. With ExAws it reads the resolved configuration:
+
+```elixir
+defmodule MyApp.S3Credentials do
+  def fetch do
+    config = ExAws.Config.new(:s3)
+
+    %{
+      access_key_id: config.access_key_id,
+      secret_access_key: config.secret_access_key,
+      token: config[:security_token]
+    }
+  end
+end
+```
+
+A request to `/img/cdn-cgi/image/width=600/cat.jpg` now signs and streams `s3://my-app-uploads/originals/cat.jpg` through libvips and returns a JPEG at most 600 pixels wide (Cloudflare's default fit never enlarges) without ever buffering the source object in memory.
 
 ### A few production notes
 

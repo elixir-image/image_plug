@@ -4,7 +4,7 @@ defmodule Image.Plug.Provider.IIIF.URL do
   URL forms in `Plug.Conn.path_info` and returns a structured result
   the higher-level provider dispatches on.
 
-  Two forms are recognised:
+  Three forms are recognised:
 
   * `<mount>/<endpoint>/<identifier>/info.json` — the IIIF discovery
     document. Tagged `:info_json` in the result; the provider routes
@@ -13,6 +13,9 @@ defmodule Image.Plug.Provider.IIIF.URL do
   * `<mount>/<endpoint>/<identifier>/<region>/<size>/<rotation>/<quality>.<format>`
     — the standard image URL. Tagged `:image`; the provider hands the
     five option segments to `Image.Plug.Provider.IIIF.Options.parse/2`.
+
+  * `<mount>/<endpoint>/<identifier>` — the base URI. Tagged
+    `:base_uri`; the plug redirects it to the identifier's info.json.
 
   ### Configuration
 
@@ -30,7 +33,8 @@ defmodule Image.Plug.Provider.IIIF.URL do
   @typedoc """
   The recognised URL shape.
 
-  * `:kind` is `:image` or `:info_json`.
+  * `:kind` is `:image`, `:info_json` or `:base_uri` (a bare
+    identifier, which redirects to its info.json).
 
   * `:source` is the resolved `Image.Plug.Source` for the asset.
 
@@ -40,7 +44,7 @@ defmodule Image.Plug.Provider.IIIF.URL do
 
   """
   @type recognised :: %{
-          required(:kind) => :image | :info_json,
+          required(:kind) => :image | :info_json | :base_uri,
           required(:source) => Source.t(),
           optional(:options_segments) => {String.t(), String.t(), String.t(), String.t()}
         }
@@ -117,14 +121,12 @@ defmodule Image.Plug.Provider.IIIF.URL do
     end
   end
 
-  defp dispatch([_identifier]) do
-    # Bare identifier — the spec mandates a 303 redirect to info.json.
-    # Not yet implemented; reject with a hint.
-    {:error,
-     Error.new(
-       :malformed_url,
-       "IIIF bare-identifier requests should redirect to info.json (not yet implemented)"
-     )}
+  # Bare identifier (the base URI) — the spec has it redirect to
+  # info.json.
+  defp dispatch([identifier]) do
+    with {:ok, source} <- build_source(identifier) do
+      {:ok, %{kind: :base_uri, source: source}}
+    end
   end
 
   defp dispatch(_segments) do

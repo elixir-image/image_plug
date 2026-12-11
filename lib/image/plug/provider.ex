@@ -36,9 +36,10 @@ defmodule Image.Plug.Provider do
     source unchanged.
 
   * `{:info, info_kind, source}` — the request is for a metadata
-    document (currently only `:iiif_image_info` for the IIIF Image
-    API 3.0 `info.json`). The plug builds the document by reading
-    the source's dimensions and serialises as JSON.
+    document. For `:iiif_image_info`, the IIIF Image API 3.0
+    `info.json`, the plug builds the document by reading the source's
+    dimensions and serialises it as JSON. For `:iiif_base_uri`, a
+    bare IIIF identifier, it redirects to that `info.json`.
 
   * `:skip` — the request is not addressed to this plug (its URL
     matches none of the provider's recognised shapes). The plug
@@ -49,7 +50,7 @@ defmodule Image.Plug.Provider do
     an image request but are malformed.
 
   """
-  @type info_kind :: :iiif_image_info
+  @type info_kind :: :iiif_image_info | :iiif_base_uri
 
   @type result ::
           {:pipeline, Pipeline.t(), Source.t()}

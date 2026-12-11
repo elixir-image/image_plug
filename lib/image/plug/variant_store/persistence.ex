@@ -19,15 +19,15 @@ defmodule Image.Plug.VariantStore.Persistence do
 
   ### Configuration
 
-  Configure on the ETS variant store:
+  Configure it for the ETS variant store the application starts:
 
-      plug Image.Plug,
-        ...
-        variant_store: {Image.Plug.VariantStore.ETS, [
-          persistence:
-            {Image.Plug.VariantStore.Persistence.File,
-             path: "/var/lib/image_plug/variants.json"}
-        ]}
+      # config/runtime.exs
+      config :image_plug, :variant_persistence,
+        {Image.Plug.VariantStore.Persistence.File,
+         path: "/var/lib/image_plug/variants.json"}
+
+  A host that starts the store itself gives the same value as the
+  `:persistence` option of `Image.Plug.VariantStore.ETS.child_spec/1`.
 
   ### Persistable variants
 

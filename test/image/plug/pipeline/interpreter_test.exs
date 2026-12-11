@@ -619,6 +619,26 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert oriented_size(imgix, "w=50&orient=8") == {50, 150}
     end
 
+    # Inferring the missing side rounds it (666 × 0.4 = 266.4 → 266), and
+    # fitting the rounded box made the height bind: 399×266.
+    test "a box with one side given is fitted by that side exactly" do
+      image = Image.new!(1000, 666, color: :red)
+
+      for {provider, options, expected} <- [
+            {Image.Plug.Provider.Cloudflare.Options, "width=400", {400, 266}},
+            {Image.Plug.Provider.Cloudflare.Options, "width=400,fit=contain", {400, 266}},
+            {Image.Plug.Provider.Cloudflare.Options, "width=400,fit=pad", {400, 266}},
+            {Image.Plug.Provider.Cloudflare.Options, "height=266", {399, 266}},
+            {Image.Plug.Provider.Imgix.Options, "w=400", {400, 266}},
+            {Image.Plug.Provider.Imgix.Options, "w=400&fit=max", {400, 266}}
+          ] do
+        {:ok, parsed} = provider.parse(options)
+        {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+        {:ok, resized} = Interpreter.execute(pipeline, image)
+        assert {Image.width(resized), Image.height(resized)} == expected, options
+      end
+    end
+
     test "Cloudflare with no fit keeps a smaller image at its size (scale-down)" do
       {:ok, pipeline} = Image.Plug.Provider.Cloudflare.Options.parse("width=1000,height=1000")
       {:ok, image} = Interpreter.execute(pipeline, Image.new!(800, 600))

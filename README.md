@@ -63,9 +63,9 @@ defmodule MyAppWeb.Endpoint do
 end
 ```
 
-Then a request to `https://example.com/img/cdn-cgi/image/width=600,fit=cover,format=auto/photos/sunset.jpg` resolves the source, runs the pipeline, content-negotiates the format (AVIF → WebP → JPEG fallback), and streams the result.
+Then a request to `https://example.com/img/cdn-cgi/image/width=600,fit=cover,format=auto/photos/sunset.jpg` resolves the source, runs the pipeline, content-negotiates the format (AVIF or WebP when the `Accept` header names it, otherwise the source's own format), and streams the result.
 
-`Image.Plug` claims only requests under the provider's `:mount` (plus, for Cloudflare, `/cdn-cgi/image/` URLs at the root). **Every other request passes through untouched** to the rest of the endpoint pipeline, so it is safe to place `plug Image.Plug` ahead of `plug MyAppWeb.Router` — your normal routes are unaffected. Give the provider a `:mount` prefix so it only intercepts image URLs. See the [usage guide](https://hexdocs.pm/image_plug/usage.html#mounting-in-phoenix) for the full routing rules.
+`Image.Plug` claims only image URLs under the provider's `:mount`; for Cloudflare that means URLs carrying its `cdn-cgi/image` marker or hosted account hash below the mount, here `/img/cdn-cgi/image/...`. **Every other request passes through untouched** to the rest of the endpoint pipeline, so it is safe to place `plug Image.Plug` ahead of `plug MyAppWeb.Router` — your normal routes are unaffected. Give the provider a `:mount` prefix so it only intercepts image URLs. See the [usage guide](https://hexdocs.pm/image_plug/usage.html#mounting-in-phoenix) for the full routing rules.
 
 ## Variants
 
@@ -143,6 +143,7 @@ Bodies use the canonical JSON shape `{"name": ..., "options": ..., "metadata": {
 | `:renderer` | `Image.Plug.Renderer` | The `Image.Plug.Renderer` that runs this mount's renders. |
 | `:derivative_cache` | `nil` | `{module, opts}` for an `Image.Plug.DerivativeCache` that answers repeat requests without libvips. |
 | `:telemetry_prefix` | `[:image_plug]` | Atom list prepended to telemetry event names. |
+| `:signing` | `nil` | `%{keys: [...], required?: boolean}` to verify HMAC-signed URLs; see the [usage guide](https://hexdocs.pm/image_plug/usage.html#signed-urls). |
 
 The provider's own options (passed in the `{module, opts}` tuple) include the mount path. Set `mount:` to the path prefix `Image.Plug` should serve — for example `{Image.Plug.Provider.Cloudflare, mount: "/img"}`. When mounted in a Phoenix endpoint ahead of your router, requests outside that prefix pass through to the router untouched; see [Mounting in Phoenix](https://hexdocs.pm/image_plug/usage.html#mounting-in-phoenix).
 
@@ -178,13 +179,15 @@ With `runtime: false`, also list `Image.Plug.VariantStore.ETS` (it owns the vari
 
 * `:render_error_image` — generates a 400×300 PNG placeholder with the error tag and message painted on. Returns 200 so the broken image still renders visibly in browsers. `Cache-Control: no-store`.
 
-* `:fallback_to_source` — re-encodes the loaded source image in its source format, under the request's metadata policy (`:copyright` unless the URL chose otherwise), and streams it. Logs the failure at `:error`. Returns 200 with `x-image-plug-error: <tag>` and `Cache-Control: no-store`. Falls through to `:status_text` if the source itself failed to load.
+* `:fallback_to_source` — re-encodes the loaded source image in its source format, under the request's metadata policy (`:copyright` unless the URL chose otherwise), and streams it. Logs the failure at `:error`. Returns 200 with `x-image-plug-error: <tag>` and `Cache-Control: no-store`. Answers as `:status_text` when there is no loaded source to fall back to: a URL that does not parse, or a source that fails to load.
 
 * `:status_text` — text/plain body, status code mapped from the error tag (`Image.Plug.Error.status/1`), `x-image-plug-error` header.
 
 * `:raise` — propagate the error.
 
 * `{:status, code}` — use the given status code with a text body.
+
+A request refused for its size or its time budget (413, 503, 504) gets a `:status_text` response under either `:render_error_image` or `:fallback_to_source`, so the refusal reaches the client and caches.
 
 ## Telemetry
 

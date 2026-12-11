@@ -144,9 +144,37 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
       assert %Ops.Rotate{angle: 45.5} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
     end
 
-    test "!90 (mirror-then-rotate) — angle parsed; mirror dropped" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "!90", "default.jpg")
-      assert %Ops.Rotate{angle: 90} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+    test "!N mirrors and then rotates: a rotation of 360 - N, then a horizontal flip" do
+      orientation_ops = fn rotation ->
+        {:ok, %Pipeline{ops: ops}} = parse("full", "max", rotation, "default.jpg")
+        Enum.filter(ops, &(match?(%Ops.Rotate{}, &1) or match?(%Ops.Flip{}, &1)))
+      end
+
+      assert [%Ops.Rotate{angle: 270}, %Ops.Flip{direction: :horizontal}] =
+               orientation_ops.("!90")
+
+      assert [%Ops.Flip{direction: :horizontal}] = orientation_ops.("!0")
+      assert [%Ops.Rotate{angle: 337.5}, %Ops.Flip{}] = orientation_ops.("!22.5")
+
+      assert {:error, %{tag: :malformed_url}} = parse("full", "max", "!!90", "default.jpg")
+    end
+
+    test "!90 renders as a mirror followed by a quarter turn clockwise" do
+      # Left half red, right half blue, 40×20.
+      image = Image.new!(40, 20, color: :red)
+      image = Image.Draw.rect!(image, 20, 0, 20, 20, color: :blue)
+
+      {:ok, parsed} = parse("full", "max", "!90", "default.png")
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, rendered} = Image.Plug.Pipeline.Interpreter.execute(pipeline, image)
+
+      {:ok, expected} = Image.flip(image, :horizontal)
+      {:ok, expected} = Image.rotate(expected, 90)
+
+      assert {Image.width(rendered), Image.height(rendered)} == {20, 40}
+
+      assert {:ok, +0.0} =
+               Image.compare(rendered, expected) |> then(fn {:ok, m, _} -> {:ok, m} end)
     end
 
     test "out-of-range angle → malformed_url" do

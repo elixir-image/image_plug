@@ -16,7 +16,7 @@ We do not currently target Level 3 (which adds more granular size syntax and per
 | --- | --- | --- | --- |
 | `<prefix>/<id>/<region>/<size>/<rotation>/<quality>.<format>` | ✅ | ✅ | The standard image-request URL. All five segments required. |
 | `<prefix>/<id>/info.json` | ✅ | ✅ | The Image Information document. Returned as `application/ld+json`. |
-| `<prefix>/<id>` (bare identifier) | ✅ (303 redirect to info.json) | ⚠️ | Currently rejected with `:malformed_url`. Roadmap: add the 303. |
+| `<prefix>/<id>` (bare identifier) | ✅ (303 redirect to info.json) | ✅ | Answered with `303 See Other` to `<prefix>/<id>/info.json`, as `info.json`'s `baseUriRedirect` feature promises. |
 
 The `<prefix>` segment is fully configurable via the `:endpoint` option — `"iiif/3"` (default), `"image"`, `""` (mount-root), or anything else. The plug's outer mount path is also stripped before recognition via the `:mount` option.
 
@@ -49,7 +49,7 @@ The `<prefix>` segment is fully configurable via the `:endpoint` option — `"ii
 | `0` | ✅ | Dropped by the normaliser. |
 | Integer `1`–`360` | ✅ | `Ops.Rotate{angle: n}` (integer preserved). |
 | Float `0.0`–`360.0` | ✅ | `Ops.Rotate{angle: n}` (float preserved). |
-| `!N` (mirror-then-rotate) | ⚠️ | The angle parses correctly but the leading mirror is silently dropped — there is no `Mirror` op in the IR yet. Roadmap. |
+| `!N` (mirror-then-rotate) | ✅ | Mirrored horizontally, then rotated by N, as the spec orders them. |
 
 Rotation applies to the image turned upright from its EXIF orientation: every source is oriented before any transform runs.
 
@@ -114,17 +114,27 @@ These are non-blocking for image-rendering clients but block heavyweight viewers
 
 ## Mounting the IIIF provider
 
+In an endpoint, ahead of the router, the provider's default `:endpoint` of `"iiif/3"` serves `/iiif/3/<id>/...`:
+
 ```elixir
-forward "/iiif/3", Image.Plug,
+plug Image.Plug,
   provider: {Image.Plug.Provider.IIIF, []},
   source_resolver: {Image.Plug.SourceResolver.File, root: "/var/lib/iiif"}
 ```
 
-Or with a custom endpoint path:
+A router's `forward` strips its own path before `Image.Plug` sees the request, so set `:endpoint` to what is left. This serves `/iiif/3/<id>/...` too:
+
+```elixir
+forward "/iiif/3", Image.Plug,
+  provider: {Image.Plug.Provider.IIIF, endpoint: ""},
+  source_resolver: {Image.Plug.SourceResolver.File, root: "/var/lib/iiif"}
+```
+
+And this serves `/imageserver/iiif/3/<id>/...`:
 
 ```elixir
 forward "/imageserver", Image.Plug,
-  provider: {Image.Plug.Provider.IIIF, [endpoint: "iiif/3"]},
+  provider: {Image.Plug.Provider.IIIF, endpoint: "iiif/3"},
   source_resolver: {Image.Plug.SourceResolver.File, root: "/var/lib/iiif"}
 ```
 
@@ -133,10 +143,6 @@ The full source-resolver story (file, HTTP, S3, custom) is in [`sources.md`](sou
 ## Known gaps and roadmap
 
 * **`square` region as true centred-square** — needs source-aware computation in the parser, or a `:square` mode on `Ops.Crop`. Currently a `pct:0,0,100,100` fallback (whole image).
-
-* **`!N` mirror-then-rotate** — angle parses; mirror is silently dropped. Add an `Ops.Mirror` op or a flag on `Rotate`.
-
-* **`<id>` bare-identifier 303 redirect** — currently rejected with `:malformed_url`. Spec-required redirect to `<id>/info.json`.
 
 * **info.json `sizes` / `tiles` arrays** — needed for IIIF tile-pyramid clients (OpenSeadragon, Universal Viewer's pyramid mode).
 

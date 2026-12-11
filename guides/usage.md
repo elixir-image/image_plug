@@ -93,7 +93,7 @@ Place `Image.Plug` *after* `Plug.Static` (so static assets win when their paths 
 
 ### How requests are routed
 
-`Image.Plug` handles only the requests it recognises as image requests — those under the provider's configured `:mount` (and, for the Cloudflare provider, those carrying the `/cdn-cgi/image/` marker even at the mount root). **Every other request passes straight through untouched.** The rest of your endpoint pipeline — session, parsers, and finally `MyAppWeb.Router` — then handles your normal routes exactly as it would without `image_plug`. A request to `/`, `/users/42`, or `/api/...` never touches image processing.
+`Image.Plug` handles only the requests it recognises as image requests — those under the provider's configured `:mount` (for the Cloudflare provider, only those that also carry its `cdn-cgi/image` marker or hosted account hash). **Every other request passes straight through untouched.** The rest of your endpoint pipeline — session, parsers, and finally `MyAppWeb.Router` — then handles your normal routes exactly as it would without `image_plug`. A request to `/`, `/users/42`, or `/api/...` never touches image processing.
 
 This is what makes it safe to place `plug Image.Plug` at the top of a Phoenix endpoint, ahead of your router. Two rules follow:
 
@@ -243,21 +243,17 @@ The implicit `"public"` variant is always seeded (Cloudflare's "no transforms" d
 By default the ETS variant store is in-memory — variants disappear on restart unless they're seeded from `Application.get_env(:image_plug, :variants)`. To persist runtime CRUD changes (variants created/updated via `Image.Plug.put_variant/3` or the HTTP admin API), configure a persistence backend:
 
 ```elixir
-plug Image.Plug,
-  ...
-  variant_store: {Image.Plug.VariantStore.ETS, [
-    persistence: {
-      Image.Plug.VariantStore.Persistence.File,
-      path: "/var/lib/image_plug/variants.json"
-    }
-  ]}
+# config/runtime.exs
+config :image_plug, :variant_persistence,
+  {Image.Plug.VariantStore.Persistence.File,
+   path: "/var/lib/image_plug/variants.json"}
 ```
 
 What this does:
 
 * At application boot, before the application-env seeds run, the persistence backend's `load/1` callback hydrates the ETS table from disk.
 
-* After every successful `put` or `delete`, the backend's `write/4` callback writes the change through to the persistent store. Write-through, fire-and-forget — failures are logged at `:warn` but don't fail the originating CRUD call.
+* After every successful `put` or `delete`, the backend's `write/4` callback writes the change through to the persistent store. Write-through, fire-and-forget — failures are logged at `:warning` but don't fail the originating CRUD call.
 
 The shipped `Image.Plug.VariantStore.Persistence.File` backend is JSON-on-disk with atomic writes (write-temp-then-rename). Suitable for a few thousand variants. For larger or higher-write-rate workloads, write your own backend implementing `Image.Plug.VariantStore.Persistence` (`load/1` + `write/4`); a database-backed implementation is two callbacks plus your own ORM call.
 
@@ -299,13 +295,15 @@ The `:on_error` config value picks the policy:
 
 * `:render_error_image` — generates a 400×300 PNG placeholder with the error tag and message painted on. Returns 200 so the broken image renders visibly. `Cache-Control: no-store`. Best for development.
 
-* `:fallback_to_source` — re-encodes the loaded source image in its source format, under the request's metadata policy (`:copyright` unless the URL chose otherwise), and streams it. Logs the failure at `:error`. Returns 200 with `x-image-plug-error: <tag>` and `Cache-Control: no-store`. Falls through to `:status_text` if the source itself failed to load. Best for production: a transform bug doesn't break the page.
+* `:fallback_to_source` — re-encodes the loaded source image in its source format, under the request's metadata policy (`:copyright` unless the URL chose otherwise), and streams it. Logs the failure at `:error`. Returns 200 with `x-image-plug-error: <tag>` and `Cache-Control: no-store`. Answers as `:status_text` when there is no loaded source to fall back to: a URL that does not parse, or a source that fails to load. Best for production: a transform bug doesn't break the page.
 
 * `:status_text` — text/plain body, status code mapped from the error tag (`Image.Plug.Error.status/1`), `x-image-plug-error` header. Best for APIs / tests.
 
 * `:raise` — propagate the error. Useful in unit tests.
 
 * `{:status, code}` — use the given status code with a text body.
+
+A request refused for its size or its time budget (413, 503, 504) gets a `:status_text` response under either `:render_error_image` or `:fallback_to_source`, so the refusal reaches the client and caches.
 
 Error tags map to status codes via `Image.Plug.Error.status/1`: `:malformed_url`/`:invalid_option`/`:unknown_option` → 400, `:variant_not_found`/`:source_not_found` → 404, `:variant_already_exists` → 409, `:source_too_large` → 413, `:unsupported_*_format` → 415, `:source_fetch_error` → 502, `:overloaded` → 503, `:request_timeout` → 504.
 
@@ -458,7 +456,7 @@ libvips is C; image decode/encode work happens outside the BEAM heap. Two implic
 
 ### Source caching
 
-`image_plug` does *not* cache source bytes (only HTTP-level headers on transformed responses). For high-traffic same-source requests, put a CDN or a `Plug.Static`-style cache in front of `SourceResolver.HTTP`. v0.1 deliberately punts source caching to the host.
+`image_plug` does not cache source bytes: every render reads its source again. A derivative cache (below) answers repeated requests without reading the source at all; for many different transforms of the same remote source, put a CDN or a caching proxy in front of the origin `SourceResolver.HTTP` reads from.
 
 ### Per-derivative cache
 

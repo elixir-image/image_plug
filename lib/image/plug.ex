@@ -465,6 +465,23 @@ defmodule Image.Plug do
     end
   end
 
+  # A bare IIIF identifier, the image's base URI, redirects to its
+  # info.json (IIIF Image API 3.0 §2.2).
+  defp run_info(conn, :iiif_base_uri, _source, _options) do
+    location =
+      conn
+      |> Plug.Conn.request_url()
+      |> URI.parse()
+      |> Map.put(:query, nil)
+      |> URI.to_string()
+
+    conn
+    |> Plug.Conn.put_resp_header("location", location <> "/info.json")
+    |> Plug.Conn.put_resp_header("cache-control", "public, max-age=86400")
+    |> Plug.Conn.send_resp(303, "")
+    |> then(&{:ok, &1})
+  end
+
   # The size of the image once it is turned upright from its EXIF
   # orientation, as every render sees it: orientations 5 to 8 are a
   # quarter turn, which swaps the width and height.
@@ -572,19 +589,15 @@ defmodule Image.Plug do
     max(deadline - System.monotonic_time(:millisecond), 0)
   end
 
-  # Picks the format the encoder will actually emit, used to compute
-  # a cache key that differs across negotiated outputs. Mirrors the
-  # encoder's own selection logic.
+  # The format the encoder will emit, for a cache key that differs
+  # across negotiated outputs. The encoder makes the same choice with
+  # the same function, so the key always matches the body.
   defp chosen_format(
          %Pipeline{output: %Image.Plug.Pipeline.Ops.Format{type: :auto}},
          accept,
          meta
        ) do
-    cond do
-      accepts_avif?(accept) -> :avif
-      accepts_webp?(accept) -> :webp
-      true -> format_from_meta(meta)
-    end
+    Image.Plug.Pipeline.Encoder.auto_format(accept, Map.get(meta, :content_type))
   end
 
   defp chosen_format(
@@ -593,26 +606,6 @@ defmodule Image.Plug do
          _meta
        ),
        do: type
-
-  defp accepts_avif?(accept) do
-    Image.Plug.Capabilities.avif_write?() and is_binary(accept) and
-      String.contains?(accept, "image/avif")
-  end
-
-  defp accepts_webp?(accept) do
-    is_binary(accept) and
-      (String.contains?(accept, "image/webp") or String.contains?(accept, "image/*") or
-         String.contains?(accept, "*/*"))
-  end
-
-  defp format_from_meta(meta) do
-    case Map.get(meta, :content_type, "image/jpeg") do
-      "image/png" -> :png
-      "image/webp" -> :webp
-      "image/avif" -> :avif
-      _ -> :jpeg
-    end
-  end
 
   defp normalise_encode({:ok, body, content_type}), do: {:ok, body, content_type, []}
 

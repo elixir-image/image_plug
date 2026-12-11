@@ -97,14 +97,14 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
 | `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border. Per-side border not supported in ImageKit's grammar. |
 | `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
-| `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented in v0.1. |
+| `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented. |
 
 ### Overlays
 
 | Key | Status | Notes |
 | --- | --- | --- |
 | `oi-<image-path>` | ⚠️ | Single-layer base form supported; the path is resolved through the configured `SourceResolver`. ImageKit's nested overlay syntax (`l-image,i-<path>,...,l-end`) is not implemented. |
-| `ot-<text>` | ❌ | Text overlays not implemented in v0.1. |
+| `ot-<text>` | ❌ | Text overlays not implemented. |
 | `obg-<color>` | ❌ | Overlay-background not implemented. |
 
 ### Misc

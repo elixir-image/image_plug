@@ -5,11 +5,11 @@ defmodule Image.Plug.Application do
 
   @impl true
   def start(_type, _args) do
-    seeds = Application.get_env(:image_plug, :variants, [])
-
+    # The variant store reads `config :image_plug, :variants` and
+    # `:variant_persistence` itself.
     children =
       [
-        {Image.Plug.VariantStore.ETS.Server, [seed: seeds]},
+        Image.Plug.VariantStore.ETS,
         Image.Plug.Renderer
       ] ++ derivative_cache_janitor()
 

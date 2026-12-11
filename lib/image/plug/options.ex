@@ -83,8 +83,10 @@ defmodule Image.Plug.Options do
     `Image.Plug.SourceResolver` implementation.
 
   * `:variant_store` — `{module, options}` for an
-    `Image.Plug.VariantStore` implementation. Defaults to
-    `{Image.Plug.VariantStore.ETS, []}`.
+    `Image.Plug.VariantStore` implementation, the options given to it
+    on each call. Defaults to `{Image.Plug.VariantStore.ETS, []}`.
+    Variant persistence is configured on the store's process, not
+    here; see `Image.Plug.VariantStore.ETS`.
 
   * `:on_error` — error policy atom or `{:status, code}` tuple.
     Defaults to `:auto`.
@@ -157,6 +159,8 @@ defmodule Image.Plug.Options do
       Keyword.get(options, :variant_store, {Image.Plug.VariantStore.ETS, []})
       |> normalise_module!(:variant_store)
 
+    refute_store_persistence!(store_opts)
+
     {cache_mod, cache_opts} = derivative_cache!(Keyword.get(options, :derivative_cache))
 
     on_error = Keyword.get(options, :on_error, :auto)
@@ -215,6 +219,19 @@ defmodule Image.Plug.Options do
   defp renderer!(other) do
     raise ArgumentError,
           "Image.Plug: :renderer must be a renderer name (an atom), got: #{inspect(other)}"
+  end
+
+  # These options are given to the store on each call; persistence
+  # belongs to the process that owns the table, so it would be ignored.
+  defp refute_store_persistence!(store_options) do
+    if Keyword.has_key?(store_options, :persistence) do
+      raise ArgumentError,
+            "Image.Plug: :persistence is not a :variant_store option; configure it with " <>
+              "`config :image_plug, :variant_persistence, {module, options}`, or give it to " <>
+              "`Image.Plug.VariantStore.ETS.child_spec/1` when you start the store yourself"
+    end
+
+    :ok
   end
 
   defp validate_signing!(nil), do: nil

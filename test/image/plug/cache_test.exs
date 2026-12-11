@@ -56,6 +56,24 @@ defmodule Image.Plug.CacheTest do
   end
 
   describe "compute/4" do
+    test "Cache-Control: the resolver's own, then immutable for an immutable source, then the default" do
+      pipeline = Image.Plug.Pipeline.new(provider: Image.Plug.Provider.Cloudflare)
+
+      control = fn meta ->
+        Cache.compute(Map.put(meta, :etag_seed, "a"), pipeline, :jpeg).cache_control
+      end
+
+      assert control.(%{}) == "public, max-age=3600, stale-while-revalidate=86400"
+
+      assert control.(%{immutable?: false}) ==
+               "public, max-age=3600, stale-while-revalidate=86400"
+
+      assert control.(%{immutable?: true}) == "public, max-age=31536000, immutable"
+
+      assert control.(%{immutable?: true, cache_control: "private, max-age=60"}) ==
+               "private, max-age=60"
+    end
+
     test "gives the same ETag for the same inputs" do
       first = Cache.compute(@meta, pipeline(100), :webp)
       second = Cache.compute(@meta, pipeline(100), :webp)

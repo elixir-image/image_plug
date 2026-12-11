@@ -28,6 +28,16 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Variant persistence configured as documented was ignored. It now goes in `config :image_plug, :variant_persistence` or `ETS.child_spec/1`'s `:persistence`, and init refuses it among the `:variant_store` options.
+
+* A resolver's `immutable?: true` now gives `Cache-Control: public, max-age=31536000, immutable`; it was documented but did nothing.
+
+* IIIF: a bare identifier redirects to its `info.json` with a 303, and `!N` mirrors before rotating, as `info.json` already advertised.
+
+* `format=auto` chooses AVIF or WebP only when the `Accept` header names it, not for `image/*` or `*/*`, and the ETag now always names the format the body is in; a derivative cache could serve AVIF to a client that asked for WebP.
+
+* A resize given one side lands on it exactly: `width=400` of a 1000×666 image gave 399×266 for the contain, scale-down and pad fits.
+
 * ImageKit `cm-pad_extract` never scales, with the new `:pad_extract` fit: it pads where the image is smaller than the box and cuts where it is larger.
 
 * Sources and overlays are turned upright from their EXIF orientation before any op, as the CDNs do; a resize of a rotated photo came out at the wrong size. Cloudinary `a_ignore` and imgix `orient` (and `or`) override it, and IIIF `info.json` reports the upright size.

@@ -31,6 +31,14 @@ defmodule Image.Plug.VariantStore.ETS do
 
   * a complete `Image.Plug.Variant` struct.
 
+  Variants can be kept across restarts with a persistence backend,
+  configured the same way:
+
+      # config/runtime.exs
+      config :image_plug, :variant_persistence,
+        {Image.Plug.VariantStore.Persistence.File,
+         path: "/var/lib/image_plug/variants.json"}
+
   The implicit `"public"` variant is always seeded and represents
   Cloudflare's default "no transforms" behaviour. It can be overridden
   by adding an explicit `"public"` entry to the seeds.
@@ -49,7 +57,10 @@ defmodule Image.Plug.VariantStore.ETS do
   starts it in its own supervision tree with `child_spec/1`:
 
       children = [
-        Image.Plug.VariantStore.ETS,
+        {Image.Plug.VariantStore.ETS,
+         persistence:
+           {Image.Plug.VariantStore.Persistence.File,
+            path: "/var/lib/image_plug/variants.json"}},
         {Image.Plug.Renderer, max_concurrency: 8},
         MyAppWeb.Endpoint
       ]
@@ -78,6 +89,11 @@ defmodule Image.Plug.VariantStore.ETS do
   * `:seed` — the variants to load at start, in the shape described
     above. Defaults to `config :image_plug, :variants`.
 
+  * `:persistence` — `{module, options}` for an
+    `Image.Plug.VariantStore.Persistence` backend that loads the
+    variants at start and saves each change. Defaults to
+    `config :image_plug, :variant_persistence`, or none.
+
   ### Returns
 
   * A `t:Supervisor.child_spec/0`.
@@ -93,6 +109,9 @@ defmodule Image.Plug.VariantStore.ETS do
   def child_spec(options \\ []) do
     options
     |> Keyword.put_new_lazy(:seed, fn -> Application.get_env(:image_plug, :variants, []) end)
+    |> Keyword.put_new_lazy(:persistence, fn ->
+      Application.get_env(:image_plug, :variant_persistence)
+    end)
     |> Image.Plug.VariantStore.ETS.Server.child_spec()
   end
 

@@ -64,6 +64,18 @@ defmodule Image.PlugTest do
       end
     end
 
+    test "refuses :persistence among the :variant_store options, where it would be ignored" do
+      assert_raise ArgumentError, ~r/:variant_persistence/, fn ->
+        Image.Plug.init(
+          provider: {StubProvider, []},
+          source_resolver: {StubResolver, []},
+          variant_store:
+            {Image.Plug.VariantStore.ETS,
+             persistence: {Image.Plug.VariantStore.Persistence.File, path: "/tmp/v.json"}}
+        )
+      end
+    end
+
     test "rejects an invalid :on_error value" do
       assert_raise ArgumentError, ~r/:on_error/, fn ->
         Image.Plug.init(
@@ -565,6 +577,40 @@ defmodule Image.PlugTest do
       [etag_a] = Plug.Conn.get_resp_header(conn_a, "etag")
       [etag_b] = Plug.Conn.get_resp_header(conn_b, "etag")
       assert etag_a == etag_b
+    end
+
+    # The ETag (and the derivative-cache key) must name the format the
+    # body is in, or a cache serves one client's format to another.
+    test "format=auto: requests share an ETag exactly when their bodies share a format" do
+      options = build_options()
+
+      responses =
+        for accept <- [
+              "image/avif,image/webp,*/*",
+              "image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
+              "image/webp",
+              "*/*",
+              "image/*",
+              "image/jpeg"
+            ] do
+          conn =
+            conn(:get, "/cdn-cgi/image/width=100,format=auto/sample.jpg")
+            |> Plug.Conn.put_req_header("accept", accept)
+            |> Image.Plug.call(options)
+
+          [etag] = Plug.Conn.get_resp_header(conn, "etag")
+          [content_type] = Plug.Conn.get_resp_header(conn, "content-type")
+          {accept, content_type, etag}
+        end
+
+      for {_, type_a, etag_a} <- responses, {_, type_b, etag_b} <- responses do
+        assert type_a == type_b == (etag_a == etag_b)
+      end
+
+      types = Map.new(responses, fn {accept, type, _etag} -> {accept, type} end)
+      assert types["image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"] == "image/webp"
+      assert types["*/*"] == "image/jpeg"
+      assert types["image/*"] == "image/jpeg"
     end
   end
 

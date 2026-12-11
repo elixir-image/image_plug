@@ -69,6 +69,55 @@ defmodule Image.Plug.VariantStore.Persistence.FileTest do
       GenServer.stop(pid_b)
     end
 
+    # The form a host uses when it owns the store, and the one the
+    # application uses with `config :image_plug, :variant_persistence`.
+    test "the store started from ETS.child_spec/1 persists across a restart", %{path: path} do
+      start = fn suffix ->
+        table = :"persist_spec_#{suffix}_#{System.unique_integer([:positive])}"
+
+        spec =
+          Image.Plug.VariantStore.ETS.child_spec(
+            name: table,
+            table: table,
+            persistence: {FilePersistence, path: path}
+          )
+
+        pid = start_supervised!(spec)
+        {pid, table}
+      end
+
+      {pid_a, table_a} = start.(:a)
+
+      {:ok, _} =
+        Image.Plug.put_variant("hero", "width=1600,format=auto", server: table_a, table: table_a)
+
+      :ok = stop_supervised(table_a)
+      refute Process.alive?(pid_a)
+
+      {_pid_b, table_b} = start.(:b)
+      assert {:ok, variant} = Image.Plug.get_variant("hero", table: table_b, server: table_b)
+      assert variant.options == "width=1600,format=auto"
+    end
+
+    test "ETS.child_spec/1 takes its persistence from config :image_plug, :variant_persistence",
+         %{path: path} do
+      previous = Application.get_env(:image_plug, :variant_persistence)
+      Application.put_env(:image_plug, :variant_persistence, {FilePersistence, path: path})
+
+      on_exit(fn ->
+        if is_nil(previous) do
+          Application.delete_env(:image_plug, :variant_persistence)
+        else
+          Application.put_env(:image_plug, :variant_persistence, previous)
+        end
+      end)
+
+      %{start: {_module, _function, [options]}} =
+        Image.Plug.VariantStore.ETS.child_spec(name: :spec_only, table: :spec_only)
+
+      assert options[:persistence] == {FilePersistence, path: path}
+    end
+
     test "delete also persists", %{path: path} do
       table = :"persist_delete_#{System.unique_integer([:positive])}"
       server = :"#{table}_server"

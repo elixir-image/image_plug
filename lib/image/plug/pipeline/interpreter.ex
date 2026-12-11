@@ -12,6 +12,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Ops
 
+  # libvips' largest coordinate, which it uses itself for the side of a
+  # thumbnail box that is not constrained.
+  @unbounded 10_000_000
+
+  # Fits that keep the whole image inside the box.
+  @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up]
+
   @doc """
   Runs the pipeline.
 
@@ -1009,6 +1016,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp thumbnail_request(%Ops.Resize{fit: :outside}, image, tw, th, _dimensions) do
     {width, height} = covering({Image.width(image), Image.height(image)}, {tw, th})
     {"#{width}x#{height}", [fit: :contain]}
+  end
+
+  # A box with one side given is fitted by that side alone. Inferring the
+  # other side rounds it, and the rounded side could bind instead: 400
+  # wide from 1000×666 would come out 399×266.
+  defp thumbnail_request(%Ops.Resize{fit: fit, height: nil} = resize, _image, tw, _th, _dims)
+       when fit in @fit_within do
+    {tw, [height: @unbounded] ++ thumbnail_options(resize)}
+  end
+
+  defp thumbnail_request(%Ops.Resize{fit: fit, width: nil} = resize, _image, _tw, th, _dims)
+       when fit in @fit_within do
+    {@unbounded, [height: th] ++ thumbnail_options(resize)}
   end
 
   defp thumbnail_request(resize, _image, _target_width, _target_height, dimensions) do

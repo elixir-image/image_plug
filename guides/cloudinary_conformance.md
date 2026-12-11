@@ -13,7 +13,7 @@ The reference is [Cloudinary's published transformation reference](https://cloud
 | `<host>/<account>/image/fetch/<transforms>/<https-url>` (web proxy) | ✅ | ✅ | Cloudinary accepts the absolute URL either fully percent-encoded or in the natural form (split across path segments); both work. Source kind is `:url`. |
 | `<host>/<account>/image/upload/s--<sig>--/<transforms>/<source>` (signed) | ✅ | ✅ | SHA-256 truncated to 32 url-safe-base64 characters. Wire-format-compatible with Cloudinary's hosted signed URLs. |
 | Eager / named / responsive transformations (`t_<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
-| Conditional transformations (`if_...`) | ✅ | ❌ | Out of scope for v0.1. |
+| Conditional transformations (`if_...`) | ✅ | ❌ | Not supported. |
 | Video / raw resource types | ✅ | ❌ | We're an image server. `<resource-type>` is parsed but only `image` is exercised. |
 
 ## Provider configuration
@@ -113,7 +113,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | Key | Status | Notes |
 | --- | --- | --- |
 | `l_<public-id>` | ⚠️ | Single-layer base form supported; the public-id is resolved through the configured `SourceResolver` as a path. Composite overlay positioning (`g_`/`x_`/`y_` per-overlay) is not implemented. |
-| `l_text:<font>:<text>` | ❌ | Text overlays not implemented in v0.1. |
+| `l_text:<font>:<text>` | ❌ | Text overlays not implemented. |
 | `u_<public-id>` | ❌ | Underlays not implemented. |
 
 ### Misc

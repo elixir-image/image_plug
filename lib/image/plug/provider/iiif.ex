@@ -43,9 +43,8 @@ defmodule Image.Plug.Provider.IIIF do
   * `<mount>/<endpoint>/<identifier>/info.json` — the discovery
     document. Handled by `Image.Plug.Provider.IIIF.InfoJson`.
 
-  * `<mount>/<endpoint>/<identifier>` — bare identifier; the spec
-    requires a `303 See Other` redirect to the info.json. Currently
-    returns `:malformed_url`; the redirect is on the roadmap.
+  * `<mount>/<endpoint>/<identifier>` — the base URI, answered with a
+    `303 See Other` redirect to its info.json, as the spec requires.
 
   ### Options
 
@@ -72,10 +71,6 @@ defmodule Image.Plug.Provider.IIIF do
     provider ships its own info doc, the computation is
     self-consistent.
 
-  * The mirror-then-rotate form (`!N`) parses into a `Rotate` op but
-    the leading mirror is silently dropped. A `Flip` op for that
-    case is on the roadmap.
-
   """
 
   @behaviour Image.Plug.Provider
@@ -101,6 +96,10 @@ defmodule Image.Plug.Provider.IIIF do
     # extracts width/height, and hands them to
     # `Image.Plug.Provider.IIIF.InfoJson.build/2`.
     {:ok, {:info, :iiif_image_info, source}}
+  end
+
+  defp build_result(%{kind: :base_uri, source: source}, _options) do
+    {:ok, {:info, :iiif_base_uri, source}}
   end
 
   defp build_result(%{kind: :image, options_segments: segments, source: source}, options) do

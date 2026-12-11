@@ -93,9 +93,9 @@ defmodule Image.Plug.Provider.IIIF.URLTest do
   end
 
   describe "rejection" do
-    test "bare identifier — spec says redirect to info.json (TODO)" do
+    test "bare identifier is the base URI, which redirects to info.json" do
       c = conn(["iiif", "3", "cat.jpg"])
-      assert {:error, %{tag: :malformed_url}} = URL.parse(c, [])
+      assert {:ok, %{kind: :base_uri, source: %{ref: "/cat.jpg"}}} = URL.parse(c, [])
     end
 
     test "wrong segment count — too few" do

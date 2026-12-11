@@ -114,6 +114,29 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       end
     end
 
+    test "auto_format/2 chooses only a format the Accept header names" do
+      avif =
+        if Image.Plug.Capabilities.avif_write?() do
+          :avif
+        else
+          :webp
+        end
+
+      for {accept, source, expected} <- [
+            {"image/avif,image/webp,*/*", "image/jpeg", avif},
+            # Safari before AVIF support: image/* must not choose AVIF.
+            {"image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5", "image/jpeg", :webp},
+            {"*/*", "image/jpeg", :jpeg},
+            {"image/*", "image/png", :png},
+            {nil, nil, :jpeg},
+            {"*/*", "image/gif", :png},
+            {"*/*", "image/svg+xml", :png},
+            {"*/*", "image/webp", :webp}
+          ] do
+        assert Encoder.auto_format(accept, source) == expected
+      end
+    end
+
     test "picks WebP when AVIF is not in Accept", %{image: image} do
       assert {:ok, _body, "image/webp"} =
                Encoder.encode(image, %Ops.Format{type: :auto},

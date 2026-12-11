@@ -62,21 +62,18 @@ The first request that invokes face detection downloads the YuNet ONNX weights (
 
 * In a container: configure via `:image_vision, :cache_dir` (typically a mounted volume — see the `image_playground` Dockerfile).
 
-The download happens once per cache directory. Subsequent requests load the model from `:persistent_term` and run inference on every face-aware request.
+The download happens once per cache directory. The first face-aware request loads the model into `image_vision`'s model registry, an ETS table its application supervises; later requests reuse it and only run inference.
 
 ## Wiring it into your app
 
-Add `:image_vision` and its ML stack to your dependencies:
+Add `:image_vision` and `:ortex`, the ONNX runtime its face detector runs on, to your dependencies. `:nx` and `:exla` come with `:image_vision`:
 
 ```elixir
 def deps do
   [
     {:image_plug, "~> 0.4"},
     {:image_vision, "~> 0.6"},
-    # image_vision's ML stack:
-    {:ortex, "~> 0.1"},
-    {:nx, "~> 0.12"},
-    {:exla, "~> 0.12"}
+    {:ortex, "~> 0.1"}
   ]
 end
 ```
@@ -97,6 +94,6 @@ Compare the bytes against the same URL with `gravity=center,face-zoom=0` (the de
 
 * `Image.FaceDetection` — the underlying detector in `image_vision`.
 
-* `image_components/guides/usage.md` — how to drive `face_zoom` through the `<.image>` Phoenix.Component.
+* [The `image_components` usage guide](https://hexdocs.pm/image_components/usage.html) — how to drive `face_zoom` through the `<.image>` Phoenix.Component.
 
 * `image_playground` — exercises this end-to-end with a slider per parameter.
