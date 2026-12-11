@@ -77,7 +77,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `bg-<hex>` | ✅ | Hex (with or without leading `#`). |
+| `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which is white without it. |
 | `e-blur-<n>` | ✅ | 0..2000; mapped to libvips sigma via `sigma = N / 100`. |
 | `e-sharpen-<n>` | ✅ | 0..100; `sigma = N / 10`. |
 | `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ⚠️ | Approximated by mapping the `<sigma>` component to libvips `Sharpen` sigma; the radius/amount/threshold tweaks are not modelled. |

@@ -187,9 +187,21 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
       Pipeline.new(provider: Image.Plug.Provider.Cloudflare)
       |> Pipeline.put_output(acc.output)
       |> maybe_put_on_error(acc.on_error)
-      |> append_in_canonical_order(acc)
+      |> append_in_canonical_order(pad_background(acc))
 
     {:ok, pipeline}
+  end
+
+  # `background` also colours the padding of `fit=pad`, white without it.
+  defp pad_background(acc) do
+    %{acc | resize: Ops.Resize.put_background(acc.resize, background_color(acc))}
+  end
+
+  defp background_color(acc) do
+    case find_one(acc.appended, Ops.Background) do
+      %Ops.Background{color: color} -> color
+      nil -> nil
+    end
   end
 
   defp maybe_put_on_error(pipeline, nil), do: pipeline

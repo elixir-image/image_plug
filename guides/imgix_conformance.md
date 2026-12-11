@@ -72,7 +72,8 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `bg` | ✅ | Hex (with or without leading `#`). |
+| `bg` | ✅ | Hex `RGB`, `ARGB`, `RRGGBB` or `AARRGGBB` (alpha first, as imgix reads it), or a colour keyword. Fills transparency, and pads `fit=fill` and `fit=fillmax`. |
+| `fill=solid` / `fill-color` | ✅ | `fill-color` pads `fit=fill` and `fit=fillmax`, ahead of `bg`; `fill=solid` with no colour pads with transparency. With no colour at all imgix does not pad: `fill` acts as `clip` and `fillmax` as `max`. `fill=blur` and `fill=gen` are not supported. |
 | `blur` | ✅ | 0..2000; mapped to libvips sigma via `sigma = N / 100`. |
 | `sharp` | ✅ | 0..100; `sigma = N / 10`. |
 | `bri` / `con` / `sat` / `gam` | ✅ | -100..100 mapped to multiplier `1.0 + N/100`. |

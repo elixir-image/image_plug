@@ -28,6 +28,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Padding takes the background colour (`background`, `b_`, `bg-`, `bg`, imgix `fill-color`) and each CDN's default; it was always white. imgix `fill` pads only with a colour, as imgix does.
+
+* imgix 4- and 8-digit hex colours are read alpha first, and ImageKit's `RRGGBBnn` as a percentage opacity.
+
 * Variant persistence configured as documented was ignored. It now goes in `config :image_plug, :variant_persistence` or `ETS.child_spec/1`'s `:persistence`, and init refuses it among the `:variant_store` options.
 
 * A resolver's `immutable?: true` now gives `Cache-Control: public, max-age=31536000, immutable`; it was documented but did nothing.

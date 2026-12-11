@@ -29,6 +29,11 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   and padding added in each it is smaller. `:pad` enlarges a smaller
   image before padding.
 
+  The padding of the four pad fits is `:background`: `nil` for white,
+  `:transparent`, or a colour in any form `Image.Pixel.to_pixel/2`
+  accepts. A colour with transparency adds an alpha band to an image
+  that has none.
+
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
 
@@ -92,7 +97,8 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           upscale?: boolean(),
           dpr: pos_integer(),
           face_zoom: float(),
-          size_pct: nil | number()
+          size_pct: nil | number(),
+          background: nil | :transparent | String.t()
         }
 
   defstruct width: nil,
@@ -109,5 +115,78 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
             # `pct:N` size form maps to this field, and the URL builder
             # emits `pct:N` when `size_pct` is set and dimensions are
             # nil.
-            size_pct: nil
+            size_pct: nil,
+            # The padding colour of the pad fits; `nil` is white.
+            background: nil
+
+  @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
+
+  @doc """
+  Returns whether a resize pads the image to its box, so that its
+  `:background` is drawn.
+
+  ### Arguments
+
+  * `resize` is an `Image.Plug.Pipeline.Ops.Resize`.
+
+  ### Returns
+
+  * `true` for the `:pad`, `:pad_scale_down`, `:pad_unscaled` and
+    `:pad_extract` fits, or
+
+  * `false` otherwise.
+
+  ### Examples
+
+      iex> Image.Plug.Pipeline.Ops.Resize.pad?(%Image.Plug.Pipeline.Ops.Resize{fit: :pad})
+      true
+
+      iex> Image.Plug.Pipeline.Ops.Resize.pad?(%Image.Plug.Pipeline.Ops.Resize{fit: :cover})
+      false
+
+  """
+  @spec pad?(t()) :: boolean()
+  def pad?(%__MODULE__{fit: fit}) do
+    fit in @pad_fits
+  end
+
+  @doc """
+  Sets the padding colour of a resize that pads, and leaves any other
+  resize unchanged.
+
+  ### Arguments
+
+  * `resize` is an `Image.Plug.Pipeline.Ops.Resize`, or `nil`.
+
+  * `background` is `nil` for white, `:transparent`, or a colour.
+
+  ### Returns
+
+  * The resize, with `:background` set when `pad?/1` is true, or
+
+  * `nil` when `resize` is `nil`.
+
+  ### Examples
+
+      iex> resize = %Image.Plug.Pipeline.Ops.Resize{fit: :pad}
+      iex> Image.Plug.Pipeline.Ops.Resize.put_background(resize, "red").background
+      "red"
+
+      iex> resize = %Image.Plug.Pipeline.Ops.Resize{fit: :cover}
+      iex> Image.Plug.Pipeline.Ops.Resize.put_background(resize, "red").background
+      nil
+
+  """
+  @spec put_background(t() | nil, nil | :transparent | String.t()) :: t() | nil
+  def put_background(nil, _background) do
+    nil
+  end
+
+  def put_background(%__MODULE__{} = resize, background) do
+    if pad?(resize) do
+      %{resize | background: background}
+    else
+      resize
+    end
+  end
 end

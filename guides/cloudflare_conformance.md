@@ -64,7 +64,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `background` | ✅ | Hex (`#rgb`/`#rrggbb`/`#rrggbbaa`), CSS name, `rgb()` / `rgba()`. Forwarded verbatim to `Image.flatten/2`. |
+| `background` | ✅ | Hex (`#rgb`/`#rrggbb`/`#rrggbbaa`), CSS name, `rgb()` / `rgba()`. Fills transparency, and the padding of `fit=pad`, which is white without it. |
 | `blur` | ✅ | `0..250` mapped to a libvips Gaussian sigma via `sigma = N / 2` (matches the Sharp project's mapping). Out-of-range values clamp. |
 | `sharpen` | ✅ | `0..10` mapped to a libvips sigma. |
 | `brightness` | ✅ | Multiplier; 1.0 is a no-op. |

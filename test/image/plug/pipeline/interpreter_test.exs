@@ -491,13 +491,64 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
       {:ok, image} = Interpreter.execute(pipeline, Image.new!(width, height, color: :green))
 
-      {:ok, content} =
-        Image.trim(Image.flatten!(image, background: :white),
-          background: [255, 255, 255],
-          threshold: 40
-        )
+      # The padding is whatever colour the corner holds.
+      flattened = Image.flatten!(image, background: :white)
+      corner = Image.get_pixel!(flattened, 0, 0)
+      # An unpadded image is all content: nothing to trim.
+      content =
+        case Image.trim(flattened, background: corner, threshold: 40) do
+          {:ok, trimmed} -> trimmed
+          {:error, %Image.Error{reason: :nothing_to_trim}} -> flattened
+        end
 
       {{Image.width(image), Image.height(image)}, {Image.width(content), Image.height(content)}}
+    end
+
+    # Measured on the live CDNs (2026-12-11): the corner pixel of a
+    # 600×600 image padded to 1200×1000.
+    test "padding takes each CDN's background colour and default" do
+      image = Image.new!(600, 600, color: :blue)
+
+      corner = fn provider, options ->
+        {:ok, parsed} = provider.parse(options)
+        {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+        {:ok, padded} = Interpreter.execute(pipeline, image)
+        {{Image.width(padded), Image.height(padded)}, Image.get_pixel!(padded, 2, 2)}
+      end
+
+      cloudflare = Image.Plug.Provider.Cloudflare.Options
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+      image_kit = Image.Plug.Provider.ImageKit.Options
+      imgix = Image.Plug.Provider.Imgix.Options
+      box = {1200, 1000}
+
+      assert corner.(cloudflare, "width=1200,height=1000,fit=pad,background=red") ==
+               {box, [255, 0, 0]}
+
+      assert corner.(cloudflare, "width=1200,height=1000,fit=pad") == {box, [255, 255, 255]}
+
+      assert corner.(cloudinary, "w_1200,h_1000,c_pad,b_red") == {box, [255, 0, 0]}
+      assert corner.(cloudinary, "w_1200,h_1000,c_mpad,b_rgb:FF0000") == {box, [255, 0, 0]}
+      assert corner.(cloudinary, "w_1200,h_1000,c_pad") == {box, [0, 0, 0, 0]}
+
+      assert corner.(image_kit, "w-1200,h-1000,cm-pad_resize,bg-FF0000") == {box, [255, 0, 0]}
+
+      assert corner.(image_kit, "w-1200,h-1000,cm-pad_resize,bg-FF000050") ==
+               {box, [255, 0, 0, 128]}
+
+      assert corner.(image_kit, "w-1200,h-1000,cm-pad_resize") == {box, [255, 255, 255]}
+
+      assert corner.(imgix, "w=1200&h=1000&fit=fill&bg=FF0000") == {box, [255, 0, 0]}
+      assert corner.(imgix, "w=1200&h=1000&fit=fill&bg=80FF0000") == {box, [255, 0, 0, 128]}
+
+      assert corner.(imgix, "w=1200&h=1000&fit=fill&bg=FF0000&fill-color=00FF00") ==
+               {box, [0, 255, 0]}
+
+      assert corner.(imgix, "w=1200&h=1000&fit=fill&fill=solid") == {box, [0, 0, 0, 0]}
+
+      # Without a colour imgix does not pad: fill is clip and fillmax is max.
+      assert corner.(imgix, "w=1200&h=1000&fit=fill") == {{1000, 1000}, [0, 0, 255]}
+      assert corner.(imgix, "w=1200&h=1000&fit=fillmax") == {{600, 600}, [0, 0, 255]}
     end
 
     test "Cloudinary c_mfit enlarges to fit only an image smaller than the box" do
@@ -532,7 +583,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {"w=3000&h=500", {3000, 500}, {667, 500}},
             {"w=400&h=3000", {400, 3000}, {400, 300}}
           ] do
-        assert padded_size(imgix, box <> "&fit=fillmax", {2560, 1920}) == {canvas, content}
+        assert padded_size(imgix, box <> "&fit=fillmax&bg=FF0000", {2560, 1920}) ==
+                 {canvas, content}
       end
     end
 

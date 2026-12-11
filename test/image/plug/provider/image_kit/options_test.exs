@@ -183,6 +183,16 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     test "bg adds # if missing and emits Background op" do
       assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#ff0000"}]}} =
                Options.parse("bg-ff0000")
+
+      # The last two of eight digits are the opacity as a percentage.
+      for {value, color} <- [{"FF000050", "#FF000080"}, {"FF000099", "#FF0000FC"}, {"red", "red"}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Background{color: ^color}]}} =
+                 Options.parse("bg-" <> value)
+      end
+
+      for value <- ["F00", "FF0000FF"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("bg-" <> value)
+      end
     end
   end
 
@@ -311,7 +321,9 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   describe "round-trip canonical ordering" do
     test "rotate -> resize -> background -> border -> adjust -> sharpen -> blur" do
       {:ok, pipeline} =
-        Options.parse("e-blur-200,e-sharpen-20,e-contrast,b-2_fff,bg-000,w-200,cm-extract,rt-90")
+        Options.parse(
+          "e-blur-200,e-sharpen-20,e-contrast,b-2_fff,bg-000000,w-200,cm-extract,rt-90"
+        )
 
       kinds = Enum.map(pipeline.ops, & &1.__struct__)
 

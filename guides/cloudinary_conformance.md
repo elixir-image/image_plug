@@ -81,7 +81,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. |
+| `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. Fills transparency, and the padding of `c_pad`, `c_lpad` and `c_mpad`, which is transparent without it (white in a JPEG), as Cloudinary does. `b_auto` is not supported. |
 | `e_blur:<n>` | ✅ | 0..2000; mapped to libvips sigma via `sigma = N / 100`. |
 | `e_sharpen:<n>` | ✅ | 0..100; `sigma = N / 10`. |
 | `e_brightness:<n>` / `e_contrast:<n>` / `e_saturation:<n>` / `e_gamma:<n>` | ✅ | -100..100 mapped to multiplier `1.0 + N/100`. |

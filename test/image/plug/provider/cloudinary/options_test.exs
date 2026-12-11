@@ -248,6 +248,13 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
+    test "b_auto is refused as unsupported" do
+      for value <- ["b_auto", "b_auto:border", "b_auto:predominant"] do
+        assert {:error, %Error{tag: :unsupported_option}} =
+                 Options.parse("w_100,h_100,c_pad," <> value)
+      end
+    end
+
     test "a_ignore keeps the pixels as stored, ignoring the EXIF orientation" do
       assert {:ok, %Pipeline{ops: [%Ops.Orientation{value: 1}]}} = Options.parse("a_ignore")
     end

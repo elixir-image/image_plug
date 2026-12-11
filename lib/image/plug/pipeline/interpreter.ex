@@ -16,6 +16,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # thumbnail box that is not constrained.
   @unbounded 10_000_000
 
+  # Fits that pad the image to the box.
+  @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
+
   # Fits that keep the whole image inside the box.
   @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up]
 
@@ -1162,21 +1165,45 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp clamp_offset(value, max) when value > max, do: max(max, 0)
   defp clamp_offset(value, _max), do: value
 
-  defp maybe_pad(%Ops.Resize{fit: fit}, image, width, height)
-       when fit in [:pad, :pad_scale_down, :pad_unscaled, :pad_extract] do
-    case Image.embed(image, width, height, background: :white) do
-      {:ok, _} = success ->
-        success
+  defp maybe_pad(%Ops.Resize{fit: fit, background: background}, image, width, height)
+       when fit in @pad_fits do
+    color = background || :white
 
-      {:error, reason} ->
-        {:error,
-         Error.new(:pipeline_failed, "Image.embed (pad) failed",
-           details: %{reason: format_reason(reason)}
-         )}
+    with {:ok, base} <- pad_base(image, color) do
+      case Image.embed(base, width, height, background: color) do
+        {:ok, _} = success ->
+          success
+
+        {:error, reason} ->
+          {:error,
+           Error.new(:pipeline_failed, "Image.embed (pad) failed",
+             details: %{reason: format_reason(reason)}
+           )}
+      end
     end
   end
 
   defp maybe_pad(_resize, image, _width, _height), do: {:ok, image}
+
+  # The image to pad: given an alpha band when the padding colour has
+  # transparency, which `Image.embed/4` keeps only on an image with one.
+  defp pad_base(image, color) do
+    with {:ok, with_alpha} <- ensure_layer_alpha(image),
+         {:ok, pixel} <- pad_pixel(with_alpha, color) do
+      if Image.has_alpha?(image) or List.last(pixel) == 255 do
+        {:ok, image}
+      else
+        {:ok, with_alpha}
+      end
+    end
+  end
+
+  defp pad_pixel(image, color) do
+    case Image.Pixel.to_pixel(image, color) do
+      {:ok, _pixel} = success -> success
+      {:error, reason} -> {:error, op_error("pad colour", reason)}
+    end
+  end
 
   # ---------- Pixel limit ----------
 

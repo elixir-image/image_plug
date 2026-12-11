@@ -241,9 +241,22 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.ImageKit)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(order_rotation(acc))
+      |> append_in_canonical_order(pad_background(order_rotation(acc)))
 
     {:ok, pipeline}
+  end
+
+  # `bg-` also colours the padding of `cm-pad_resize` and
+  # `cm-pad_extract`, white without it.
+  defp pad_background(acc) do
+    %{acc | resize: Ops.Resize.put_background(acc.resize, background_color(acc))}
+  end
+
+  defp background_color(acc) do
+    case find_one(acc.appended, Ops.Background) do
+      %Ops.Background{color: color} -> color
+      nil -> nil
+    end
   end
 
   # When `ar-W-H` was specified along with exactly one of `w`/`h`,
@@ -371,6 +384,39 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       nil -> appended ++ [op]
       index -> List.replace_at(appended, index, op)
     end
+  end
+
+  # ImageKit colours are a name, `RRGGBB`, or `RRGGBBnn` where `nn` is
+  # the opacity as a decimal percentage, `00` to `99`.
+  defp image_kit_color("#" <> value) do
+    image_kit_color(value)
+  end
+
+  defp image_kit_color(<<rgb::binary-size(6), percent::binary-size(2)>> = value) do
+    if hex?(rgb) and String.match?(percent, ~r/\A[0-9]{2}\z/) do
+      alpha = round(String.to_integer(percent) * 255 / 100)
+      {:ok, "#" <> rgb <> two_hex_digits(alpha)}
+    else
+      {:error, invalid("bg", value)}
+    end
+  end
+
+  defp image_kit_color(value) do
+    cond do
+      byte_size(value) == 6 and hex?(value) -> {:ok, "#" <> value}
+      String.match?(value, ~r/\A[a-zA-Z]+\z/) and not hex?(value) -> {:ok, value}
+      true -> {:error, invalid("bg", value)}
+    end
+  end
+
+  defp hex?(value) do
+    String.match?(value, ~r/\A[0-9a-fA-F]+\z/)
+  end
+
+  defp two_hex_digits(value) do
+    value
+    |> Integer.to_string(16)
+    |> String.pad_leading(2, "0")
   end
 
   defp invalid(key, value) do
@@ -669,8 +715,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # Effects ----------------------------------------------------------
 
   defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
-    color = if String.starts_with?(value, "#"), do: value, else: "#" <> value
-    {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+    with {:ok, color} <- image_kit_color(value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+    end
   end
 
   defp apply_entry("e", value, acc, _strict?) when is_binary(value) do

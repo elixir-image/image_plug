@@ -149,7 +149,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
          draw_layer: nil,
          appended: [],
          focal_point: %{x: nil, y: nil},
-         trim_by_color?: false
+         trim_by_color?: false,
+         fill: nil,
+         fill_color: nil
        }}
 
     params
@@ -169,7 +171,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Imgix)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(apply_focal_point(acc))
+      |> append_in_canonical_order(apply_focal_point(pad_background(acc)))
 
     {:ok, pipeline}
   end
@@ -267,6 +269,81 @@ defmodule Image.Plug.Provider.Imgix.Options do
       nil -> appended ++ [op]
       index -> List.replace_at(appended, index, op)
     end
+  end
+
+  # imgix colours are a keyword or hex, `RGB`, `ARGB`, `RRGGBB` or
+  # `AARRGGBB`: the alpha comes first, where `Image` takes it last.
+  defp imgix_color("#" <> value) do
+    imgix_color(value)
+  end
+
+  defp imgix_color(value) do
+    if hex?(value) do
+      hex_color(value)
+    else
+      value
+    end
+  end
+
+  defp hex_color(<<a, r, g, b>>) do
+    <<?#, r, r, g, g, b, b, a, a>>
+  end
+
+  defp hex_color(<<a1, a2, rgb::binary-size(6)>>) do
+    <<?#, rgb::binary, a1, a2>>
+  end
+
+  defp hex_color(value) do
+    "#" <> value
+  end
+
+  defp hex?(value) do
+    byte_size(value) in [3, 4, 6, 8] and String.match?(value, ~r/\A[0-9a-fA-F]+\z/)
+  end
+
+  # imgix pads `fit=fill` and `fit=fillmax` with `fill-color`, else `bg`,
+  # else, with `fill=solid`, transparency. With none of them it does not
+  # pad at all: `fill` is `clip` and `fillmax` is `max`.
+  defp pad_background(%{resize: %Ops.Resize{} = resize} = acc) do
+    case pad_color(acc) do
+      nil -> %{acc | resize: unpadded(resize)}
+      color -> %{acc | resize: Ops.Resize.put_background(resize, color)}
+    end
+  end
+
+  defp pad_background(acc) do
+    acc
+  end
+
+  defp pad_color(%{fill_color: color}) when is_binary(color) do
+    color
+  end
+
+  defp pad_color(acc) do
+    case find_one(acc.appended, Ops.Background) do
+      %Ops.Background{color: color} -> color
+      nil -> fill_default(acc.fill)
+    end
+  end
+
+  defp fill_default(:solid) do
+    :transparent
+  end
+
+  defp fill_default(nil) do
+    nil
+  end
+
+  defp unpadded(%Ops.Resize{fit: :pad} = resize) do
+    %{resize | fit: :contain}
+  end
+
+  defp unpadded(%Ops.Resize{fit: :pad_scale_down} = resize) do
+    %{resize | fit: :scale_down}
+  end
+
+  defp unpadded(resize) do
+    resize
   end
 
   defp invalid(key, value) do
@@ -433,8 +510,24 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # Effects ----------------------------------------------------------
 
   defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
-    color = if String.starts_with?(value, "#"), do: value, else: "#" <> value
+    color = imgix_color(value)
     {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+  end
+
+  defp apply_entry("fill", "solid", acc, _strict?) do
+    {:ok, %{acc | fill: :solid}}
+  end
+
+  defp apply_entry("fill", value, _acc, _strict?) when value in ["blur", "gen"] do
+    {:error, unsupported("fill", "imgix fill=#{value} is not supported")}
+  end
+
+  defp apply_entry("fill", value, _acc, _strict?) do
+    {:error, invalid("fill", value)}
+  end
+
+  defp apply_entry("fill-color", value, acc, _strict?) when is_binary(value) and value != "" do
+    {:ok, %{acc | fill_color: imgix_color(value)}}
   end
 
   defp apply_entry("blur", value, acc, _strict?) do

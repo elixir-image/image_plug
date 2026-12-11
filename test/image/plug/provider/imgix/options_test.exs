@@ -25,9 +25,11 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
         {"scale", :squeeze}
       ]
 
+      # `fill=solid` makes fill and fillmax pad; without it, or a colour,
+      # imgix does not pad them at all.
       for {wire, atom} <- mapping do
         assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
-                 Options.parse("w=100&fit=#{wire}")
+                 Options.parse("w=100&fit=#{wire}&fill=solid")
       end
     end
 
@@ -109,6 +111,28 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                Options.parse("bg=ff0000")
 
       assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#fff"}]}} = Options.parse("bg=%23fff")
+    end
+
+    test "bg reads imgix colours: alpha first in ARGB hex, and keywords" do
+      for {value, color} <- [
+            {"F00", "#F00"},
+            {"8F00", "#FF000088"},
+            {"FF0000", "#FF0000"},
+            {"80FF0000", "#FF000080"},
+            {"red", "red"}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Background{color: ^color}]}} =
+                 Options.parse("bg=" <> value)
+      end
+    end
+
+    test "fill=solid and fill-color are accepted; fill=blur and fill=gen are not supported" do
+      assert {:ok, _pipeline} =
+               Options.parse("w=100&h=100&fit=fill&fill=solid&fill-color=80FF0000")
+
+      assert {:error, %Error{tag: :unsupported_option}} = Options.parse("fill=blur")
+      assert {:error, %Error{tag: :unsupported_option}} = Options.parse("fill=gen")
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("fill=wat")
     end
   end
 

@@ -291,9 +291,23 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Cloudinary)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(order_rotation(acc))
+      |> append_in_canonical_order(pad_background(order_rotation(acc)))
 
     {:ok, pipeline}
+  end
+
+  # `b_` also colours the padding of `c_pad`, `c_lpad` and `c_mpad`.
+  # Without it Cloudinary pads with transparency, which the encoder
+  # flattens onto white for a JPEG.
+  defp pad_background(acc) do
+    %{acc | resize: Ops.Resize.put_background(acc.resize, background_color(acc))}
+  end
+
+  defp background_color(acc) do
+    case find_one(acc.appended, Ops.Background) do
+      %Ops.Background{color: color} -> color
+      nil -> :transparent
+    end
   end
 
   # With `c_crop` and no gravity, or `g_north_west`, pixel `x` and `y`
@@ -590,6 +604,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # Effects ----------------------------------------------------------
+
+  # `b_auto` picks the colour from the image's content, which is not
+  # implemented.
+  defp apply_entry("b", "auto" <> _mode, _acc, _strict?) do
+    {:error, unsupported("b", "Cloudinary b_auto is not supported")}
+  end
 
   defp apply_entry("b", value, acc, _strict?) when is_binary(value) and value != "" do
     color = normalise_color(value)
