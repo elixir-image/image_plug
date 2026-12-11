@@ -39,7 +39,7 @@ defmodule Image.Plug.Renderer do
   start one:
 
       # mix.exs
-      {:image_plug, "~> 0.4", runtime: false}
+      {:image_plug, "~> 0.5", runtime: false}
 
       # application.ex
       children = [

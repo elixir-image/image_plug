@@ -22,19 +22,19 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Done
 
-* [x] **Overlay fields and compass gravity** — `draw` layers apply `opacity`, `background`, `repeat`, `gravity` and every `fit`; cover/crop resizes honour compass and focal-point gravity. 2026-12-11, v0.4.1.
+* [x] **Overlay fields and compass gravity** — `draw` layers apply `opacity`, `background`, `repeat`, `gravity` and every `fit`; cover/crop resizes honour compass and focal-point gravity. 2026-12-11, v0.5.0.
 
-* [x] **`pixelate_faces/2` keeps its bands** — regions are drawn back with `Image.Draw.image/5` from the original image, so no alpha band is added and overlaps do not compound. 2026-12-11, v0.4.1.
+* [x] **`pixelate_faces/2` keeps its bands** — regions are drawn back with `Image.Draw.image/5` from the original image, so no alpha band is added and overlaps do not compound. 2026-12-11, v0.5.0.
 
-* [x] **Error placeholder without SVG** — the `:render_error_image` placeholder is drawn with `Image.new`, `Image.Draw` and `Image.Text`, so it renders with untrusted loaders blocked. 2026-12-11, v0.4.1.
+* [x] **Error placeholder without SVG** — the `:render_error_image` placeholder is drawn with `Image.new`, `Image.Draw` and `Image.Text`, so it renders with untrusted loaders blocked. 2026-12-11, v0.5.0.
 
-* [x] **HTTP sources keyed on upstream validators** — `SourceResolver.HTTP` seeds from the upstream `ETag` or `Last-Modified` (GET for sources, HEAD for overlays). 2026-12-11, v0.4.1.
+* [x] **HTTP sources keyed on upstream validators** — `SourceResolver.HTTP` seeds from the upstream `ETag` or `Last-Modified` (GET for sources, HEAD for overlays). 2026-12-11, v0.5.0.
 
-* [x] **`:otp_app` options resolved per request** — `Image.Plug` no longer memoises them in `:persistent_term`; resolution costs under a microsecond. 2026-12-11, v0.4.1.
+* [x] **`:otp_app` options resolved per request** — `Image.Plug` no longer memoises them in `:persistent_term`; resolution costs under a microsecond. 2026-12-11, v0.5.0.
 
-* [x] **Capabilities probed at startup** — `Image.Plug.Capabilities` probes once when the renderer starts; accessors no longer write `:persistent_term` on first use. 2026-12-11, v0.4.1.
+* [x] **Capabilities probed at startup** — `Image.Plug.Capabilities` probes once when the renderer starts; accessors no longer write `:persistent_term` on first use. 2026-12-11, v0.5.0.
 
-* [x] **ETag covers library versions and overlays** — the ETag and derivative cache key include the image_plug, image, vix, image_vision and libvips versions and each overlay's `etag_seed`. 2026-12-11, v0.4.1.
+* [x] **ETag covers library versions and overlays** — the ETag and derivative cache key include the image_plug, image, vix, image_vision and libvips versions and each overlay's `etag_seed`. 2026-12-11, v0.5.0.
 
 * [x] **Image 1.0** — requires `image ~> 1.0`; a border trim of a uniform image is a no-op again; `never_require_signed_urls?` honoured. 2026-12-11, v0.4.0.
 

@@ -71,7 +71,7 @@ Add `:image_vision` and `:ortex`, the ONNX runtime its face detector runs on, to
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.4"},
+    {:image_plug, "~> 0.5"},
     {:image_vision, "~> 0.6"},
     {:ortex, "~> 0.1"}
   ]

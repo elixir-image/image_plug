@@ -221,7 +221,7 @@ defmodule Image.Plug.Cache do
 
   ### Returns
 
-  * A string such as `"image_plug=0.4.1;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.8"`.
+  * A string such as `"image_plug=0.5.0;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.8"`.
 
   ### Example
 
