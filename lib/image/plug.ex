@@ -850,44 +850,70 @@ defmodule Image.Plug do
     |> Plug.Conn.send_resp(200, body)
   end
 
-  # Renders a simple PNG placeholder (400×300) with the error tag and
-  # message painted onto a high-contrast background. Built via SVG so
-  # we don't drag in font dependencies or layout libraries.
-  defp render_error_placeholder(%Error{tag: tag, message: message}) do
-    svg = """
-    <svg xmlns="http://www.w3.org/2000/svg" width="400" height="300">
-      <rect width="100%" height="100%" fill="#fde2e2"/>
-      <rect x="2" y="2" width="396" height="296" fill="none" stroke="#b71c1c" stroke-width="4"/>
-      <text x="20" y="60" font-family="sans-serif" font-size="22" fill="#b71c1c" font-weight="700">image_server error</text>
-      <text x="20" y="100" font-family="monospace" font-size="16" fill="#7f1010">#{tag}</text>
-      <text x="20" y="140" font-family="sans-serif" font-size="14" fill="#7f1010">#{escape_xml(message)}</text>
-    </svg>
-    """
+  # Renders a PNG placeholder (400×300) with the error tag and message
+  # painted onto a high-contrast background. Built from libvips create
+  # operations (`Image.new/3`, `Image.Draw.rect/6`, `Image.Text.text/2`)
+  # rather than a loader, so it still renders when the host blocks
+  # libvips' untrusted loaders such as SVG.
+  defp render_error_placeholder(%Error{} = error) do
+    case build_error_placeholder(error) do
+      {:ok, bytes} ->
+        bytes
 
-    case Image.from_svg(svg) do
-      {:ok, image} ->
-        case Image.write(image, :memory, suffix: ".png") do
-          {:ok, bytes} -> bytes
-          {:error, _} -> fallback_error_bytes()
-        end
-
-      {:error, _} ->
-        fallback_error_bytes()
+      {:error, reason} ->
+        fallback_error_bytes(reason)
     end
   rescue
-    _ -> fallback_error_bytes()
+    # A NIF boundary: libvips can raise rather than return an error.
+    exception -> fallback_error_bytes(exception)
   end
 
-  defp escape_xml(value) when is_binary(value) do
-    value
-    |> String.replace("&", "&amp;")
-    |> String.replace("<", "&lt;")
-    |> String.replace(">", "&gt;")
-    |> String.slice(0, 120)
+  defp build_error_placeholder(%Error{tag: tag, message: message}) do
+    with {:ok, canvas} <- Image.new(400, 300, color: "#fde2e2"),
+         {:ok, canvas} <-
+           Image.Draw.rect(canvas, 2, 2, 396, 296,
+             color: "#b71c1c",
+             fill: false,
+             stroke_width: 4
+           ),
+         {:ok, canvas} <-
+           draw_text(canvas, "image_server error", 20, 40,
+             font_size: 22,
+             font_weight: :bold,
+             text_fill_color: "#b71c1c"
+           ),
+         {:ok, canvas} <-
+           draw_text(canvas, to_string(tag), 20, 85,
+             font: "monospace",
+             font_size: 16,
+             text_fill_color: "#7f1010"
+           ),
+         {:ok, canvas} <-
+           draw_text(canvas, String.slice(message, 0, 120), 20, 120,
+             font_size: 14,
+             text_fill_color: "#7f1010",
+             width: 360
+           ) do
+      Image.write(canvas, :memory, suffix: ".png")
+    end
   end
 
-  defp fallback_error_bytes do
-    # 1×1 transparent PNG used when even the SVG placeholder fails.
+  # `Image.Text.text/2` HTML-escapes the string, so the error message
+  # cannot inject Pango markup.
+  defp draw_text(canvas, string, x, y, options) do
+    with {:ok, text} <- Image.Text.text(string, options) do
+      Image.compose(canvas, text, x: x, y: y)
+    end
+  end
+
+  # A 1×1 transparent PNG, used only when the placeholder itself cannot be
+  # rendered. Logged, so a host sees why its error images are blank.
+  defp fallback_error_bytes(reason) do
+    Logger.warning(fn ->
+      "image_plug: could not render the error placeholder, serving a 1×1 PNG: " <>
+        inspect(reason)
+    end)
+
     <<137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
       0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0, 1,
       13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130>>

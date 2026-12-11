@@ -2,11 +2,10 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
   @moduledoc """
   A single overlay layer used by `Image.Plug.Pipeline.Ops.Draw`.
 
-  The interpreter prefers SVG composition: when the layer source
-  resolves to (or can be expressed as) SVG, the overlay is rendered via
-  `Image.from_svg/2` so it scales without raster artefacts. Bitmap
-  sources are decoded, optionally resized, and composited with the
-  configured opacity.
+  The interpreter loads the layer source through the source resolver
+  (an SVG overlay is decoded only if the resolver's `:allowed_formats`
+  admits SVG), optionally resizes and rotates it, and composites it at
+  its position.
 
   Position is either `nil` (centre) or `{:offset, ...}` with any
   combination of `:top` / `:bottom` and `:left` / `:right` (a side and

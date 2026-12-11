@@ -85,7 +85,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `draw` | ⚠️ | Cloudflare's docs only define `draw` for the Workers binding (a JSON array). We invent a URL grammar of the form `draw=url(<absolute-url>);width=N;height=N;fit=...;gravity=...;opacity=0.5;repeat=true|x|y;top=N;right=N;bottom=N;left=N;background=#hex;rotate=90`. Multiple `draw=` entries become multiple layers in declaration order. The inner `url(...)` and `;` separators must be percent-encoded so the path-split survives. The interpreter prefers SVG composition for `.svg` sources (scale-clean); bitmap sources are decoded and composited with the configured opacity and position. |
+| `draw` | ⚠️ | Cloudflare's docs only define `draw` for the Workers binding (a JSON array). We invent a URL grammar of the form `draw=url(<absolute-url>);width=N;height=N;fit=...;gravity=...;opacity=0.5;repeat=true|x|y;top=N;right=N;bottom=N;left=N;background=#hex;rotate=90`. Multiple `draw=` entries become multiple layers in declaration order. The inner `url(...)` and `;` separators must be percent-encoded so the path-split survives. Each overlay is loaded through the source resolver (SVG only if `:allowed_formats` admits it), resized and composited at its position; `opacity` and `background` are parsed but not yet applied. |
 
 ### Misc
 
@@ -127,7 +127,7 @@ Cloudflare's documented URL grammar is consumed by client markup the developer w
 | Output format negotiation (`format=auto`, `Accept`) | High | AVIF gated on libvips capability; documented soft fallback. |
 | Effects (`background`/`blur`/`sharpen`/colour adjustments) | Full | Every documented value handled. |
 | Geometry (`rotate`/`flip`/`trim`/`border`) | Full | `rotate` is slightly more permissive than Cloudflare. |
-| Drawing/overlays (`draw=`) | Partial | URL grammar invented (Cloudflare doesn't define one); SVG-preferred composition; opacity/position implemented; `repeat=true|x|y` not yet executed. |
+| Drawing/overlays (`draw=`) | Partial | URL grammar invented (Cloudflare doesn't define one); size, fit, rotation and position implemented; `opacity`, `background` and `repeat=true|x|y` not yet executed. |
 | Metadata (`metadata=copyright`) | Partial | Treats `:copyright` as `:none` for now. |
 | Animation (`anim=false`) | Stub | Parsed; encoder doesn't yet collapse animated inputs. |
 | Subject segmentation (`segment=foreground`) | Stub | Parsed; interpreter is a no-op. |

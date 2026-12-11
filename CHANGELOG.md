@@ -24,6 +24,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `SourceResolver.HTTP` seeds the ETag with the upstream `ETag`, or `Last-Modified`, from the same GET (a `HEAD` for overlays), so a changed upstream image gets a new ETag and derivative cache key.
 
+* The `:render_error_image` placeholder is drawn without libvips' SVG loader, so it no longer degrades to a 1×1 PNG when the host blocks untrusted loaders.
+
 ## [v0.4.0] — 2026-12-11
 
 ### Breaking changes

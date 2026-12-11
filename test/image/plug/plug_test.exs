@@ -424,6 +424,9 @@ defmodule Image.PlugTest do
       assert Plug.Conn.get_resp_header(conn, "cache-control") == ["no-store"]
       # PNG magic bytes.
       assert binary_part(conn.resp_body, 0, 4) == <<0x89, "PNG">>
+
+      {:ok, placeholder} = Image.from_binary(conn.resp_body)
+      assert {400, 300, _bands} = Image.shape(placeholder)
     end
 
     test ":fallback_to_source streams the source when interpreter fails after load" do
@@ -674,5 +677,41 @@ defmodule Image.PlugTest do
       assert served.halted
       assert served.status == 200
     end
+  end
+end
+
+defmodule Image.PlugUntrustedLoadersTest do
+  # Blocking libvips' untrusted loaders is VM-wide, so these tests run
+  # alone rather than beside the async tests.
+  use ExUnit.Case, async: false
+  import Plug.Test
+
+  @fixtures Path.expand("../../fixtures/images", __DIR__)
+
+  setup do
+    :ok = Vix.Vips.block_untrusted_set(true)
+    on_exit(fn -> Vix.Vips.block_untrusted_set(false) end)
+  end
+
+  test "the :render_error_image placeholder renders with untrusted loaders blocked" do
+    assert {:error, _reason} =
+             Image.from_svg(~s(<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>))
+
+    options =
+      Image.Plug.init(
+        provider: {Image.Plug.Provider.Cloudflare, []},
+        source_resolver: {Image.Plug.SourceResolver.File, root: @fixtures},
+        on_error: :render_error_image
+      )
+
+    conn =
+      conn(:get, "/cdn-cgi/image/width=100/missing.jpg")
+      |> Image.Plug.call(options)
+
+    assert conn.status == 200
+    assert Plug.Conn.get_resp_header(conn, "x-image-plug-error") == ["source_not_found"]
+
+    {:ok, placeholder} = Image.from_binary(conn.resp_body)
+    assert {400, 300, _bands} = Image.shape(placeholder)
   end
 end
