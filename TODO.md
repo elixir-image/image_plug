@@ -16,7 +16,7 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Blocked
 
-* [ ] **HTTP sources keyed on the URL alone** — `SourceResolver.HTTP` seeds the ETag with `sha256(url)`, so a changed upstream image keeps its ETag and derivative cache entry. Planned for v0.4.2: seed `load/2` from the GET's `ETag` or `Last-Modified` and `etag_seed/2` from a HEAD. Blocked on `Image.from_req_stream/2` returning the upstream response headers.
+* [ ] **HTTP sources keyed on the URL alone** — `SourceResolver.HTTP` seeds the ETag with `sha256(url)`, so a changed upstream image keeps its ETag and derivative cache entry. Planned for v0.4.1, which waits for it: seed `load/2` from the GET's `ETag` or `Last-Modified` and `etag_seed/2` from a HEAD. Blocked on `Image.from_req_stream/2` returning the upstream response headers.
 
 ## Deferred
 
