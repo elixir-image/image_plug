@@ -9,7 +9,13 @@ defmodule Image.Plug.Cache do
 
   The ETag is a strong validator computed as:
 
-      base64url(sha256(meta.etag_seed <> "|" <> pipeline_fingerprint <> "|" <> chosen_format <> "|" <> rendering_version))
+      base64url(sha256(meta.etag_seed <> "|" <> pipeline_fingerprint <> "|" <> chosen_format <> "|" <> rendering_version <> layer_seeds))
+
+  where `layer_seeds` is `"|" <> seed` for the `etag_seed` of each
+  distinct overlay source a `Draw` layer names, in order, and empty when
+  the pipeline draws nothing. The pipeline fingerprint names an overlay
+  only by its source reference, so without the seeds a replaced overlay
+  file would keep its ETag.
 
   Because the pipeline is normalised first, two URLs that differ
   only in option order produce the same ETag — bandwidth-friendly
@@ -74,6 +80,11 @@ defmodule Image.Plug.Cache do
     `rendering_version/0`. Pass another value to compute the ETag a
     different set of library versions gives the same request.
 
+  * `:layer_seeds` is a list of the `etag_seed`s of the overlay sources
+    the pipeline's `Draw` layers name, in the order they first appear.
+    The default is `[]`. Each seed is hashed after the rendering
+    version, so a changed overlay gives a new ETag.
+
   ### Returns
 
   * A `t:cache_info/0` map.
@@ -82,7 +93,8 @@ defmodule Image.Plug.Cache do
   @spec compute(map(), Pipeline.t(), atom(), keyword()) :: cache_info()
   def compute(meta, %Pipeline{} = pipeline, chosen_format, options \\ []) do
     version = Keyword.get_lazy(options, :rendering_version, &rendering_version/0)
-    etag = etag(meta, pipeline, chosen_format, version)
+    layer_seeds = Keyword.get(options, :layer_seeds, [])
+    etag = etag(meta, pipeline, chosen_format, version, layer_seeds)
     base = %{etag: etag, cache_control: cache_control(meta), vary: vary(pipeline)}
 
     case Map.get(meta, :last_modified) do
@@ -216,7 +228,7 @@ defmodule Image.Plug.Cache do
     end
   end
 
-  defp etag(meta, pipeline, chosen_format, version) do
+  defp etag(meta, pipeline, chosen_format, version, layer_seeds) do
     digest =
       :crypto.hash(:sha256, [
         meta.etag_seed,
@@ -225,7 +237,8 @@ defmodule Image.Plug.Cache do
         "|",
         Atom.to_string(chosen_format),
         "|",
-        version
+        version,
+        Enum.map(layer_seeds, &["|", &1])
       ])
 
     Base.url_encode64(digest, padding: false)

@@ -23,6 +23,17 @@ defmodule Image.Plug.RenderLimitsTest do
       Process.sleep(Keyword.fetch!(options, :delay))
       {:error, Image.Plug.Error.new(:source_not_found, "no overlay")}
     end
+
+    # Identifies a source without loading it, so the slow load runs in
+    # the render task.
+    @impl true
+    def etag_seed(%Image.Plug.Source{kind: :path} = source, options) do
+      Image.Plug.SourceResolver.File.etag_seed(source, Keyword.take(options, [:root]))
+    end
+
+    def etag_seed(%Image.Plug.Source{kind: :url, ref: url}, _options) do
+      {:ok, url}
+    end
   end
 
   setup do

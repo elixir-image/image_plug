@@ -95,6 +95,81 @@ defmodule Image.Plug.SourceResolver.FileTest do
     FileResolver.load(source, options)
   end
 
+  describe "etag_seed/2" do
+    test "returns the seed load/2 puts in its meta" do
+      {:ok, source} = Source.path("/sample.jpg")
+      {:ok, _image, meta} = FileResolver.load(source, root: @fixtures)
+
+      assert FileResolver.etag_seed(source, root: @fixtures) == {:ok, meta.etag_seed}
+    end
+
+    test "returns the same seed for a :hosted image id as for its path" do
+      {:ok, path} = Source.path("/sample.jpg")
+      hosted = Source.hosted("acct", "sample.jpg")
+
+      assert FileResolver.etag_seed(hosted, root: @fixtures) ==
+               FileResolver.etag_seed(path, root: @fixtures)
+    end
+
+    @tag :tmp_dir
+    test "changes when the file changes", %{tmp_dir: tmp_dir} do
+      file = Path.join(tmp_dir, "a.png")
+      File.cp!(Path.join(@fixtures, "watermark.png"), file)
+      {:ok, source} = Source.path("/a.png")
+      {:ok, before} = FileResolver.etag_seed(source, root: tmp_dir)
+
+      File.cp!(Path.join(@fixtures, "alpha.png"), file)
+      File.touch!(file, System.os_time(:second) + 60)
+
+      assert {:ok, later} = FileResolver.etag_seed(source, root: tmp_dir)
+      refute later == before
+    end
+
+    test "rejects a non-existent file with :source_not_found" do
+      {:ok, source} = Source.path("/nope.jpg")
+
+      assert {:error, %Error{tag: :source_not_found}} =
+               FileResolver.etag_seed(source, root: @fixtures)
+    end
+
+    test "rejects path traversal attempts that escape the root" do
+      escape = %Source{kind: :path, ref: "/../etc/passwd"}
+
+      assert {:error, %Error{tag: :invalid_option}} =
+               FileResolver.etag_seed(escape, root: @fixtures)
+    end
+
+    test "refuses a path :allowed_paths does not match, as load/2 does" do
+      {:ok, source} = Source.path("/sample.jpg")
+      options = [root: @fixtures, allowed_paths: ["/other/*"]]
+
+      {:error, %Error{tag: tag}} = FileResolver.load(source, options)
+      assert {:error, %Error{tag: ^tag}} = FileResolver.etag_seed(source, options)
+    end
+
+    @tag :tmp_dir
+    test "refuses a format :allowed_formats excludes, as load/2 does", %{tmp_dir: tmp_dir} do
+      File.write!(Path.join(tmp_dir, "a.svg"), ~s(<svg xmlns="http://www.w3.org/2000/svg"/>))
+      {:ok, source} = Source.path("/a.svg")
+
+      {:error, %Error{tag: tag}} = FileResolver.load(source, root: tmp_dir)
+      assert {:error, %Error{tag: ^tag}} = FileResolver.etag_seed(source, root: tmp_dir)
+    end
+
+    test "rejects a :url source" do
+      {:ok, url} = Source.url("https://example.com/a.jpg")
+
+      assert {:error, %Error{tag: :invalid_option}} =
+               FileResolver.etag_seed(url, root: @fixtures)
+    end
+
+    test "rejects a missing :root option" do
+      {:ok, source} = Source.path("/sample.jpg")
+
+      assert {:error, %Error{tag: :invalid_option}} = FileResolver.etag_seed(source, [])
+    end
+  end
+
   describe ":allowed_formats" do
     @describetag :tmp_dir
 

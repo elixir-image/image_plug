@@ -266,7 +266,7 @@ The admin plug does **not** authenticate. Wrap it.
 
 Every successful response carries:
 
-* A strong `ETag` derived from `meta.etag_seed` (provided by the source resolver) plus the normalised pipeline's fingerprint plus the chosen output format. Two URLs that differ only in option order produce the same ETag.
+* A strong `ETag` derived from `meta.etag_seed` (provided by the source resolver) plus the normalised pipeline's fingerprint plus the chosen output format plus the `etag_seed` of each overlay plus the versions of image_plug, `image`, `vix`, `image_vision` and libvips. Two URLs that differ only in option order produce the same ETag, and upgrading any of those libraries changes every ETag.
 
 * `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` by default. Override per-request by having the source resolver populate `meta.cache_control`.
 
@@ -274,7 +274,7 @@ Every successful response carries:
 
 * `Last-Modified` when the source resolver provides one.
 
-Conditional GET via `If-None-Match` returns 304 *without invoking libvips* — the ETag is computed from cheap inputs (source seed + pipeline fingerprint + format atom).
+Conditional GET via `If-None-Match` returns 304 *without invoking libvips* — the ETag is computed from cheap inputs (source seed + pipeline fingerprint + format atom + overlay seeds + a rendering version computed once at startup).
 
 ## Error handling
 
@@ -447,7 +447,7 @@ libvips is C; image decode/encode work happens outside the BEAM heap. Two implic
 
 ### Per-derivative cache
 
-Out of scope for v0.1. Every request re-encodes (subject to the 304 ETag short-circuit). For workloads where the same derivative is requested often and you want to skip the re-encode, cache the response bytes in your own layer (Cachex, a CDN, etc.) keyed by the URL. The per-URL ETag is canonicalised so the same variant always produces the same key.
+Configure `:derivative_cache` (see `Image.Plug.DerivativeCache`) to store each rendered response under its ETag and answer repeats without libvips. The ETag is canonicalised, so the same variant always produces the same key, and it covers the rendering library versions, so an upgrade never serves renders from before it.
 
 ### Telemetry overhead
 

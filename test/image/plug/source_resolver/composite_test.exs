@@ -48,6 +48,38 @@ defmodule Image.Plug.SourceResolver.CompositeTest do
     assert {:ok, _image, _meta} = Composite.load(source, file: [root: @fixtures])
   end
 
+  describe "etag_seed/2" do
+    test "dispatches :path sources to SourceResolver.File" do
+      {:ok, source} = Source.path("/sample.jpg")
+
+      assert Composite.etag_seed(source, file: [root: @fixtures]) ==
+               Image.Plug.SourceResolver.File.etag_seed(source, root: @fixtures)
+    end
+
+    test "dispatches :url sources to SourceResolver.HTTP" do
+      {:ok, source} = Source.url("https://example.com/a.jpg")
+
+      assert Composite.etag_seed(source, http: [allowed_hosts: :any]) ==
+               {:ok, :crypto.hash(:sha256, "https://example.com/a.jpg")}
+    end
+
+    test "loads through a :hosted module that has no etag_seed/2" do
+      source = Source.hosted("acct", "img")
+
+      assert {:error, %Error{tag: :source_not_found}} =
+               Composite.etag_seed(source, hosted: {StubHosted, table: :foo})
+
+      assert_received {:hosted_called, {"acct", "img"}, [table: :foo]}
+    end
+
+    test "rejects a kind with no config" do
+      {:ok, source} = Source.url("https://example.com/a.jpg")
+
+      assert {:error, %Error{tag: :invalid_option, details: %{kind: :url}}} =
+               Composite.etag_seed(source, file: [root: @fixtures])
+    end
+  end
+
   test "rejects :hosted with neither a :hosted nor a :file config" do
     source = Source.hosted("acct", "img")
 

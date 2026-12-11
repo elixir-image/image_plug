@@ -20,10 +20,15 @@ defmodule Image.Plug.DerivativeCache do
 
   The key is the response's ETag, computed by `Image.Plug.Cache` from
   the source's identity (for files: path, size and modification time),
-  the normalised pipeline and the negotiated output format. Two URLs
-  that differ only in option order share an entry; a changed source
-  gets a new key, so stale entries are never served and are left for
-  eviction. Keys contain only `A-Z`, `a-z`, `0-9`, `-` and `_`.
+  the normalised pipeline, the negotiated output format, the identity of
+  each overlay a `Draw` layer names, and
+  `Image.Plug.Cache.rendering_version/0` (the versions of image_plug,
+  `image`, `vix`, `image_vision` and libvips). Two URLs that differ only
+  in option order share an entry. A changed source or overlay, or an
+  upgrade of any of those libraries, gets a new key, so a cache that
+  outlives a deploy (a persistent volume, say) never serves renders from
+  before it; the old entries are left for eviction. Keys contain only
+  `A-Z`, `a-z`, `0-9`, `-` and `_`.
 
   ### What is stored
 

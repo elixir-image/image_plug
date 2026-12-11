@@ -71,6 +71,22 @@ defmodule Image.Plug.SourceResolver.HTTP do
   end
 
   def load(%Source{kind: kind}, _options) do
+    unsupported_kind(kind)
+  end
+
+  @impl Image.Plug.SourceResolver
+  def etag_seed(%Source{kind: :url, ref: url}, options) when is_binary(url) do
+    with :ok <- ensure_req_loaded(),
+         :ok <- ensure_host_allowed(url, Keyword.fetch!(options, :allowed_hosts)) do
+      {:ok, :crypto.hash(:sha256, url)}
+    end
+  end
+
+  def etag_seed(%Source{kind: kind}, _options) do
+    unsupported_kind(kind)
+  end
+
+  defp unsupported_kind(kind) do
     {:error,
      Error.new(:invalid_option, "SourceResolver.HTTP only handles :url sources",
        details: %{got_kind: kind}

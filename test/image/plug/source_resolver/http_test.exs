@@ -37,6 +37,41 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
              HTTP.load(source, allowed_hosts: ["other.example"])
   end
 
+  describe "etag_seed/2" do
+    test "returns the seed load/2 puts in its meta, without fetching", %{
+      bypass: bypass,
+      port: port
+    } do
+      bytes = File.read!(@fixture)
+
+      Bypass.expect_once(bypass, "GET", "/sample.jpg", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("image/jpeg")
+        |> Plug.Conn.resp(200, bytes)
+      end)
+
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+      {:ok, _image, meta} = HTTP.load(source, allowed_hosts: ["localhost"])
+
+      # Bypass allows the one GET above, so a fetch here would fail it.
+      assert HTTP.etag_seed(source, allowed_hosts: ["localhost"]) == {:ok, meta.etag_seed}
+    end
+
+    test "rejects hosts not on the allow-list", %{port: port} do
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+
+      assert {:error, %Error{tag: :invalid_option}} =
+               HTTP.etag_seed(source, allowed_hosts: ["other.example"])
+    end
+
+    test "rejects non-:url sources" do
+      hosted = Source.hosted("acct", "id")
+
+      assert {:error, %Error{tag: :invalid_option, details: %{got_kind: :hosted}}} =
+               HTTP.etag_seed(hosted, allowed_hosts: :any)
+    end
+  end
+
   test "rejects non-:url sources" do
     hosted = Source.hosted("acct", "id")
 

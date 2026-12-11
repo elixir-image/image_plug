@@ -6,6 +6,45 @@ defmodule Image.Plug.DerivativeCacheTest do
 
   @moduletag :tmp_dir
 
+  # Serves `:path` sources from the root, and answers every `:url`
+  # source (a `draw=` overlay) with `overlay.png` from the root, so a
+  # test can replace the overlay file.
+  defmodule OverlayResolver do
+    @behaviour Image.Plug.SourceResolver
+
+    alias Image.Plug.SourceResolver.File, as: FileResolver
+
+    @impl true
+    def load(source, options) do
+      FileResolver.load(as_file(source), options)
+    end
+
+    @impl true
+    def etag_seed(source, options) do
+      FileResolver.etag_seed(as_file(source), options)
+    end
+
+    defp as_file(%Image.Plug.Source{kind: :url}) do
+      {:ok, source} = Image.Plug.Source.path("/overlay.png")
+      source
+    end
+
+    defp as_file(source) do
+      source
+    end
+  end
+
+  # The same, without `etag_seed/2`: the plug identifies an overlay by
+  # loading it.
+  defmodule LoadOnlyOverlayResolver do
+    @behaviour Image.Plug.SourceResolver
+
+    @impl true
+    def load(source, options) do
+      OverlayResolver.load(source, options)
+    end
+  end
+
   setup %{tmp_dir: tmp_dir} do
     root = Path.join(tmp_dir, "root")
     cache_dir = Path.join(tmp_dir, "cache")
@@ -164,6 +203,70 @@ defmodule Image.Plug.DerivativeCacheTest do
 
     assert conn.status == 200
     refute header(conn, "etag") == stale
+  end
+
+  describe "a Draw overlay" do
+    setup %{root: root} do
+      File.cp!(Path.join(@fixtures, "watermark.png"), Path.join(root, "overlay.png"))
+      inner = URI.encode("url(https://example.com/wm.png)", &URI.char_unreserved?/1)
+      %{draw_path: "/cdn-cgi/image/width=100,format=webp,draw=#{inner}/sample.jpg"}
+    end
+
+    # Replaces the overlay with a different image and a later mtime.
+    defp replace_overlay(context) do
+      overlay = Path.join(context.root, "overlay.png")
+      File.cp!(Path.join(@fixtures, "alpha.png"), overlay)
+      File.touch!(overlay, System.os_time(:second) + 60)
+    end
+
+    for resolver <- [OverlayResolver, LoadOnlyOverlayResolver] do
+      test "misses again once the overlay changes, with #{inspect(resolver)}", context do
+        extra = [source_resolver: {unquote(resolver), root: context.root}]
+
+        miss = call(context.draw_path, context, extra)
+        assert miss.status == 200
+        assert header(miss, "x-image-plug-cache") == "miss"
+        await_entries(context.cache_dir, 1)
+
+        assert header(call(context.draw_path, context, extra), "x-image-plug-cache") == "hit"
+
+        replace_overlay(context)
+        changed = call(context.draw_path, context, extra)
+
+        assert changed.status == 200
+        assert header(changed, "x-image-plug-cache") == "miss"
+        refute header(changed, "etag") == header(miss, "etag")
+        refute changed.resp_body == miss.resp_body
+      end
+    end
+
+    test "answers an If-None-Match from before the overlay changed with the new body", context do
+      extra = [source_resolver: {OverlayResolver, root: context.root}]
+      stale = header(call(context.draw_path, context, extra), "etag")
+
+      replace_overlay(context)
+      conn = call(context.draw_path, context, extra, [{"if-none-match", stale}])
+
+      assert conn.status == 200
+      refute header(conn, "etag") == stale
+    end
+
+    test "answers an unchanged overlay's If-None-Match with 304", context do
+      extra = [source_resolver: {OverlayResolver, root: context.root}]
+      etag = header(call(context.draw_path, context, extra), "etag")
+
+      assert call(context.draw_path, context, extra, [{"if-none-match", etag}]).status == 304
+    end
+
+    test "answers a missing overlay as a render failure would", context do
+      File.rm!(Path.join(context.root, "overlay.png"))
+      extra = [source_resolver: {OverlayResolver, root: context.root}]
+
+      conn = call(context.draw_path, context, extra)
+
+      assert conn.status == 404
+      assert entries(context.cache_dir) == []
+    end
   end
 
   test "still answers a matching If-None-Match with 304", context do

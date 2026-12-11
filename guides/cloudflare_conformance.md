@@ -112,7 +112,7 @@ Cloudflare's docs are silent on what happens when an option key appears twice (`
 
 ### ETag derivation
 
-Cloudflare's URLs are content-addressed by their CDN; ours derive a strong ETag from `meta.etag_seed` (provided by the source resolver) plus the normalised pipeline's fingerprint plus the chosen output format. Two URLs that differ only in option order produce the same ETag. If you mirror Cloudflare's URLs through `image_plug` and want a single consistent cache key across both deployments, you'll need to either canonicalise URLs upstream or accept different ETags.
+Cloudflare's URLs are content-addressed by their CDN; ours derive a strong ETag from `meta.etag_seed` (provided by the source resolver) plus the normalised pipeline's fingerprint plus the chosen output format plus each overlay's `etag_seed` plus the rendering library versions (see `Image.Plug.Cache`). Two URLs that differ only in option order produce the same ETag. If you mirror Cloudflare's URLs through `image_plug` and want a single consistent cache key across both deployments, you'll need to either canonicalise URLs upstream or accept different ETags.
 
 ### `<picture>` markup is the client's responsibility
 

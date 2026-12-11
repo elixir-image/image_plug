@@ -14,7 +14,7 @@ Pluggable URL grammars mean you can swap your image-CDN's URL syntax (Cloudflare
 * **Streaming** — `image` decodes the source progressively (`Image.open/2` for files; `Image.from_req_stream/2` for HTTP) and the encoder pipes its output through `Plug.Conn.send_chunked/2` + `Plug.Conn.chunk/2` so libvips never materialises the full encoded body in BEAM memory.
 * **Cloudflare-compatible** — recognises both `/cdn-cgi/image/<options>/<source>` and `imagedelivery.net/<account>/<image-id>/<variant-or-options>` URL forms; supports the documented option set including `width`, `height`, `fit`, `gravity` (named, compass, and `XxY`), `dpr`, `quality`, `format` (incl. `auto` content-negotiation and `json` metadata), `metadata`, `anim`, `compression`, `background`, `blur`, `sharpen`, `brightness`, `contrast`, `gamma`, `saturation`, `rotate`, `flip`, `trim`, `border`, `segment`, `onerror`, and a `draw=` URL grammar for overlays.
 * **Variants** — named, stored pipelines that the Cloudflare provider's hosted URL form references by name. Includes an HTTP admin plug for variant CRUD.
-* **Cache-aware** — strong ETag derived from the source's `etag_seed` and the normalised pipeline's fingerprint; `If-None-Match` returns 304 without re-encoding; sensible `Cache-Control` defaults; `Vary: Accept` for `format=auto`.
+* **Cache-aware** — strong ETag derived from the source's `etag_seed`, the normalised pipeline's fingerprint, any overlays' `etag_seed`s and the versions of the rendering libraries; `If-None-Match` returns 304 without re-encoding; sensible `Cache-Control` defaults; `Vary: Accept` for `format=auto`.
 * **Soft AVIF fallback** — if libvips lacks AVIF write support, requests for `format=avif` encode as WebP and the response is tagged with `x-image-plug-format-fallback: avif->webp`. Detected once at boot.
 * **Friendly error policy** — defaults to a placeholder PNG in dev (so broken URLs render visibly in the browser) and to streaming the original source bytes in prod (so a transform bug doesn't break the page).
 
@@ -208,7 +208,7 @@ AVIF requires libvips built with `libheif` plus an AV1 encoder (`libaom` or `lib
 
 Every successful response carries:
 
-* A strong ETag derived from `meta.etag_seed` and the normalised pipeline's fingerprint. Two URLs that differ only in option order produce the same ETag.
+* A strong ETag derived from `meta.etag_seed`, the normalised pipeline's fingerprint, the negotiated format, the `etag_seed` of each overlay a `draw` names, and the versions of image_plug, `image`, `vix`, `image_vision` and libvips. Two URLs that differ only in option order produce the same ETag; a changed source or overlay, or an upgrade of any of those libraries, produces a new one.
 * `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` by default. The source resolver can override via `meta.cache_control`.
 * `Vary: Accept` so the cache differentiates between content-negotiated formats.
 
@@ -228,7 +228,7 @@ config :image_plug, :derivative_cache,
 plug Image.Plug, ..., derivative_cache: Image.Plug.DerivativeCache.File
 ```
 
-Only complete, successful renders are stored; the key covers the source's identity, the normalised pipeline and the negotiated format, so a changed source or a different `Accept` gets its own entry. Responses carry `x-image-plug-cache: hit` or `miss`. When `config :image_plug, :derivative_cache` names a `:dir` the application starts a janitor that keeps the directory under `:max_bytes`, evicting the least recently used entries; with `runtime: false`, list `{Image.Plug.DerivativeCache.File, dir: ..., max_bytes: ...}` in your supervision tree instead. See `Image.Plug.DerivativeCache` to plug in another store.
+Only complete, successful renders are stored; the key is the ETag, so a changed source or overlay, a different `Accept`, or an upgrade of the rendering libraries gets its own entry, and entries from before an upgrade are never served. Responses carry `x-image-plug-cache: hit` or `miss`. When `config :image_plug, :derivative_cache` names a `:dir` the application starts a janitor that keeps the directory under `:max_bytes`, evicting the least recently used entries; with `runtime: false`, list `{Image.Plug.DerivativeCache.File, dir: ..., max_bytes: ...}` in your supervision tree instead. See `Image.Plug.DerivativeCache` to plug in another store.
 
 ## License
 

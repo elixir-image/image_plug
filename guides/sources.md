@@ -152,17 +152,22 @@ A kind not configured returns `:invalid_option` at request time, so you can omit
 
 ## Custom resolvers
 
-The `Image.Plug.SourceResolver` behaviour has a single callback:
+The `Image.Plug.SourceResolver` behaviour has one required callback and one optional one:
 
 ```elixir
 @callback load(Source.t(), options :: keyword()) ::
             {:ok, Vix.Vips.Image.t(), meta()} | {:error, Image.Plug.Error.t()}
+
+@callback etag_seed(Source.t(), options :: keyword()) ::
+            {:ok, binary()} | {:error, Image.Plug.Error.t()}
 ```
+
+`etag_seed/2` returns the `:etag_seed` that `load/2` would put in its meta, without decoding the image. `Image.Plug` calls it for each overlay a `draw` names, so the response ETag covers the overlay's identity while the overlay itself is still loaded inside the render task, under `:request_timeout` and `:max_concurrency`. A resolver without it is asked to `load/2` each overlay in the connection process instead, so implement it when `load/2` is slow (a network fetch, say).
 
 `meta()` is a small map used by the `Image.Plug.Cache` layer to build response cache headers (`ETag`, `Last-Modified`, `Cache-Control`, `Content-Type`) and to fingerprint responses. The minimum required fields are:
 
 * `:content_type` — MIME type of the source bytes.
-* `:etag_seed` — any stable per-source binary; `Image.Plug.Cache` hashes this with the pipeline fingerprint to compute the response ETag.
+* `:etag_seed` — any stable per-source binary that changes when the source's bytes do; `Image.Plug.Cache` hashes this with the pipeline fingerprint to compute the response ETag.
 
 Optional fields: `:last_modified`, `:byte_size`, `:cache_control`, `:immutable?`.
 
@@ -326,4 +331,4 @@ A request to `/img/cdn-cgi/image/width=600/cat.jpg` now signs and streams `s3://
 * `Image.Plug.SourceResolver.HTTP` — streaming-HTTP resolver.
 * `Image.Plug.SourceResolver.Composite` — by-kind dispatcher.
 * `Image.Plug.Source` — the source-reference struct providers produce.
-* `Image.Plug.Cache` — how `:etag_seed` and the pipeline fingerprint combine to produce the response ETag.
+* `Image.Plug.Cache` — how `:etag_seed`, the pipeline fingerprint and the rendering version combine to produce the response ETag.

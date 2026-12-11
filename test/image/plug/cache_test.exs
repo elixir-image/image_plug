@@ -106,6 +106,27 @@ defmodule Image.Plug.CacheTest do
       refute Cache.compute(@meta, pipeline(100), :avif).etag == etag
     end
 
+    test "gives the same ETag with no :layer_seeds as with an empty list" do
+      assert Cache.compute(@meta, pipeline(100), :webp).etag ==
+               Cache.compute(@meta, pipeline(100), :webp, layer_seeds: []).etag
+    end
+
+    test "gives a different ETag when an overlay seed differs" do
+      before_change = Cache.compute(@meta, pipeline(100), :webp, layer_seeds: ["overlay|1|1"])
+      after_change = Cache.compute(@meta, pipeline(100), :webp, layer_seeds: ["overlay|2|2"])
+      without = Cache.compute(@meta, pipeline(100), :webp)
+
+      refute before_change.etag == after_change.etag
+      refute before_change.etag == without.etag
+    end
+
+    test "gives a different ETag when overlay seeds change order" do
+      forward = Cache.compute(@meta, pipeline(100), :webp, layer_seeds: ["a", "b"])
+      reverse = Cache.compute(@meta, pipeline(100), :webp, layer_seeds: ["b", "a"])
+
+      refute forward.etag == reverse.etag
+    end
+
     test "gives an ETag of URL-safe characters only" do
       assert Cache.compute(@meta, pipeline(100), :webp).etag =~ ~r/\A[A-Za-z0-9_-]+\z/
     end

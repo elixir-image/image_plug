@@ -10,6 +10,11 @@ defmodule Image.Plug.SourceResolver do
   A resolver typically handles one `Image.Plug.Source` kind. The
   default `Image.Plug.SourceResolver.Composite` dispatches by kind to
   a configured set of per-kind resolvers.
+
+  `c:load/2` is required. `c:etag_seed/2` is optional: it identifies a
+  source without decoding it, which `Image.Plug` uses for the overlays a
+  `Draw` layer names. Implement it when `c:load/2` is slow; without it,
+  `etag_seed/3` loads the overlay in the connection process.
   """
 
   alias Image.Plug.{Error, Source}
@@ -21,8 +26,9 @@ defmodule Image.Plug.SourceResolver do
 
   * `:content_type` — the MIME type of the source bytes.
 
-  * `:etag_seed` — any stable per-source binary. `Image.Plug.Cache`
-    hashes this together with the pipeline fingerprint to compute the
+  * `:etag_seed` — any stable per-source binary that changes when the
+    source's bytes do. `Image.Plug.Cache` hashes this together with the
+    pipeline fingerprint and the rendering version to compute the
     response ETag.
 
   * `:last_modified` — optional `DateTime` to emit as `Last-Modified`.
@@ -51,4 +57,63 @@ defmodule Image.Plug.SourceResolver do
   """
   @callback load(Source.t(), options :: keyword()) ::
               {:ok, Vix.Vips.Image.t(), meta()} | {:error, Error.t()}
+
+  @doc """
+  Returns the `etag_seed` that `c:load/2` would put in its meta for
+  `source`, without decoding the image.
+
+  `Image.Plug` calls this for each overlay a `Draw` layer names, so the
+  response ETag covers every overlay's identity while the overlay pixels
+  are still loaded inside the render task. It must apply the same checks
+  as `c:load/2` and return the same seed. Optional: for a resolver that
+  does not implement it, `etag_seed/3` calls `c:load/2` instead.
+  """
+  @callback etag_seed(Source.t(), options :: keyword()) ::
+              {:ok, binary()} | {:error, Error.t()}
+
+  @optional_callbacks etag_seed: 2
+
+  @doc """
+  Returns a source's `etag_seed` from a resolver.
+
+  ### Arguments
+
+  * `resolver` is a module implementing this behaviour.
+
+  * `source` is the `t:Image.Plug.Source.t/0` to identify.
+
+  * `options` is the resolver's keyword list of options.
+
+  ### Returns
+
+  * `{:ok, etag_seed}` from `c:etag_seed/2` when `resolver` implements
+    it, and otherwise from the meta `c:load/2` returns, or
+
+  * `{:error, %Image.Plug.Error{}}` when the source cannot be resolved.
+
+  ### Example
+
+      iex> {:ok, source} = Image.Plug.Source.url("https://example.com/a.png")
+      iex> {:ok, seed} =
+      ...>   Image.Plug.SourceResolver.etag_seed(Image.Plug.SourceResolver.HTTP, source,
+      ...>     allowed_hosts: ["example.com"]
+      ...>   )
+      iex> seed == :crypto.hash(:sha256, "https://example.com/a.png")
+      true
+
+  """
+  @spec etag_seed(module(), Source.t(), keyword()) :: {:ok, binary()} | {:error, Error.t()}
+  def etag_seed(resolver, %Source{} = source, options) do
+    if Code.ensure_loaded?(resolver) and function_exported?(resolver, :etag_seed, 2) do
+      resolver.etag_seed(source, options)
+    else
+      etag_seed_from_load(resolver, source, options)
+    end
+  end
+
+  defp etag_seed_from_load(resolver, source, options) do
+    with {:ok, _image, meta} <- resolver.load(source, options) do
+      {:ok, meta.etag_seed}
+    end
+  end
 end

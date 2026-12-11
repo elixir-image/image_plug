@@ -31,7 +31,7 @@ Three properties of `image_plug` make it a particularly good origin for CDN cach
 
 Every successful response carries:
 
-* `ETag: "<strong>"` — base64url-encoded SHA-256 of `meta.etag_seed <> "|" <> pipeline_fingerprint <> "|" <> chosen_format`. Strong validator (no `W/` prefix). Two URLs that produce the same bytes produce the same ETag.
+* `ETag: "<strong>"` — base64url-encoded SHA-256 of `meta.etag_seed <> "|" <> pipeline_fingerprint <> "|" <> chosen_format <> "|" <> rendering_version`, followed by `"|" <> seed` for each overlay. Strong validator (no `W/` prefix). Two URLs that produce the same bytes produce the same ETag, and upgrading image_plug, `image`, `vix`, `image_vision` or libvips changes it, so a revalidating CDN fetches the new rendering rather than receiving a `304`.
 
 * `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` by default. Override per-source via `meta.cache_control` from the source resolver, or per-mount via the plug's configuration.
 

@@ -44,6 +44,17 @@ defmodule Image.Plug.SourceResolver.Composite do
     end
   end
 
+  @impl Image.Plug.SourceResolver
+  def etag_seed(%Source{kind: kind} = source, options) do
+    case dispatch(kind, options) do
+      {:ok, {module, sub_options}} ->
+        SourceResolver.etag_seed(module, source, sub_options)
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
   defp dispatch(:path, options) do
     case Keyword.fetch(options, :file) do
       {:ok, sub_options} -> {:ok, {SourceResolver.File, sub_options}}

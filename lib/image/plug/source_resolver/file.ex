@@ -65,30 +65,15 @@ defmodule Image.Plug.SourceResolver.File do
 
   @impl Image.Plug.SourceResolver
   def load(%Source{kind: :path, ref: ref} = _source, options) when is_binary(ref) do
-    allowed_paths = Keyword.get(options, :allowed_paths, :any)
     allowed_formats = Keyword.get(options, :allowed_formats, SourceFormat.default_formats())
 
-    with {:ok, root} <- fetch_root(options),
-         {:ok, candidate} <- resolve(root, ref),
-         {:ok, absolute_path} <- real_path_within(root, candidate),
-         :ok <- ensure_path_allowed(root, absolute_path, allowed_paths),
-         {:ok, %{type: file_type, mtime: mtime, size: size}} <- file_stat(absolute_path),
-         :ok <- ensure_regular(file_type, absolute_path),
-         {:ok, sniffed} <- sniff(absolute_path),
-         :ok <- SourceFormat.ensure_allowed(sniffed, allowed_formats),
+    with {:ok, absolute_path, %{mtime: mtime, size: size}} <- locate(ref, options),
          {:ok, image} <- open(absolute_path),
          {:ok, format} <- SourceFormat.loaded(image),
          :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
       meta = %{
         content_type: SourceFormat.content_type(format),
-        etag_seed:
-          IO.iodata_to_binary([
-            absolute_path,
-            "|",
-            Integer.to_string(size),
-            "|",
-            Integer.to_string(mtime_to_unix(mtime))
-          ]),
+        etag_seed: seed(absolute_path, size, mtime),
         last_modified: mtime_to_datetime(mtime),
         byte_size: size
       }
@@ -108,6 +93,57 @@ defmodule Image.Plug.SourceResolver.File do
   end
 
   def load(%Source{kind: kind} = _source, _options) do
+    unsupported_kind(kind)
+  end
+
+  @impl Image.Plug.SourceResolver
+  def etag_seed(%Source{kind: :path, ref: ref} = _source, options) when is_binary(ref) do
+    with {:ok, absolute_path, %{mtime: mtime, size: size}} <- locate(ref, options) do
+      {:ok, seed(absolute_path, size, mtime)}
+    end
+  end
+
+  def etag_seed(%Source{kind: :hosted, ref: {_account, image_id}} = _source, options)
+      when is_binary(image_id) do
+    with {:ok, source} <- Source.path("/" <> image_id) do
+      etag_seed(source, options)
+    end
+  end
+
+  def etag_seed(%Source{kind: kind} = _source, _options) do
+    unsupported_kind(kind)
+  end
+
+  # The checks `load/2` and `etag_seed/2` share: the path resolves under
+  # the root, is allowed, is a regular file, and sniffs as an allowed
+  # format. Reads no more than `@sniff_bytes` and never opens libvips.
+  defp locate(ref, options) do
+    allowed_paths = Keyword.get(options, :allowed_paths, :any)
+    allowed_formats = Keyword.get(options, :allowed_formats, SourceFormat.default_formats())
+
+    with {:ok, root} <- fetch_root(options),
+         {:ok, candidate} <- resolve(root, ref),
+         {:ok, absolute_path} <- real_path_within(root, candidate),
+         :ok <- ensure_path_allowed(root, absolute_path, allowed_paths),
+         {:ok, %{type: file_type} = stat} <- file_stat(absolute_path),
+         :ok <- ensure_regular(file_type, absolute_path),
+         {:ok, sniffed} <- sniff(absolute_path),
+         :ok <- SourceFormat.ensure_allowed(sniffed, allowed_formats) do
+      {:ok, absolute_path, stat}
+    end
+  end
+
+  defp seed(absolute_path, size, mtime) do
+    IO.iodata_to_binary([
+      absolute_path,
+      "|",
+      Integer.to_string(size),
+      "|",
+      Integer.to_string(mtime_to_unix(mtime))
+    ])
+  end
+
+  defp unsupported_kind(kind) do
     {:error,
      Error.new(:invalid_option, "SourceResolver.File only handles :path and :hosted sources",
        details: %{got_kind: kind}

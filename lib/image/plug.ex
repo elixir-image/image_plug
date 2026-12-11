@@ -265,15 +265,56 @@ defmodule Image.Plug do
          {:ok, normalised} <- wrap(Pipeline.Normaliser.normalise(pipeline)),
          {:ok, image, meta} <-
            wrap(options.source_resolver.load(source, options.source_resolver_options)),
-         :ok <- wrap_unit(check_source_pixels(image, options.max_source_pixels)) do
+         :ok <- wrap_unit(check_source_pixels(image, options.max_source_pixels)),
+         {:ok, layer_seeds} <- layer_seeds(normalised, image, meta, options) do
       chosen_format = chosen_format(normalised, accept_header(conn), meta)
-      cache = Image.Plug.Cache.compute(meta, normalised, chosen_format)
+
+      cache =
+        Image.Plug.Cache.compute(meta, normalised, chosen_format, layer_seeds: layer_seeds)
 
       if Image.Plug.Cache.fresh?(conn, cache.etag) do
         {:ok, send_not_modified(conn, cache)}
       else
         serve(conn, normalised, image, meta, options, cache)
       end
+    end
+  end
+
+  # The `etag_seed` of each distinct overlay source the pipeline's `Draw`
+  # layers name, so the ETag changes when an overlay does. The resolver's
+  # `etag_seed/2` identifies a source without decoding it, so the overlay
+  # pixels are still loaded inside the render task. A failure carries the
+  # base image as context, as a failure inside the render does.
+  defp layer_seeds(normalised, image, meta, options) do
+    sources = layer_sources(normalised)
+
+    case collect_layer_seeds(sources, options, []) do
+      {:ok, seeds} ->
+        {:ok, seeds}
+
+      {:error, %Error{} = error} ->
+        {:error, error, %{image: image, meta: meta, metadata: normalised.output.metadata}}
+    end
+  end
+
+  defp layer_sources(%Pipeline{ops: ops}) do
+    for %Pipeline.Ops.Draw{layers: layers} <- ops,
+        %Pipeline.Ops.Draw.Layer{source: source} <- layers,
+        uniq: true do
+      source
+    end
+  end
+
+  defp collect_layer_seeds([], _options, seeds) do
+    {:ok, Enum.reverse(seeds)}
+  end
+
+  defp collect_layer_seeds([source | rest], options, seeds) do
+    resolver = options.source_resolver
+    resolver_options = options.source_resolver_options
+
+    with {:ok, seed} <- Image.Plug.SourceResolver.etag_seed(resolver, source, resolver_options) do
+      collect_layer_seeds(rest, options, [seed | seeds])
     end
   end
 
