@@ -45,6 +45,10 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   @behaviour Image.Plug.SourceResolver
 
+  # Image defines `from_req_stream/2` only when Req is loaded, and Req is
+  # an optional dependency. `ensure_req_loaded/0` checks for it at runtime.
+  @compile {:no_warn_undefined, {Image, :from_req_stream, 2}}
+
   alias Image.Plug.{Error, Source, SourceFormat}
 
   @impl Image.Plug.SourceResolver
