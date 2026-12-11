@@ -50,13 +50,14 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `c_scale` | ✅ | Maps to `Resize{fit: :squeeze}` (force exact dims). It is also the default when no `c_` is given. |
 | `c_fit` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `c_limit` | ✅ | Maps to `Resize{fit: :scale_down}`. |
-| `c_mfit` | ⚠️ | Approximated as `:contain`. Cloudinary's `mfit` only ever enlarges: a larger image is returned untouched. |
+| `c_mfit` | ✅ | Maps to `Resize{fit: :scale_up}`: an image smaller than the box is enlarged to fit; one larger in either dimension is returned untouched. Matches live Cloudinary. |
 | `c_fill` | ✅ | Maps to `Resize{fit: :cover}`. |
 | `c_lfill` | ✅ | Maps to `Resize{fit: :crop}`: fills the box but never enlarges, so an image smaller than the box is returned at its size. |
 | `c_crop` | ✅ | Maps to `Resize{fit: :extract}`: the region is cut out of the original without resizing. With no gravity or `g_north_west`, pixel `x_`/`y_` are its top-left corner (a missing one is 0); `g_xy_center` centres it on them. `x_`/`y_` offsets from another compass gravity are not applied. |
 | `c_thumb` | ✅ | Maps to `Resize{fit: :cover}` (face-aware thumbnail when combined with `g_face`). |
 | `c_pad` / `c_fill_pad` | ✅ | Maps to `Resize{fit: :pad}`. |
-| `c_lpad` / `c_mpad` | ⚠️ | Approximated as `:pad`. Cloudinary's `lpad` never enlarges, and `mpad` never scales at all. |
+| `c_lpad` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it. Matches live Cloudinary. |
+| `c_mpad` | ✅ | Maps to `Resize{fit: :pad_unscaled}`: never scaled, padded to the box, with the canvas grown where the image is larger. Matches live Cloudinary. |
 | `c_imagga_crop` / `c_imagga_scale` | ⚠️ | Approximated as `:cover` / `:squeeze`; the AI-driven crop selection is not implemented. |
 | `g_<position>` | ✅ | `north`, `south`, `east`, `west`, `north_east`, etc. → compass gravities. |
 | `g_face` / `g_faces` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |

@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* `:scale_up`, `:pad_scale_down` and `:pad_unscaled` fits serve Cloudflare `scale-up`, Cloudinary `c_mfit`, `c_lpad` and `c_mpad`, and imgix `fillmax`, at the sizes the live CDNs produce.
+
 * Cloudinary `e_trim[:<tolerance>][:<colour>]` and ImageKit `t-true`/`t-<n>`/`t-false` trim borders, with tolerances calibrated against the live CDNs.
 
 * Cloudinary `a_`, ImageKit `rt-` (with `N` for counter-clockwise) and imgix `rot` (counter-clockwise, zoomed to keep the frame) take any angle. Exposed corners are transparent.
@@ -25,6 +27,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* Cloudflare `fit=pad`, on the image or a `draw=` layer, no longer enlarges the image within the canvas, as Cloudflare documents.
 
 * A trim colour is honoured: imgix `trimcolor` with `trim=color` was ignored. ImageKit `t-` is trim, not a named transformation (`n-`).
 

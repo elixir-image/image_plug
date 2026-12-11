@@ -44,7 +44,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 | --- | --- | --- |
 | `width` (`w`) | ✅ | Positive integer or `auto`. |
 | `height` (`h`) | ✅ | Positive integer. |
-| `fit` | ⚠️ | `aspect-crop`, `contain`, `cover`, `crop`, `pad`, `scale-down`, `squeeze`. With no `fit`, `scale-down`, Cloudflare's default. `scale-up` is not parsed yet. |
+| `fit` | ✅ | `aspect-crop`, `contain`, `cover`, `crop`, `pad`, `scale-down`, `scale-up`, `squeeze` — every documented value. `pad` never enlarges the image within the canvas and `scale-up` never shrinks it, as Cloudflare documents. With no `fit`, `scale-down`, Cloudflare's default. |
 | `gravity` (`g`) | ✅ | Cloudflare's `auto`, `face`, `left`, `right`, `top`, `bottom` and normalised `XxY` forms. As an extension, `north`, `south`, `east`, `west`, `northeast`, `northwest`, `southeast` and `southwest` are accepted too; Cloudflare does not define them. `face` uses YuNet via the optional `:image_vision` dep when present; falls back to libvips' `:attention` saliency crop otherwise. |
 | `dpr` | ✅ | Multiplies output dimensions. Cloudflare documents 1..2; we accept up to 3. |
 | `zoom` / `face-zoom` | ⚠️ | Acts on the largest detected face when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded — `0.0` keeps loose context, `1.0` tight-crops to the bounding box. Without `:image_vision`, falls back to libvips' `:attention` saliency crop (still a sensible result, just not face-aware). |

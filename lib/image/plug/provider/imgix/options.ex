@@ -45,7 +45,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
     "crop" => :cover,
     "facearea" => :cover,
     "fill" => :pad,
-    "fillmax" => :pad,
+    "fillmax" => :pad_scale_down,
     "max" => :scale_down,
     "min" => :aspect_crop,
     "scale" => :squeeze

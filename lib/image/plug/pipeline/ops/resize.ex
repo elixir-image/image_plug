@@ -19,6 +19,13 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   never enlarges: an image smaller than the box in either dimension
   gives the largest region of that aspect ratio, unscaled.
 
+  `:scale_up` fits the image inside the box but never shrinks it: an
+  image larger than the box in either dimension is unchanged.
+  `:pad_scale_down` fits the image inside the box, never enlarging it,
+  and pads it to the box. `:pad_unscaled` never scales: the image is
+  centred on a canvas the size of the box, grown in each dimension the
+  image is larger. `:pad` enlarges a smaller image before padding.
+
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
 
@@ -51,6 +58,9 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           | :outside
           | :extract
           | :aspect_crop
+          | :scale_up
+          | :pad_scale_down
+          | :pad_unscaled
 
   @type gravity ::
           :auto

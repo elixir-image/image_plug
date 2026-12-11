@@ -484,6 +484,84 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert trimmed_size(image_kit, "t-20", nested) == {100, 100}
     end
 
+    # Canvas and content sizes measured on live Cloudinary (sample.jpg,
+    # 864×576) and imgix (frog.jpg, 2560×1920).
+    defp padded_size(provider, options, {width, height}) do
+      {:ok, parsed} = provider.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, image} = Interpreter.execute(pipeline, Image.new!(width, height, color: :green))
+
+      {:ok, content} =
+        Image.trim(Image.flatten!(image, background: :white),
+          background: [255, 255, 255],
+          threshold: 40
+        )
+
+      {{Image.width(image), Image.height(image)}, {Image.width(content), Image.height(content)}}
+    end
+
+    test "Cloudinary c_mfit enlarges to fit only an image smaller than the box" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+
+      for {box, size} <- [
+            {"w_2000,h_1500", {2000, 1333}},
+            {"w_400,h_300", {864, 576}},
+            {"w_1000,h_300", {864, 576}},
+            {"w_400,h_1000", {864, 576}}
+          ] do
+        assert {^size, ^size} = padded_size(cloudinary, box <> ",c_mfit", {864, 576})
+      end
+    end
+
+    test "Cloudinary c_lpad and imgix fillmax pad without enlarging" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+      imgix = Image.Plug.Provider.Imgix.Options
+
+      for {box, canvas, content} <- [
+            {"w_2000,h_1500", {2000, 1500}, {864, 576}},
+            {"w_400,h_300", {400, 300}, {400, 267}},
+            {"w_1000,h_300", {1000, 300}, {450, 300}},
+            {"w_400,h_1000", {400, 1000}, {400, 267}}
+          ] do
+        assert padded_size(cloudinary, box <> ",c_lpad", {864, 576}) == {canvas, content}
+      end
+
+      for {box, canvas, content} <- [
+            {"w=4000&h=3000", {4000, 3000}, {2560, 1920}},
+            {"w=400&h=300", {400, 300}, {400, 300}},
+            {"w=3000&h=500", {3000, 500}, {667, 500}},
+            {"w=400&h=3000", {400, 3000}, {400, 300}}
+          ] do
+        assert padded_size(imgix, box <> "&fit=fillmax", {2560, 1920}) == {canvas, content}
+      end
+    end
+
+    test "Cloudinary c_mpad never scales, growing the canvas to hold the image" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+
+      for {box, canvas} <- [
+            {"w_2000,h_1500", {2000, 1500}},
+            {"w_400,h_300", {864, 576}},
+            {"w_1000,h_300", {1000, 576}},
+            {"w_400,h_1000", {864, 1000}}
+          ] do
+        assert padded_size(cloudinary, box <> ",c_mpad", {864, 576}) == {canvas, {864, 576}}
+      end
+    end
+
+    test "Cloudflare scale-up never shrinks and pad never enlarges" do
+      cloudflare = Image.Plug.Provider.Cloudflare.Options
+
+      assert padded_size(cloudflare, "width=2000,height=1500,fit=scale-up", {864, 576}) ==
+               {{2000, 1333}, {2000, 1333}}
+
+      assert padded_size(cloudflare, "width=400,height=300,fit=scale-up", {864, 576}) ==
+               {{864, 576}, {864, 576}}
+
+      assert padded_size(cloudflare, "width=2000,height=1500,fit=pad", {864, 576}) ==
+               {{2000, 1500}, {864, 576}}
+    end
+
     test "Cloudflare with no fit keeps a smaller image at its size (scale-down)" do
       {:ok, pipeline} = Image.Plug.Provider.Cloudflare.Options.parse("width=1000,height=1000")
       {:ok, image} = Interpreter.execute(pipeline, Image.new!(800, 600))
@@ -732,6 +810,16 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.get_pixel!(drawn, 20, 20) == @red
     end
 
+    test "fit: :pad_scale_down pads the layer without enlarging it" do
+      {:ok, drawn} =
+        draw(red(20, 10), position: at_origin(), width: 40, height: 40, fit: :pad_scale_down)
+
+      # Kept at 20×10 and centred in the 40×40 box.
+      assert Image.get_pixel!(drawn, 20, 14) == @blue
+      assert Image.get_pixel!(drawn, 20, 20) == @red
+      assert Image.get_pixel!(drawn, 5, 20) == @blue
+    end
+
     test "fit: :scale_down never enlarges the layer" do
       {:ok, contained} = draw(red(20, 10), position: at_origin(), width: 40, fit: :contain)
       {:ok, scaled_down} = draw(red(20, 10), position: at_origin(), width: 40, fit: :scale_down)
@@ -852,6 +940,17 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "refuses a :pad resize, which always produces the target box" do
       assert {:error, %Error{tag: :output_too_large, details: %{width: 3000, height: 3000}}} =
                run(%Ops.Resize{width: 3000, height: 3000, fit: :pad})
+    end
+
+    test "refuses padded resizes by their canvas, and :scale_up by its enlarged size" do
+      for fit <- [:pad_scale_down, :pad_unscaled, :scale_up] do
+        assert {:error, %Error{tag: :output_too_large}} =
+                 run(%Ops.Resize{width: 3000, height: 3000, fit: fit})
+      end
+    end
+
+    test "allows :scale_up of an image larger than the box, which keeps its size" do
+      assert {:ok, _image} = run(%Ops.Resize{width: 10, height: 10, fit: :scale_up})
     end
 
     test "refuses :cover and :squeeze resizes past the limit" do

@@ -32,7 +32,11 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
         {"lfill", :crop},
         {"crop", :extract},
         {"thumb", :cover},
-        {"pad", :pad}
+        {"pad", :pad},
+        {"fill_pad", :pad},
+        {"mfit", :scale_up},
+        {"lpad", :pad_scale_down},
+        {"mpad", :pad_unscaled}
       ]
 
       for {wire, atom} <- mapping do

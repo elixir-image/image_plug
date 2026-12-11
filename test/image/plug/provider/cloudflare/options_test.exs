@@ -32,8 +32,9 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"contain", :contain},
             {"cover", :cover},
             {"crop", :crop},
-            {"pad", :pad},
+            {"pad", :pad_scale_down},
             {"scale-down", :scale_down},
+            {"scale-up", :scale_up},
             {"squeeze", :squeeze}
           ] do
         assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^expected}]}} =

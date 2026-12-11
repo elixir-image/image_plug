@@ -46,7 +46,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `fit=crop` | ✅ | + `crop=` for position. |
 | `fit=facearea` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `fit=fill` | ✅ | Maps to `Resize{fit: :pad}`; combine with `bg=`. |
-| `fit=fillmax` | ⚠️ | Approximated as `:pad`, which enlarges a smaller image; imgix's `fillmax` pads it at its own size. |
+| `fit=fillmax` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it. Matches live imgix. |
 | `fit=max` | ✅ | Never upscale. |
 | `fit=min` | ✅ | Maps to `Resize{fit: :aspect_crop}`: cropped to the requested aspect ratio and never enlarged, so an image smaller than the box gives the largest region of that ratio. |
 | `fit=scale` | ✅ | Force exact dimensions. |
@@ -132,7 +132,7 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 | Category | Conformance | Notes |
 | --- | --- | --- |
 | URL forms | Full | Web folder + web proxy + signed. |
-| Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | `fit=clamp` and `fit=fillmax` approximated. |
+| Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | `fit=clamp` approximated. |
 | Output format (`fm`, `auto=format`) | High | `auto=enhance` deferred. |
 | Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`) | High | `monochrome=` produces plain B&W (hex tint not yet honoured); `sepia`/`px` deferred to `Image` upstream. |
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |

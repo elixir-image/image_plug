@@ -602,8 +602,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {:ok, overlay}
   end
 
-  defp size_layer(overlay, %Ops.Draw.Layer{fit: :pad} = layer) do
-    resize = layer_resize(layer, :contain)
+  defp size_layer(overlay, %Ops.Draw.Layer{fit: fit} = layer)
+       when fit in [:pad, :pad_scale_down] do
+    resize = layer_resize(layer, layer_pad_fit(fit))
     {target_width, target_height} = resolve_dimensions(resize, overlay)
 
     with {:ok, sized} <- do_resize(resize, overlay),
@@ -617,6 +618,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp size_layer(overlay, %Ops.Draw.Layer{fit: fit} = layer) do
     do_resize(layer_resize(layer, fit), overlay)
+  end
+
+  # A padded layer is fitted inside its box first: enlarged or not.
+  defp layer_pad_fit(:pad) do
+    :contain
+  end
+
+  defp layer_pad_fit(:pad_scale_down) do
+    :scale_down
   end
 
   # The layer's box, fit and gravity as a `Resize`, so a layer is sized by
@@ -836,6 +846,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # `:extract` cuts the box out of the image at the gravity's position,
   # without resizing.
+  # `:pad_unscaled` never scales: the image is centred on a canvas the
+  # size of the box, grown to hold the image where it is larger.
+  defp do_resize(%Ops.Resize{fit: :pad_unscaled, width: width, height: height} = resize, image)
+       when not is_nil(width) or not is_nil(height) do
+    {target_width, target_height} = resolve_dimensions(resize, image)
+    canvas_width = max(target_width, Image.width(image))
+    canvas_height = max(target_height, Image.height(image))
+    maybe_pad(resize, image, canvas_width, canvas_height)
+  end
+
   defp do_resize(%Ops.Resize{fit: :extract, width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = extract_dimensions(resize, image)
@@ -993,6 +1013,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     [fit: :contain]
   end
 
+  defp thumbnail_options(%Ops.Resize{fit: :pad_scale_down}) do
+    [fit: :contain, resize: :down]
+  end
+
+  defp thumbnail_options(%Ops.Resize{fit: :scale_up}) do
+    [fit: :contain, resize: :up]
+  end
+
   defp thumbnail_options(%Ops.Resize{fit: :squeeze}) do
     [fit: :fill]
   end
@@ -1072,7 +1100,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp clamp_offset(value, max) when value > max, do: max(max, 0)
   defp clamp_offset(value, _max), do: value
 
-  defp maybe_pad(%Ops.Resize{fit: :pad}, image, width, height) do
+  defp maybe_pad(%Ops.Resize{fit: fit}, image, width, height)
+       when fit in [:pad, :pad_scale_down, :pad_unscaled] do
     case Image.embed(image, width, height, background: :white) do
       {:ok, _} = success ->
         success
@@ -1135,6 +1164,24 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp resized_dimensions(%Ops.Resize{fit: :scale_down}, {source_w, source_h} = source, target) do
     {contained_w, contained_h} = contained(source, target)
     {min(contained_w, source_w), min(contained_h, source_h)}
+  end
+
+  defp resized_dimensions(%Ops.Resize{fit: :scale_up}, {source_w, _source_h} = source, target) do
+    {contained_w, _contained_h} = contained = contained(source, target)
+
+    if contained_w >= source_w do
+      contained
+    else
+      source
+    end
+  end
+
+  defp resized_dimensions(
+         %Ops.Resize{fit: :pad_unscaled},
+         {source_w, source_h},
+         {target_w, target_h}
+       ) do
+    {max(source_w, target_w), max(source_h, target_h)}
   end
 
   defp resized_dimensions(%Ops.Resize{fit: :crop}, {source_w, source_h}, {target_w, target_h}) do
