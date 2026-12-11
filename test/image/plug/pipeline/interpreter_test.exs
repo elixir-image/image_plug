@@ -108,6 +108,24 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     assert Image.height(trimmed) == Image.height(image) - 20
   end
 
+  test "Trim border on a uniform image returns it unchanged" do
+    uniform = Image.new!(64, 48, color: :white)
+    pipeline = Pipeline.append(Pipeline.new(), %Ops.Trim{mode: :border})
+
+    assert {:ok, ^uniform} = Interpreter.execute(pipeline, uniform)
+  end
+
+  test "Trim border removes a uniform border", %{image: image} do
+    framed =
+      Image.embed!(image, Image.width(image) + 40, Image.height(image) + 40, background: :white)
+
+    pipeline = Pipeline.append(Pipeline.new(), %Ops.Trim{mode: :border})
+
+    assert {:ok, trimmed} = Interpreter.execute(pipeline, framed)
+    assert Image.width(trimmed) < Image.width(framed)
+    assert Image.height(trimmed) < Image.height(framed)
+  end
+
   test "Adjust no-op (all 1.0) is identity", %{image: image} do
     pipeline = Pipeline.new() |> Pipeline.append(%Ops.Adjust{})
 

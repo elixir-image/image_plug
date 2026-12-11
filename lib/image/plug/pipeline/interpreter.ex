@@ -171,15 +171,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
       {:ok, _} = success ->
         success
 
+      # A uniform image has nothing to trim: treat that as a no-op
+      # rather than a pipeline failure.
+      {:error, %Image.Error{reason: :nothing_to_trim}} ->
+        {:ok, image}
+
       {:error, reason} ->
-        # `Image.trim/2` returns an `%Image.Error{}` whose message
-        # contains "uncropped" when the image is uniform background.
-        # Treat that as a no-op rather than a pipeline failure.
-        if uncropped?(reason) do
-          {:ok, image}
-        else
-          {:error, op_error("trim", reason)}
-        end
+        {:error, op_error("trim", reason)}
     end
   end
 
@@ -472,8 +470,6 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp op_error(name, reason) do
     Error.new(:pipeline_failed, "#{name} failed", details: %{reason: format_reason(reason)})
   end
-
-  defp uncropped?(%{message: message}) when is_binary(message), do: message =~ "uncropped"
 
   # ---------- Crop helpers ----------
 
@@ -964,10 +960,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
     |> List.last()
   end
 
-  # Image.write/3 / Image.thumbnail/3 / Image.embed/4 always return
-  # `{:error, %Image.Error{message: binary}}` on failure. The
-  # `:uncropped` atom from Image.trim/2 is handled by the caller
-  # before reaching here.
+  # Image operations return `{:error, %Image.Error{message: binary}}`
+  # on failure.
   defp format_reason(%{message: message}) when is_binary(message), do: message
   defp format_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 end

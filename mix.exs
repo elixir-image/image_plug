@@ -37,7 +37,7 @@ defmodule Image.Plug.MixProject do
   defp deps do
     [
       {:plug, "~> 1.16"},
-      {:image, "~> 0.73"},
+      {:image, "~> 1.0"},
       {:vix, "~> 0.38"},
       {:telemetry, "~> 1.2"},
       {:req, "~> 0.5", optional: true},
