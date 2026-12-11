@@ -38,7 +38,7 @@ defmodule Image.Plug.Cache do
   @rendering_version_key {__MODULE__, :rendering_version}
 
   @typedoc """
-  The shape returned by `compute/3`. The plug attaches these to the
+  The shape returned by `compute/4`. The plug attaches these to the
   conn before the body is sent.
   """
   @type cache_info :: %{
@@ -65,14 +65,24 @@ defmodule Image.Plug.Cache do
     `format=auto`). Caller passes this so that two requests choosing
     different formats get different ETags.
 
+  * `options` is a keyword list of options.
+
+  ### Options
+
+  * `:rendering_version` is the string naming the versions of the
+    rendering code that the ETag covers. The default is
+    `rendering_version/0`. Pass another value to compute the ETag a
+    different set of library versions gives the same request.
+
   ### Returns
 
   * A `t:cache_info/0` map.
 
   """
-  @spec compute(map(), Pipeline.t(), atom()) :: cache_info()
-  def compute(meta, %Pipeline{} = pipeline, chosen_format) do
-    etag = etag(meta, pipeline, chosen_format)
+  @spec compute(map(), Pipeline.t(), atom(), keyword()) :: cache_info()
+  def compute(meta, %Pipeline{} = pipeline, chosen_format, options \\ []) do
+    version = Keyword.get_lazy(options, :rendering_version, &rendering_version/0)
+    etag = etag(meta, pipeline, chosen_format, version)
     base = %{etag: etag, cache_control: cache_control(meta), vary: vary(pipeline)}
 
     case Map.get(meta, :last_modified) do
@@ -106,7 +116,7 @@ defmodule Image.Plug.Cache do
 
   @doc """
   Computes a stable fingerprint for a normalised pipeline. Used by
-  `etag/3` and exposed for tests.
+  `compute/4` and exposed for tests.
   """
   @spec fingerprint(Pipeline.t()) :: binary()
   def fingerprint(%Pipeline{ops: ops, output: output}) do
@@ -206,7 +216,7 @@ defmodule Image.Plug.Cache do
     end
   end
 
-  defp etag(meta, pipeline, chosen_format) do
+  defp etag(meta, pipeline, chosen_format, version) do
     digest =
       :crypto.hash(:sha256, [
         meta.etag_seed,
@@ -215,7 +225,7 @@ defmodule Image.Plug.Cache do
         "|",
         Atom.to_string(chosen_format),
         "|",
-        rendering_version()
+        version
       ])
 
     Base.url_encode64(digest, padding: false)

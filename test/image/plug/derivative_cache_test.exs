@@ -38,6 +38,23 @@ defmodule Image.Plug.DerivativeCacheTest do
     |> List.first()
   end
 
+  # The ETag, and so the cache key, that `path` gets under the given
+  # rendering version (see `Image.Plug.Cache.compute/4`).
+  defp key_for(path, format, context, options) do
+    {:ok, {:pipeline, pipeline, source}} =
+      Image.Plug.Provider.Cloudflare.parse(conn(:get, path), [])
+
+    {:ok, normalised} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+    {:ok, _image, meta} = Image.Plug.SourceResolver.File.load(source, root: context.root)
+
+    Image.Plug.Cache.compute(meta, normalised, format, options).etag
+  end
+
+  defp seed(key, body, context) do
+    entry = %{content_type: "image/webp", headers: []}
+    :ok = Image.Plug.DerivativeCache.File.put(key, body, entry, dir: context.cache_dir)
+  end
+
   defp entries(cache_dir) do
     Path.wildcard(Path.join([cache_dir, "*", "*.meta"]))
   end
@@ -58,6 +75,9 @@ defmodule Image.Plug.DerivativeCacheTest do
   end
 
   @path "/cdn-cgi/image/width=100,format=webp/sample.jpg"
+
+  # A rendering version no running system has: the libraries before an upgrade.
+  @before_upgrade "image_plug=0.0.0;image=0.0.0;vix=0.0.0;image_vision=none;libvips=0.0.0"
 
   test "renders a miss, stores it, and answers the repeat from the cache", context do
     miss = call(@path, context)
@@ -111,6 +131,39 @@ defmodule Image.Plug.DerivativeCacheTest do
     File.touch!(source, System.os_time(:second) + 60)
 
     assert header(call(@path, context), "x-image-plug-cache") == "miss"
+  end
+
+  test "answers from an entry stored under the current rendering version", context do
+    key = key_for(@path, :webp, context, [])
+    seed(key, "stored body", context)
+
+    conn = call(@path, context, renderer: :not_running)
+
+    assert header(conn, "x-image-plug-cache") == "hit"
+    assert header(conn, "etag") == key
+    assert conn.resp_body == "stored body"
+  end
+
+  test "misses an entry stored under another rendering version", context do
+    key = key_for(@path, :webp, context, rendering_version: @before_upgrade)
+    seed(key, "stored body", context)
+
+    conn = call(@path, context)
+
+    assert conn.status == 200
+    assert header(conn, "x-image-plug-cache") == "miss"
+    assert header(conn, "etag") == key_for(@path, :webp, context, [])
+    refute header(conn, "etag") == key
+    refute conn.resp_body == "stored body"
+  end
+
+  test "answers an If-None-Match from another rendering version with the new body", context do
+    stale = key_for(@path, :webp, context, rendering_version: @before_upgrade)
+
+    conn = call(@path, context, [], [{"if-none-match", ~s("#{stale}")}])
+
+    assert conn.status == 200
+    refute header(conn, "etag") == stale
   end
 
   test "still answers a matching If-None-Match with 304", context do

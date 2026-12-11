@@ -1,0 +1,113 @@
+defmodule Image.Plug.CacheTest do
+  use ExUnit.Case, async: true
+
+  alias Image.Plug.Cache
+  alias Image.Plug.Pipeline
+  alias Image.Plug.Pipeline.Ops
+
+  doctest Image.Plug.Cache
+
+  @meta %{etag_seed: "/var/lib/uploads/sample.jpg|1024|1765400000"}
+
+  defp pipeline(width) do
+    Pipeline.new(provider: Image.Plug.Provider.Cloudflare)
+    |> Pipeline.append(%Ops.Resize{width: width})
+    |> Pipeline.put_output(%Ops.Format{type: :webp, quality: 80})
+  end
+
+  describe "rendering_version/0" do
+    test "names image_plug, image, vix, image_vision and libvips in that order" do
+      version = Cache.rendering_version()
+
+      assert version =~
+               ~r/\Aimage_plug=[^;]+;image=[^;]+;vix=[^;]+;image_vision=[^;]+;libvips=[^;]+\z/
+    end
+
+    test "carries the loaded versions" do
+      version = Cache.rendering_version()
+      image = List.to_string(Application.spec(:image, :vsn))
+      vix = List.to_string(Application.spec(:vix, :vsn))
+
+      assert version =~ "image_plug=#{Mix.Project.config()[:version]};"
+      assert version =~ ";image=#{image};"
+      assert version =~ ";vix=#{vix};"
+      assert String.ends_with?(version, ";libvips=#{Vix.Vips.version()}")
+    end
+
+    # image_vision is not a dependency of image_plug, so it is absent here.
+    test "names an absent application as none" do
+      assert Cache.rendering_version() =~ ";image_vision=none;"
+    end
+
+    test "is the same on every call" do
+      assert Cache.rendering_version() == Cache.rendering_version()
+    end
+  end
+
+  describe "compute/4" do
+    test "gives the same ETag for the same inputs" do
+      first = Cache.compute(@meta, pipeline(100), :webp)
+      second = Cache.compute(@meta, pipeline(100), :webp)
+
+      assert first.etag == second.etag
+    end
+
+    test "uses rendering_version/0 by default" do
+      default = Cache.compute(@meta, pipeline(100), :webp)
+
+      explicit =
+        Cache.compute(@meta, pipeline(100), :webp, rendering_version: Cache.rendering_version())
+
+      assert default.etag == explicit.etag
+    end
+
+    test "gives a different ETag when the rendering version differs" do
+      before_upgrade =
+        Cache.compute(@meta, pipeline(100), :webp,
+          rendering_version:
+            "image_plug=0.4.0;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.8"
+        )
+
+      after_upgrade =
+        Cache.compute(@meta, pipeline(100), :webp,
+          rendering_version:
+            "image_plug=0.4.1;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.8"
+        )
+
+      refute before_upgrade.etag == after_upgrade.etag
+    end
+
+    test "gives a different ETag for each library whose version changes" do
+      base = "image_plug=0.4.1;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.8"
+
+      changed = [
+        "image_plug=0.4.2;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.8",
+        "image_plug=0.4.1;image=1.0.1;vix=0.44.1;image_vision=none;libvips=8.18.8",
+        "image_plug=0.4.1;image=1.0.0;vix=0.45.0;image_vision=none;libvips=8.18.8",
+        "image_plug=0.4.1;image=1.0.0;vix=0.44.1;image_vision=0.5.0;libvips=8.18.8",
+        "image_plug=0.4.1;image=1.0.0;vix=0.44.1;image_vision=none;libvips=8.18.9"
+      ]
+
+      base_etag = Cache.compute(@meta, pipeline(100), :webp, rendering_version: base).etag
+
+      etags =
+        Enum.map(changed, fn version ->
+          Cache.compute(@meta, pipeline(100), :webp, rendering_version: version).etag
+        end)
+
+      assert Enum.uniq([base_etag | etags]) == [base_etag | etags]
+    end
+
+    test "still gives a different ETag for a different source, pipeline or format" do
+      etag = Cache.compute(@meta, pipeline(100), :webp).etag
+
+      refute Cache.compute(%{etag_seed: "other"}, pipeline(100), :webp).etag == etag
+      refute Cache.compute(@meta, pipeline(200), :webp).etag == etag
+      refute Cache.compute(@meta, pipeline(100), :avif).etag == etag
+    end
+
+    test "gives an ETag of URL-safe characters only" do
+      assert Cache.compute(@meta, pipeline(100), :webp).etag =~ ~r/\A[A-Za-z0-9_-]+\z/
+    end
+  end
+end
