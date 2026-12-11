@@ -50,15 +50,16 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `c-maintain_ratio` / `cm-maintain_ratio` | ✅ | The default when no `c-` is given. Maps to `Resize{fit: :cover}`: exactly the requested size, the excess cropped. |
 | `c-force` / `cm-force` | ✅ | Maps to `Resize{fit: :squeeze}`. |
 | `c-at_max` | ✅ | Maps to `Resize{fit: :scale_down}`: within the requested size, never enlarged. |
-| `c-at_least` | ⚠️ | Maps to `Resize{fit: :scale_down}`. ImageKit instead scales the image to cover the requested size without cropping; not yet implemented. |
+| `c-at_least` | ✅ | Maps to `Resize{fit: :outside}`: scaled, keeping the aspect ratio, to the smallest size that covers the requested one; nothing is cropped. |
 | `c-at_max_enlarge` | ⚠️ | Approximated as `:contain`; the upscaling-when-smaller behaviour is not implemented. |
-| `c-extract` / `cm-extract` | ⚠️ | Maps to `Resize{fit: :crop}`, which resizes before cropping. ImageKit crops the requested size out of the original without resizing; not yet implemented. |
+| `c-extract` / `cm-extract` | ✅ | Maps to `Resize{fit: :extract}`: the requested size is cut out of the original without resizing, placed by `fo-`, `x`/`y` or `xc`/`yc`; a dimension not given is the image's own. Where ImageKit fails a box that runs past the image, image_plug clamps it to the image. |
 | `c-pad_extract` / `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad}`. |
 | `c-pad_resize` / `cm-pad_resize` | ✅ | Maps to `Resize{fit: :pad}`. |
 | `fo-<position>` | ✅ | `top`, `bottom`, `left`, `right`, `top_left`, etc. → compass gravities. |
 | `fo-face` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `fo-auto` | ⚠️ | Maps to libvips' `:entropy` crop; ImageKit's content-aware crop is approximated. |
-| `fo-custom` + `x-<n>` + `y-<n>` / `xc-<n>` + `yc-<n>` | ⚠️ | Integer `x`/`y` place the crop's top-left corner and `xc`/`yc` its centre, in the pixels of the resized image, as ImageKit does with `c-maintain_ratio`. `fo-custom` alone gives a centred crop: ImageKit would use a focus area stored with the asset, which image_plug has not. As an extension, decimal `x`/`y` in 0..1 place the crop by the fraction of the slack. Not yet as ImageKit: `x`/`y` without `fo-custom`, and original-image coordinates with `cm-extract`. |
+| `x-<n>` + `y-<n>` / `xc-<n>` + `yc-<n>` | ✅ | `x`/`y` place the crop's top-left corner and `xc`/`yc` its centre: in the pixels of the resized image with `c-maintain_ratio`, and of the original with `cm-extract`, as ImageKit does. They take precedence over a `fo-` position. As an extension, decimal `x`/`y` in 0..1 place the crop by the fraction of the slack. |
+| `fo-custom` | ⚠️ | A centred crop: ImageKit would use a focus area stored with the asset, which image_plug has not. |
 
 ### Format / output
 

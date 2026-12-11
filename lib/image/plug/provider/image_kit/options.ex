@@ -8,10 +8,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   IR:
 
   * Sizing: `w`, `h`, `dpr`, `c` / `cm` (crop mode), `fo` (focus =
-    gravity), `x` / `y` (top-left of a `fo-custom` crop in resized
-    pixels; decimals in 0..1 place it by the slack fraction, an
-    image_plug extension), `xc` / `yc` (centre of the crop in resized
-    pixels).
+    gravity), `x` / `y` (top-left of the crop, in resized pixels with
+    `maintain_ratio` and original pixels with `extract`; decimals in
+    0..1 place it by the slack fraction, an image_plug extension), `xc`
+    / `yc` (centre of the crop, in the same pixels).
 
   * Output: `q`, `f`.
 
@@ -42,10 +42,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   @c_to_fit %{
     "maintain_ratio" => :cover,
     "force" => :squeeze,
-    "at_least" => :scale_down,
+    "at_least" => :outside,
     "at_max" => :scale_down,
     "at_max_enlarge" => :contain,
-    "extract" => :crop,
+    "extract" => :extract,
     "pad_extract" => :pad,
     "pad_resize" => :pad
   }
@@ -117,7 +117,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       iex> {:ok, pipeline} = Options.parse("w-200,c-extract,f-webp,q-80")
       iex> [resize] = pipeline.ops
       iex> {resize.width, resize.fit}
-      {200, :crop}
+      {200, :extract}
       iex> pipeline.output.type
       :webp
 
@@ -213,20 +213,25 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  # ImageKit places a `fo-custom` crop with `x`/`y`, the crop's top-left
-  # corner, or `xc`/`yc`, its centre, both in the pixels of the resized
-  # image. As an extension, decimal `x`/`y` in 0..1 place it by the
-  # fraction of the slack. With none of them the crop is centred: ImageKit
-  # would use a focus area stored with the asset, which image_plug has not.
-  defp apply_focal_point(%{resize: %Ops.Resize{gravity: :focalpoint} = resize} = acc) do
-    with {:ok, gravity} <- focal_gravity(acc.focal_point) do
-      {:ok, %{acc | resize: %{resize | gravity: gravity}}}
+  # ImageKit places a crop with `x`/`y`, its top-left corner, or `xc`/`yc`,
+  # its centre: in the pixels of the resized image with `maintain_ratio`,
+  # and of the original with `extract`, which does not resize. As an
+  # extension, decimal `x`/`y` in 0..1 place it by the fraction of the
+  # slack. `fo-custom` without them gives a centred crop: ImageKit would
+  # use a focus area stored with the asset, which image_plug has not.
+  defp apply_focal_point(%{resize: %Ops.Resize{} = resize} = acc) do
+    with {:ok, placement} <- focal_gravity(acc.focal_point) do
+      {:ok, %{acc | resize: %{resize | gravity: placed_gravity(placement, resize.gravity)}}}
     end
   end
 
   defp apply_focal_point(acc) do
     {:ok, acc}
   end
+
+  defp placed_gravity(nil, :focalpoint), do: :center
+  defp placed_gravity(nil, gravity), do: gravity
+  defp placed_gravity(placement, _gravity), do: placement
 
   defp focal_gravity(%{x: x, y: y, xc: xc, yc: yc})
        when (not is_nil(x) or not is_nil(y)) and (not is_nil(xc) or not is_nil(yc)) do
@@ -256,7 +261,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp focal_gravity(_focal_point) do
-    {:ok, :center}
+    {:ok, nil}
   end
 
   defp append_in_canonical_order(pipeline, acc) do

@@ -805,6 +805,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     do_resize(percent_resize(resize, image), image)
   end
 
+  # `:extract` cuts the box out of the image at the gravity's position,
+  # without resizing.
+  defp do_resize(%Ops.Resize{fit: :extract, width: width, height: height} = resize, image)
+       when not is_nil(width) or not is_nil(height) do
+    {target_width, target_height} = extract_dimensions(resize, image)
+    compass_crop(image, resize.gravity, target_width, target_height)
+  end
+
   defp do_resize(%Ops.Resize{width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
@@ -904,6 +912,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
     else
       {dims, thumbnail_options(resize)}
     end
+  end
+
+  # `:outside` scales the image to cover the box without cropping.
+  defp thumbnail_request(%Ops.Resize{fit: :outside}, image, tw, th, _dimensions) do
+    {width, height} = covering({Image.width(image), Image.height(image)}, {tw, th})
+    {"#{width}x#{height}", [fit: :contain]}
   end
 
   defp thumbnail_request(resize, _image, _target_width, _target_height, dimensions) do
@@ -1094,8 +1108,47 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {min(source_w, target_w), min(source_h, target_h)}
   end
 
+  defp resized_dimensions(%Ops.Resize{fit: :outside}, source, target) do
+    covering(source, target)
+  end
+
+  defp resized_dimensions(%Ops.Resize{fit: :extract} = resize, {source_w, source_h}, _target) do
+    {width, height} = extract_box(resize, source_w, source_h)
+    {min(width, source_w), min(height, source_h)}
+  end
+
   defp resized_dimensions(%Ops.Resize{}, _source, target) do
     target
+  end
+
+  # The smallest size of the same aspect ratio that covers the target.
+  # Rounding cannot take a side below the integer target it covers.
+  defp covering({source_w, source_h}, {target_w, target_h}) do
+    scale = max(target_w / source_w, target_h / source_h)
+    {max(round(source_w * scale), 1), max(round(source_h * scale), 1)}
+  end
+
+  defp extract_dimensions(resize, image) do
+    extract_box(resize, Image.width(image), Image.height(image))
+  end
+
+  # A dimension `:extract` is not given is the image's own.
+  defp extract_box(%Ops.Resize{width: width, height: height, dpr: dpr}, source_w, source_h) do
+    box_width =
+      if is_integer(width) do
+        width * dpr
+      else
+        source_w
+      end
+
+    box_height =
+      if is_integer(height) do
+        height * dpr
+      else
+        source_h
+      end
+
+    {box_width, box_height}
   end
 
   defp contained({source_w, source_h}, {target_w, target_h}) do

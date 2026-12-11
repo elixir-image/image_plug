@@ -12,7 +12,12 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   pixel count from request hints; if no hint is available it falls back
   to the source width.
 
-  A `:cover` or `:crop` resize places its crop by `:gravity`:
+  `:outside` scales the image, keeping its aspect ratio, to the smallest
+  size that covers the box, cropping nothing. `:extract` cuts the box
+  out of the image without resizing it; a dimension it is not given is
+  the image's own.
+
+  A `:cover`, `:crop` or `:extract` resize places its crop by `:gravity`:
 
   * `{:xy, x, y}` — by the fraction of the slack in each axis, `0.0`
     keeping the left or top edge and `1.0` the right or bottom.
@@ -32,7 +37,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   Every crop is clamped to the image.
   """
 
-  @type fit :: :contain | :cover | :crop | :pad | :scale_down | :squeeze
+  @type fit :: :contain | :cover | :crop | :pad | :scale_down | :squeeze | :outside | :extract
 
   @type gravity ::
           :auto

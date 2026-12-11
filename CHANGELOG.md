@@ -36,7 +36,9 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * imgix `crop=focalpoint` centres the crop on `fp-x`/`fp-y` (the new `{:focal, x, y}` gravity), as imgix does, rather than placing it by the slack fraction.
 
-* ImageKit `c-maintain_ratio`, the default, crops to the requested size instead of fitting inside it, and `fo-custom` `x`/`y` (top-left) and `xc`/`yc` (centre) place the crop in resized pixels.
+* ImageKit `c-maintain_ratio`, the default, crops to the requested size instead of fitting inside it; `x`/`y` (top-left) and `xc`/`yc` (centre) place the crop, with or without `fo-custom`.
+
+* ImageKit `c-at_least` covers the requested size without cropping (the new `:outside` fit), and `cm-extract` cuts it from the original without resizing (`:extract`).
 
 * `draw` overlays apply their `opacity`, `background`, `repeat`, `gravity` and `fit` (`pad`, `scale_down`), and an opaque base stays opaque.
 

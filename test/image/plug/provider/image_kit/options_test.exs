@@ -16,9 +16,9 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       mapping = [
         {"maintain_ratio", :cover},
         {"force", :squeeze},
-        {"at_least", :scale_down},
+        {"at_least", :outside},
         {"at_max", :scale_down},
-        {"extract", :crop},
+        {"extract", :extract},
         {"pad_extract", :pad},
         {"pad_resize", :pad}
       ]
@@ -45,6 +45,25 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     test "fo-custom + xc-/yc- are the crop's centre in resized pixels" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_center, 30, 150}}]}} =
                Options.parse("w-60,h-300,fo-custom,xc-30,yc-150")
+    end
+
+    test "x-/y- and xc-/yc- place the crop without fo-custom" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: :cover, gravity: {:crop_offset, 0, 100}}]}} =
+               Options.parse("w-300,h-200,x-0,y-100")
+
+      assert {:ok,
+              %Pipeline{ops: [%Ops.Resize{fit: :extract, gravity: {:crop_center, 300, 400}}]}} =
+               Options.parse("w-200,h-200,cm-extract,xc-300,yc-400")
+    end
+
+    test "x-/y- override a compass focus" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_offset, 5, 6}}]}} =
+               Options.parse("w-300,h-200,fo-left,x-5,y-6")
+    end
+
+    test "a compass focus without x-/y- is kept" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :west}]}} =
+               Options.parse("w-300,h-200,fo-left")
     end
 
     test "fo-custom alone centres the crop, having no stored focus area" do

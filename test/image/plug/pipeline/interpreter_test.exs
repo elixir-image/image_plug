@@ -317,6 +317,74 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       refute render.("w-60,h-300,fo-custom,x-300,y-300") == render.("w-60,h-300,fo-custom")
     end
 
+    # A 600×600 source in three 200-pixel bands: red, green and blue from
+    # the top, with the left half of each band darker.
+    defp banded do
+      source = Image.new!(600, 600, color: [0, 0, 0])
+
+      [{0, [255, 0, 0]}, {200, [0, 255, 0]}, {400, [0, 0, 255]}]
+      |> Enum.reduce(source, fn {top, color}, acc ->
+        dark = Enum.map(color, &div(&1, 2))
+        acc = Image.Draw.rect!(acc, 0, top, 300, 200, color: dark)
+        Image.Draw.rect!(acc, 300, top, 300, 200, color: color)
+      end)
+    end
+
+    defp imagekit(options, source) do
+      {:ok, pipeline} = Image.Plug.Provider.ImageKit.Options.parse(options)
+      {:ok, image} = Interpreter.execute(pipeline, source)
+      image
+    end
+
+    defp rgb(image, x, y) do
+      image
+      |> Image.get_pixel!(x, y)
+      |> Enum.take(3)
+    end
+
+    test "ImageKit maintain_ratio x/y crop in resized pixels, as its docs' example" do
+      # Resized to 300×300, then a 300×200 area cropped from (0, 100):
+      # resized rows 100..299, source rows 200..599, green then blue.
+      image = imagekit("w-300,h-200,x-0,y-100", banded())
+
+      assert Image.shape(image) == {300, 200, 3}
+      assert rgb(image, 200, 10) == [0, 255, 0]
+      assert rgb(image, 200, 190) == [0, 0, 255]
+    end
+
+    test "ImageKit extract crops the original without resizing" do
+      # xc-300,yc-400 centres a 200×200 box on (300, 400): x 200..399,
+      # y 300..499, the green and blue bands either side of x = 300.
+      image = imagekit("w-200,h-200,cm-extract,xc-300,yc-400", banded())
+
+      assert Image.shape(image) == {200, 200, 3}
+      assert rgb(image, 5, 5) == [0, 127, 0]
+      assert rgb(image, 150, 150) == [0, 0, 255]
+
+      # x-100,y-350 puts the box's top-left corner at (100, 350), so it
+      # spans rows 350..449: green, then blue from row 400.
+      image = imagekit("w-100,h-100,cm-extract,x-100,y-350", banded())
+
+      assert rgb(image, 0, 0) == [0, 127, 0]
+      assert rgb(image, 99, 99) == [0, 0, 127]
+    end
+
+    test "ImageKit extract takes a missing dimension from the image" do
+      image = imagekit("w-100,cm-extract,fo-left", banded())
+
+      assert Image.shape(image) == {100, 600, 3}
+      assert rgb(image, 50, 500) == [0, 0, 127]
+    end
+
+    test "ImageKit at_least covers the box without cropping" do
+      {:ok, landscape} =
+        Image.open(Path.expand("../../../fixtures/images/landscape.jpg", __DIR__))
+
+      image = imagekit("w-100,h-100,c-at_least", landscape)
+
+      assert {150, 100, _bands} = Image.shape(image)
+    end
+
     test "crop with a compass gravity never enlarges" do
       pipeline =
         Pipeline.new()
