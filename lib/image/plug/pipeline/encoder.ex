@@ -48,8 +48,8 @@ defmodule Image.Plug.Pipeline.Encoder do
   If libvips lacks AVIF write support, requests for `format=avif`
   encode to WebP and the response is tagged with the
   `x-image-plug-format-fallback: avif->webp` header. The plug
-  forwards the header set by the encoder. Detection runs once at
-  application boot via `Image.Plug.Capabilities.probe/0`.
+  forwards the header set by the encoder. Detection runs once, when
+  `Image.Plug.Renderer` starts, via `Image.Plug.Capabilities.probe/0`.
   """
 
   alias Image.Plug.{Capabilities, Error}

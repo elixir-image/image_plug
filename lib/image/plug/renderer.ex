@@ -143,6 +143,7 @@ defmodule Image.Plug.Renderer do
     # Every render needs a renderer, so its start is the one place that
     # runs at startup whether the application or the host owns it.
     :ok = Image.Plug.Cache.store_rendering_version()
+    :ok = Image.Plug.Capabilities.probe()
 
     max_concurrency =
       Keyword.get_lazy(options, :max_concurrency, fn ->

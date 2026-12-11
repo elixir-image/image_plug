@@ -2,23 +2,34 @@ defmodule Image.Plug.Capabilities do
   @moduledoc """
   Probes the local libvips build for optional encoder capabilities.
 
-  Run once at application boot. Results are cached in
-  `:persistent_term` so per-request reads are free.
+  `probe/0` runs every probe once, when `Image.Plug.Renderer` starts
+  (whether the `:image_plug` application or the host starts it), and
+  stores the results in `:persistent_term` so per-request reads are
+  free. Nothing is written after that.
 
-  Currently probes AVIF, JP2, and TIFF write support. Adding a
-  probe for another capability is one new clause in `probe/0` and
-  one new accessor.
+  Until a renderer has started, the accessors run their probe on each
+  call and store nothing, so code that calls them without the
+  application (a test, a script) still gets a correct answer.
+
+  Currently probes AVIF, JP2, and TIFF write support. Adding a probe
+  for another capability is one new entry in `@probes` and one new
+  accessor.
+
   """
 
   require Logger
 
-  @probe_key {__MODULE__, :avif_write?}
+  @probe_key {__MODULE__, :capabilities}
+
+  # Each capability and the file suffix whose encoder it probes.
+  @probes [avif_write?: ".avif", tiff_write?: ".tif", jp2_write?: ".jp2"]
 
   @doc """
-  Performs every capability probe and caches the results.
+  Performs every capability probe and stores the results.
 
-  Idempotent: calling `probe/0` twice in the same VM lifetime returns
-  the same booleans without re-probing.
+  Called from `Image.Plug.Renderer` when it starts. Writes only when
+  nothing is stored yet, so calling `probe/0` again (or restarting a
+  renderer) neither probes nor writes.
 
   ### Returns
 
@@ -27,32 +38,17 @@ defmodule Image.Plug.Capabilities do
   """
   @spec probe() :: :ok
   def probe do
-    case :persistent_term.get(@probe_key, :unprobed) do
-      :unprobed ->
-        avif? = probe_avif_write()
-        :persistent_term.put(@probe_key, avif?)
-
-        unless avif? do
-          Logger.warning(
-            "image_plug: libvips lacks AVIF write support — `format=avif` " <>
-              "requests will be served as WebP and tagged with " <>
-              "`x-image-plug-format-fallback: avif->webp`."
-          )
-        end
-
-        :ok
-
-      _cached ->
-        :ok
+    if is_nil(:persistent_term.get(@probe_key, nil)) do
+      capabilities = detect()
+      :persistent_term.put(@probe_key, capabilities)
+      warn_unless_avif(capabilities)
     end
+
+    :ok
   end
 
   @doc """
   Returns whether the local libvips can encode AVIF.
-
-  Falls back to a one-off probe if `probe/0` (in this module) has
-  not been called — useful in tests that exercise the encoder
-  without booting the application.
 
   ### Returns
 
@@ -60,7 +56,7 @@ defmodule Image.Plug.Capabilities do
 
   * `false` otherwise.
 
-  ### Examples
+  ### Example
 
       iex> is_boolean(Image.Plug.Capabilities.avif_write?())
       true
@@ -68,18 +64,8 @@ defmodule Image.Plug.Capabilities do
   """
   @spec avif_write?() :: boolean()
   def avif_write? do
-    case :persistent_term.get(@probe_key, :unprobed) do
-      :unprobed ->
-        result = probe_avif_write()
-        :persistent_term.put(@probe_key, result)
-        result
-
-      result when is_boolean(result) ->
-        result
-    end
+    capability(:avif_write?)
   end
-
-  defp probe_avif_write, do: probe_format_write(".avif")
 
   @doc """
   Returns whether the local libvips can encode TIFF.
@@ -93,9 +79,16 @@ defmodule Image.Plug.Capabilities do
 
   * `false` otherwise.
 
+  ### Example
+
+      iex> is_boolean(Image.Plug.Capabilities.tiff_write?())
+      true
+
   """
   @spec tiff_write?() :: boolean()
-  def tiff_write?, do: cached_probe({__MODULE__, :tiff_write?}, ".tif")
+  def tiff_write? do
+    capability(:tiff_write?)
+  end
 
   @doc """
   Returns whether the local libvips can encode JPEG 2000 (JP2).
@@ -110,20 +103,43 @@ defmodule Image.Plug.Capabilities do
 
   * `false` otherwise.
 
+  ### Example
+
+      iex> is_boolean(Image.Plug.Capabilities.jp2_write?())
+      true
+
   """
   @spec jp2_write?() :: boolean()
-  def jp2_write?, do: cached_probe({__MODULE__, :jp2_write?}, ".jp2")
+  def jp2_write? do
+    capability(:jp2_write?)
+  end
 
-  defp cached_probe(key, suffix) do
-    case :persistent_term.get(key, :unprobed) do
-      :unprobed ->
-        result = probe_format_write(suffix)
-        :persistent_term.put(key, result)
-        result
+  @doc false
+  # Runs every probe and returns the results, storing nothing.
+  @spec detect() :: %{atom() => boolean()}
+  def detect do
+    Map.new(@probes, fn {capability, suffix} ->
+      {capability, probe_format_write(suffix)}
+    end)
+  end
 
-      result when is_boolean(result) ->
-        result
+  defp capability(capability) do
+    case :persistent_term.get(@probe_key, nil) do
+      %{^capability => result} -> result
+      nil -> probe_format_write(Keyword.fetch!(@probes, capability))
     end
+  end
+
+  defp warn_unless_avif(%{avif_write?: true}) do
+    :ok
+  end
+
+  defp warn_unless_avif(%{avif_write?: false}) do
+    Logger.warning(
+      "image_plug: libvips lacks AVIF write support — `format=avif` " <>
+        "requests will be served as WebP and tagged with " <>
+        "`x-image-plug-format-fallback: avif->webp`."
+    )
   end
 
   defp probe_format_write(suffix) do

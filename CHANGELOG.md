@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * The ETag now covers each `draw` overlay's identity, so replacing an overlay file gives a new ETag and a fresh render.
 
+* `Image.Plug.Capabilities` probes AVIF, TIFF and JP2 support once, when the renderer starts, instead of writing `:persistent_term` on first use.
+
 ## [v0.4.0] — 2026-12-11
 
 ### Breaking changes

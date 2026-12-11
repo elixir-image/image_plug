@@ -2,16 +2,43 @@ defmodule Image.Plug.CapabilitiesTest do
   use ExUnit.Case, async: true
   doctest Image.Plug.Capabilities
 
-  test "avif_write?/0 returns a boolean (cached after first call)" do
-    result_1 = Image.Plug.Capabilities.avif_write?()
-    result_2 = Image.Plug.Capabilities.avif_write?()
+  alias Image.Plug.Capabilities
 
-    assert is_boolean(result_1)
-    assert result_1 == result_2
+  describe "probe/0" do
+    test "stored every probe when the renderer started" do
+      assert %{avif_write?: avif?, tiff_write?: tiff?, jp2_write?: jp2?} =
+               :persistent_term.get({Capabilities, :capabilities})
+
+      assert Enum.all?([avif?, tiff?, jp2?], &is_boolean/1)
+    end
+
+    test "is idempotent and does not replace what is stored" do
+      stored = :persistent_term.get({Capabilities, :capabilities})
+
+      assert :ok = Capabilities.probe()
+      assert :ok = Capabilities.probe()
+
+      assert :persistent_term.get({Capabilities, :capabilities}) == stored
+    end
   end
 
-  test "probe/0 is idempotent" do
-    assert :ok = Image.Plug.Capabilities.probe()
-    assert :ok = Image.Plug.Capabilities.probe()
+  describe "detect/0" do
+    test "probes every capability" do
+      assert %{avif_write?: _, tiff_write?: _, jp2_write?: _} = Capabilities.detect()
+    end
+  end
+
+  describe "the accessors" do
+    test "return the stored results, which match a fresh probe" do
+      detected = Capabilities.detect()
+
+      assert Capabilities.avif_write?() == detected.avif_write?
+      assert Capabilities.tiff_write?() == detected.tiff_write?
+      assert Capabilities.jp2_write?() == detected.jp2_write?
+    end
+
+    test "TIFF write is available on the test build" do
+      assert Capabilities.tiff_write?()
+    end
   end
 end

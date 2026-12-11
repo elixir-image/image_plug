@@ -5,8 +5,6 @@ defmodule Image.Plug.Application do
 
   @impl true
   def start(_type, _args) do
-    Image.Plug.Capabilities.probe()
-
     seeds = Application.get_env(:image_plug, :variants, [])
 
     children =

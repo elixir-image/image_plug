@@ -4,9 +4,9 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **HTTP sources keyed on the URL alone** — `SourceResolver.HTTP` uses `sha256(url)` as the `etag_seed`, so a changed upstream image keeps its ETag and its derivative cache entry. A HEAD (upstream `ETag` or `Last-Modified`) before the GET would fix it. Found 2026-12-11.
+* [ ] **`:otp_app` options memoised in `:persistent_term` on first request** — `Image.Plug.runtime_options/3` writes `:persistent_term` per mount on the request path, which rule 14 forbids. Found 2026-12-11.
 
-* [ ] **Capabilities writes `:persistent_term` at runtime** — `Image.Plug.Capabilities.avif_write?/0`, `tiff_write?/0` and `jp2_write?/0` store their probe on first use, a runtime write that rule 14 forbids. Probe once at renderer start instead. Found 2026-12-11.
+* [ ] **HTTP sources keyed on the URL alone** — `SourceResolver.HTTP` uses `sha256(url)` as the `etag_seed`, so a changed upstream image keeps its ETag and its derivative cache entry. A HEAD (upstream `ETag` or `Last-Modified`) before the GET would fix it. Found 2026-12-11.
 
 * [ ] **Variants from other providers** — Cloudinary `t_<name>` and ImageKit `n-<name>` name server-side transformations but are refused; they could resolve against the variant store, which needs a provider result that chains a variant with other ops. Found 2026-11-28.
 
@@ -25,6 +25,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Capabilities probed at startup** — `Image.Plug.Capabilities` probes once when the renderer starts; accessors no longer write `:persistent_term` on first use. 2026-12-11, v0.4.1.
 
 * [x] **ETag covers library versions and overlays** — the ETag and derivative cache key include the image_plug, image, vix, image_vision and libvips versions and each overlay's `etag_seed`. 2026-12-11, v0.4.1.
 
