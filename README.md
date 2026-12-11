@@ -1,14 +1,10 @@
 # Image.Plug
 
-A pluggable Plug-based image server for Elixir. Maps URLs to a canonical image-processing pipeline executed via the [`image`](https://hex.pm/packages/image) library, with named, stored variants. Ships a Cloudflare Images URL provider out of the box.
+A pluggable Plug-based image server for Elixir. Maps URLs to a canonical image-processing pipeline executed via the [`image`](https://hex.pm/packages/image) library, with named, stored variants. Ships URL providers for Cloudflare Images, imgix, Cloudinary, ImageKit and the IIIF Image API 3.0.
 
-## Companion: rendering responsive markup
+## Features
 
-For Phoenix LiveView apps, the [`image_components`](https://hex.pm/packages/image_components) library provides a `<.image>` (and `<.picture>`) component that builds best-practice responsive markup against the same Cloudflare URL grammar `image_plug` parses. The two compose: `image_plug` serves the bytes; `image_components` writes the `<img srcset sizes>` / `<picture type media>` markup that asks for them.
-
-## Why
-
-Pluggable URL grammars mean you can swap your image-CDN's URL syntax (Cloudflare Images, Cloudinary, imgix, ImageKit, IIIF Image API 3.0) without changing the source resolver, the variant store, or the rest of your application. The same canonical pipeline drives every transform.
+* **Pluggable URL grammars** — swap your image CDN's URL syntax (Cloudflare Images, Cloudinary, imgix, ImageKit, IIIF Image API 3.0) without changing the source resolver, the variant store, or the rest of your application. The same canonical pipeline drives every transform.
 
 * **Plug-based** — mounts under any prefix from a `Plug.Router` or a Phoenix endpoint.
 
@@ -24,6 +20,14 @@ Pluggable URL grammars mean you can swap your image-CDN's URL syntax (Cloudflare
 
 * **Friendly error policy** — defaults to a placeholder PNG in dev (so broken URLs render visibly in the browser) and to streaming the original source bytes in prod (so a transform bug doesn't break the page).
 
+* **Responsive markup companion** — for Phoenix LiveView apps, [`image_components`](https://hex.pm/packages/image_components) provides `<.image>` and `<.picture>` components that write `<img srcset sizes>` and `<picture>` markup in the same URL grammars `image_plug` parses: `image_plug` serves the bytes, `image_components` writes the markup that asks for them.
+
+## Supported Elixir and OTP versions
+
+`image_plug` supports **Elixir 1.17** and later on **OTP 26** and later, and is tested on every Elixir release from 1.17 to 1.20 with each OTP release it supports.
+
+On OTP 26, also add the [json_polyfill](https://hex.pm/packages/json_polyfill) package, `{:json_polyfill, "~> 0.2 or ~> 1.0"}`: it provides the OTP 27 `:json` module. OTP 27 and later need no extra dependency.
+
 ## Installation
 
 Add `:image_plug` to your dependencies:
@@ -37,7 +41,7 @@ def deps do
 end
 ```
 
-The `:image` library is a transitive dependency. Make sure your build has `libvips` 8.x available.
+The `:image` library is a transitive dependency. By default it downloads a precompiled `libvips`; see the [`image` notes on installing libvips](https://hexdocs.pm/image/readme.html#installing-libvips) to use a system `libvips` instead.
 
 ## Quick start
 
@@ -122,20 +126,6 @@ Routes mirror Cloudflare's variant API:
 | `DELETE` | `/:name` | Delete. |
 
 Bodies use the canonical JSON shape `{"name": ..., "options": ..., "metadata": {...}, "never_require_signed_urls": false}`. The plug does **not** authenticate requests — wrap it in your host's auth pipeline.
-
-## Guides
-
-* [Usage](https://hexdocs.pm/image_plug/usage.html) — mounting `Image.Plug` in Phoenix or `Plug.Router`, configuring provider + source resolver + variant store, error policy, telemetry.
-
-* [Sources](https://hexdocs.pm/image_plug/sources.html) — how source resolution works, the default file resolver, the streaming HTTP resolver, the Composite by-kind dispatcher, and a worked S3-resolver example.
-
-* [Face-aware crops](https://hexdocs.pm/image_plug/face_aware.html) — how `gravity=:face` and `face_zoom` integrate with the optional `:image_vision` dependency, and the URL grammar across the four providers.
-
-* [`image_plug` as a CDN-side service](https://hexdocs.pm/image_plug/cdn_origin.html) — deploying as the origin behind CloudFront / Fastly / Cloudflare / nginx, tuning `Cache-Control` for immutable vs mutable URLs, content-negotiation with `Vary: Accept`, invalidation strategies, and operational concerns.
-
-* Per-CDN conformance: [Cloudflare](https://hexdocs.pm/image_plug/cloudflare_conformance.html), [imgix](https://hexdocs.pm/image_plug/imgix_conformance.html), [Cloudinary](https://hexdocs.pm/image_plug/cloudinary_conformance.html), [ImageKit](https://hexdocs.pm/image_plug/image_kit_conformance.html), [IIIF Image API 3.0](https://hexdocs.pm/image_plug/iiif_conformance.html) — what each provider's URL grammar parses, with a `✅` / `⚠️` / `❌` matrix.
-
-For server-rendered components — `<.image>` and `<.picture>` — see the companion library [`image_components`](https://hex.pm/packages/image_components).
 
 ## Configuration reference
 
@@ -238,6 +228,20 @@ plug Image.Plug, ..., derivative_cache: Image.Plug.DerivativeCache.File
 
 Only complete, successful renders are stored; the key is the ETag, so a changed source or overlay, a different `Accept`, or an upgrade of the rendering libraries gets its own entry, and entries from before an upgrade are never served. Responses carry `x-image-plug-cache: hit` or `miss`. When `config :image_plug, :derivative_cache` names a `:dir` the application starts a janitor that keeps the directory under `:max_bytes`, evicting the least recently used entries; with `runtime: false`, list `{Image.Plug.DerivativeCache.File, dir: ..., max_bytes: ...}` in your supervision tree instead. See `Image.Plug.DerivativeCache` to plug in another store.
 
+## Documentation
+
+* [Usage](https://hexdocs.pm/image_plug/usage.html) — mounting `Image.Plug` in Phoenix or `Plug.Router`, configuring provider + source resolver + variant store, error policy, telemetry.
+
+* [Sources](https://hexdocs.pm/image_plug/sources.html) — how source resolution works, the default file resolver, the streaming HTTP resolver, the Composite by-kind dispatcher, and a worked S3-resolver example.
+
+* [Face-aware crops](https://hexdocs.pm/image_plug/face_aware.html) — how `gravity=:face` and `face_zoom` integrate with the optional `:image_vision` dependency, and the URL grammar across the four providers.
+
+* [`image_plug` as a CDN-side service](https://hexdocs.pm/image_plug/cdn_origin.html) — deploying as the origin behind CloudFront / Fastly / Cloudflare / nginx, tuning `Cache-Control` for immutable vs mutable URLs, content-negotiation with `Vary: Accept`, invalidation strategies, and operational concerns.
+
+* Per-CDN conformance: [Cloudflare](https://hexdocs.pm/image_plug/cloudflare_conformance.html), [imgix](https://hexdocs.pm/image_plug/imgix_conformance.html), [Cloudinary](https://hexdocs.pm/image_plug/cloudinary_conformance.html), [ImageKit](https://hexdocs.pm/image_plug/image_kit_conformance.html), [IIIF Image API 3.0](https://hexdocs.pm/image_plug/iiif_conformance.html) — what each provider's URL grammar parses, with a `✅` / `⚠️` / `❌` matrix.
+
+The full API reference is on [HexDocs](https://hexdocs.pm/image_plug).
+
 ## License
 
-Apache-2.0.
+`image_plug` is released under the Apache License 2.0; see [LICENSE.md](https://github.com/elixir-image/image_plug/blob/v0.4.1/LICENSE.md).
