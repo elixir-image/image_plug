@@ -14,8 +14,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   * Geometry: `flip`, `rot`, `trim`, `trimcolor`, `border`.
 
-  * Overlays: `mark`, drawn at its own size and centred. The other
-    `mark-*` keys are not parsed.
+  * Overlays: `mark` and its `mark-*` styles, up to four layers
+    (`mark[1]` to `mark[3]`); see `Image.Plug.Provider.Imgix.Watermark`.
 
   * Signing: `s`, `expires` — handled by
     `Image.Plug.Provider.Imgix.Signing`, not here.
@@ -33,6 +33,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Provider.Imgix.Watermark
 
   require Logger
 
@@ -133,20 +134,32 @@ defmodule Image.Plug.Provider.Imgix.Options do
   def parse(query_string, parser_options \\ []) when is_binary(query_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
 
-    query_string
-    |> URI.decode_query()
-    |> Map.drop(@signing_keys ++ @ignored_keys)
-    |> reduce_entries(strict?)
+    params =
+      query_string
+      |> URI.decode_query()
+      |> Map.drop(@signing_keys ++ @ignored_keys)
+
+    with {:ok, layers, others} <- Watermark.layers(params) do
+      reduce_entries(others, draw_op(layers), strict?)
+    end
   end
 
-  defp reduce_entries(params, strict?) do
+  defp draw_op([]) do
+    nil
+  end
+
+  defp draw_op([_ | _] = layers) do
+    %Ops.Draw{layers: layers}
+  end
+
+  defp reduce_entries(params, draw_op, strict?) do
     initial =
       {:ok,
        %{
          resize: nil,
          adjust: nil,
          output: %Ops.Format{},
-         draw_layer: nil,
+         draw_layer: draw_op,
          appended: [],
          focal_point: %{x: nil, y: nil},
          trim_by_color?: false,
@@ -708,17 +721,6 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   # Overlays ---------------------------------------------------------
-
-  defp apply_entry("mark", value, acc, _strict?) when is_binary(value) and value != "" do
-    case Image.Plug.Source.url(value) do
-      {:ok, source} ->
-        layer = %Ops.Draw.Layer{source: source}
-        {:ok, %{acc | draw_layer: %Ops.Draw{layers: [layer]}}}
-
-      {:error, _} = error ->
-        error
-    end
-  end
 
   # Unknown keys -----------------------------------------------------
 

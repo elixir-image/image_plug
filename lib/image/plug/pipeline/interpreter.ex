@@ -597,10 +597,25 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end)
   end
 
-  # A layer is sized (the main image's fit and gravity rules, with `:pad`
-  # padding transparently), rotated, backed by its `:background`, faded by
-  # its `:opacity`, tiled by its `:repeat`, and composited at its position.
-  defp render_layer(base, %Ops.Draw.Layer{} = layer, resolver, max_pixels) do
+  # A layer is skipped on a base smaller than its `:min_base`. Otherwise
+  # its lengths are resolved against the base, and it is sized (the main
+  # image's fit and gravity rules, with `:pad` padding transparently),
+  # rotated, backed by its `:background`, faded by its `:opacity`, tiled
+  # by its `:repeat`, and composited at its position.
+  defp render_layer(
+         base,
+         %Ops.Draw.Layer{min_base: {min_width, min_height}} = layer,
+         resolver,
+         max_pixels
+       ) do
+    if Image.width(base) < min_width or Image.height(base) < min_height do
+      {:ok, base}
+    else
+      draw_layer(base, resolve_lengths(layer, base), resolver, max_pixels)
+    end
+  end
+
+  defp draw_layer(base, layer, resolver, max_pixels) do
     with {:ok, overlay} <- resolve_layer(resolver, layer.source),
          :ok <- check_projected(layer_dimensions(overlay, layer), max_pixels, layer),
          {:ok, sized} <- size_layer(overlay, layer),
@@ -622,11 +637,95 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # Only the part of the overlay on the base is composited:
+  # `Image.compose/3` does not place an overlay at a negative offset.
   defp compose_layer(base, overlay, {x, y}) do
+    case visible_part(base, overlay, x, y) do
+      {:ok, visible, position} -> compose_visible(base, visible, position)
+      :outside -> {:ok, base}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp compose_visible(base, overlay, {x, y}) do
     case Image.compose(base, overlay, x: x, y: y) do
       {:ok, _composed} = success -> success
       {:error, reason} -> {:error, op_error("draw", reason)}
     end
+  end
+
+  defp visible_part(base, overlay, x, y) when x >= 0 and y >= 0 do
+    if x < Image.width(base) and y < Image.height(base) do
+      {:ok, overlay, {x, y}}
+    else
+      :outside
+    end
+  end
+
+  defp visible_part(base, overlay, x, y) do
+    left = max(-x, 0)
+    top = max(-y, 0)
+    width = min(Image.width(overlay) - left, Image.width(base) - max(x, 0))
+    height = min(Image.height(overlay) - top, Image.height(base) - max(y, 0))
+
+    if width > 0 and height > 0 do
+      crop_visible(overlay, {left, top, width, height}, {max(x, 0), max(y, 0)})
+    else
+      :outside
+    end
+  end
+
+  defp crop_visible(overlay, {left, top, width, height}, position) do
+    case Image.crop(overlay, left, top, width, height) do
+      {:ok, visible} -> {:ok, visible, position}
+      {:error, reason} -> {:error, op_error("draw", reason)}
+    end
+  end
+
+  # A layer's fractional sizes, offsets and margin in pixels of the base.
+  defp resolve_lengths(%Ops.Draw.Layer{} = layer, base) do
+    base_width = Image.width(base)
+    base_height = Image.height(base)
+    {margin_x, margin_y} = layer_margin(layer, base)
+
+    %{
+      layer
+      | width: size_in_pixels(layer.width, base_width, margin_x),
+        height: size_in_pixels(layer.height, base_height, margin_y),
+        position: position_in_pixels(layer.position, base_width, base_height)
+    }
+  end
+
+  defp layer_margin(%Ops.Draw.Layer{margin: margin}, base) do
+    {length_in_pixels(margin, Image.width(base)), length_in_pixels(margin, Image.height(base))}
+  end
+
+  defp size_in_pixels({:fraction, fraction, margins}, dimension, margin) do
+    max(round(fraction * (dimension - margins * margin)), 1)
+  end
+
+  defp size_in_pixels(size, _dimension, _margin) do
+    size
+  end
+
+  defp position_in_pixels({:offset, sides}, base_width, base_height) do
+    {:offset,
+     Enum.map(sides, fn
+       {side, length} when side in [:left, :right] -> {side, length_in_pixels(length, base_width)}
+       {side, length} -> {side, length_in_pixels(length, base_height)}
+     end)}
+  end
+
+  defp position_in_pixels(position, _base_width, _base_height) do
+    position
+  end
+
+  defp length_in_pixels({:fraction, fraction}, dimension) do
+    round(fraction * dimension)
+  end
+
+  defp length_in_pixels(pixels, _dimension) do
+    pixels
   end
 
   # An overlay is resized to fit inside its target box, so the box
@@ -716,8 +815,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # corner; `:x` tiles a row across the base at the layer's vertical
   # position and `:y` a column at its horizontal position. The tiles are
   # cropped to the base.
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: false, position: position}) do
-    {:ok, overlay, layer_position(base, overlay, position)}
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: false} = layer) do
+    {:ok, overlay, layer_position(base, overlay, layer.position, layer.anchor)}
   end
 
   defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: true}) do
@@ -726,19 +825,69 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :x, position: position}) do
-    {_x, y} = layer_position(base, overlay, position)
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :x} = layer) do
+    {_x, y} = layer_position(base, overlay, layer.position, layer.anchor)
 
     with {:ok, tiled} <- replicate_layer(overlay, Image.width(base), Image.height(overlay)) do
       {:ok, tiled, {0, y}}
     end
   end
 
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :y, position: position}) do
-    {x, _y} = layer_position(base, overlay, position)
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :y} = layer) do
+    {x, _y} = layer_position(base, overlay, layer.position, layer.anchor)
 
     with {:ok, tiled} <- replicate_layer(overlay, Image.width(overlay), Image.height(base)) do
       {:ok, tiled, {x, 0}}
+    end
+  end
+
+  # imgix's `mark-tile=grid`, as measured on the live CDN: tiles `margin`
+  # apart, columns starting `margin` left of the base, rows ending flush
+  # with its bottom, all clipped to the base less `margin` at its right
+  # and top. Each cell is the tile with the margin to its right and
+  # below it.
+  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :grid} = layer) do
+    {margin_x, margin_y} = layer_margin(layer, base)
+    region_width = Image.width(base) - margin_x
+    region_height = Image.height(base) - margin_y
+    cell_width = Image.width(overlay) + margin_x
+    cell_height = Image.height(overlay) + margin_y
+
+    if region_width > 0 and region_height > 0 do
+      across = ceil_div(margin_x + region_width, cell_width)
+      down = ceil_div(max(region_height - Image.height(overlay), 0), cell_height) + 1
+      top = (down - 1) * cell_height - (region_height - Image.height(overlay))
+
+      with {:ok, cell} <- grid_cell(overlay, cell_width, cell_height),
+           {:ok, grid} <- replicate_cells(cell, across, down),
+           {:ok, region} <- crop_grid(grid, {margin_x, top, region_width, region_height}) do
+        {:ok, region, {0, margin_y}}
+      end
+    else
+      {:ok, overlay, {Image.width(base), Image.height(base)}}
+    end
+  end
+
+  defp grid_cell(overlay, cell_width, cell_height) do
+    with {:ok, with_alpha} <- ensure_layer_alpha(overlay) do
+      case Image.embed(with_alpha, cell_width, cell_height, x: 0, y: 0) do
+        {:ok, _cell} = success -> success
+        {:error, reason} -> {:error, op_error("draw layer grid", reason)}
+      end
+    end
+  end
+
+  defp replicate_cells(cell, across, down) do
+    case Vix.Vips.Operation.replicate(cell, across, down) do
+      {:ok, _grid} = success -> success
+      {:error, reason} -> {:error, op_error("draw layer grid", reason)}
+    end
+  end
+
+  defp crop_grid(grid, {left, top, width, height}) do
+    case Image.crop(grid, left, top, width, height) do
+      {:ok, _region} = success -> success
+      {:error, reason} -> {:error, op_error("draw layer grid", reason)}
     end
   end
 
@@ -775,23 +924,20 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp maybe_rotate_layer(image, 0), do: {:ok, image}
-
-  defp maybe_rotate_layer(image, angle) when angle in [90, 180, 270] do
-    case Image.rotate(image, angle * 1.0) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("draw layer rotate", reason)}
-    end
+  defp maybe_rotate_layer(image, angle) when angle == 0 do
+    {:ok, image}
   end
 
-  defp maybe_rotate_layer(image, _other), do: {:ok, image}
+  defp maybe_rotate_layer(image, angle) do
+    rotate(image, angle, :transparent_corners)
+  end
 
-  defp layer_position(base, overlay, nil) do
+  defp layer_position(base, overlay, nil, _anchor) do
     {center_x(Image.width(base), Image.width(overlay)),
      center_y(Image.height(base), Image.height(overlay))}
   end
 
-  defp layer_position(base, overlay, {:offset, sides}) do
+  defp layer_position(base, overlay, {:offset, sides}, {anchor_x, anchor_y}) do
     base_w = Image.width(base)
     base_h = Image.height(base)
     overlay_w = Image.width(overlay)
@@ -799,14 +945,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     x =
       cond do
-        is_integer(sides[:left]) -> sides[:left]
+        is_integer(sides[:left]) -> sides[:left] - round(anchor_x * overlay_w)
         is_integer(sides[:right]) -> max(base_w - overlay_w - sides[:right], 0)
         true -> center_x(base_w, overlay_w)
       end
 
     y =
       cond do
-        is_integer(sides[:top]) -> sides[:top]
+        is_integer(sides[:top]) -> sides[:top] - round(anchor_y * overlay_h)
         is_integer(sides[:bottom]) -> max(base_h - overlay_h - sides[:bottom], 0)
         true -> center_y(base_h, overlay_h)
       end

@@ -96,8 +96,13 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `mark` (overlay URL) | ✅ | Resolved through the configured `SourceResolver`. If your deployment doesn't include `:url` resolution, `mark=https://...` errors with `:invalid_option`. |
-| `mark-w`, `mark-h`, `mark-x`, `mark-y`, `mark-fit`, `mark-align`, `mark-alpha`, `mark-pad`, `mark-rot`, `mark-scale`, `mark-tile` | ❌ | Not parsed: refused as unknown keys, or ignored with `strict?: false`. The overlay is drawn at its own size, centred. |
+| `mark` (overlay URL) | ✅ | Resolved through the configured `SourceResolver`. If your deployment doesn't include `:url` resolution, `mark=https://...` errors with `:invalid_option`. Drawn bottom-right, 5 pixels from the edges, by default. `mark[1]` to `mark[3]` are further layers, each with its own indexed styles (`mark-w[1]`). `mark-base` prefixes a relative `mark`. |
+| `mark-w`, `mark-h`, `mark-scale`, `mark-fit` | ✅ | Pixels, or a decimal fraction of the base less `mark-pad` on both sides; `mark-scale` is a percentage of the base width less one pad. `mark-fit` is `clip`, `crop`, `max` or `scale`. Measured on the live CDN; a few sizes differ by one pixel in rounding. |
+| `mark-align`, `mark-pad`, `mark-x`, `mark-y`, `mark-anchor` | ✅ | Alignment and padding (pixels or a fraction of the base) as imgix does; `mark-x` / `mark-y` place the anchor point and replace their axis's alignment. Measured on the live CDN. |
+| `mark-alpha`, `mark-rot` | ✅ | Opacity 0–100; rotation counter-clockwise at any angle, with transparent corners. |
+| `mark-tile=grid` | ✅ | Tiled `mark-pad` apart, as imgix lays out its default grid. imgix's own tiling with an explicit alignment is inconsistent (`bottom,right` draws one tile), so the alignment is not applied to tiles. |
+| `mark-if-min-width`, `mark-if-min-height` | ✅ | The mark is drawn only on a base at least this size. |
+| Unhyphenated spellings (`markalign`, `markpad`, …) | ✅ | The same parameters. |
 
 ### Misc
 
@@ -136,7 +141,7 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 | Output format (`fm`, `auto=format`) | High | `auto=enhance` deferred. |
 | Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`) | High | `monochrome=` produces plain B&W (hex tint not yet honoured); `sepia`/`px` deferred to `Image` upstream. |
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
-| Overlays (`mark*`) | Partial | Common subset; `mark-pad`/`markalign=middle` deferred. |
+| Overlays (`mark*`) | High | Every documented watermark parameter, measured on the live CDN; tiling with an explicit alignment follows imgix's default grid. |
 | Colour-space (`cs`) | High | `srgb`/`cmyk`/`rgb`/`strip` supported; `adobergb1998` deferred (needs ICC-profile support). |
 | Signed URLs | Full | Wire-format-compatible with imgix's hosted service. |
 

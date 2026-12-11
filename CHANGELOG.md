@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:margin`, `:anchor`, `:min_base`, `repeat: :grid`, any-angle `:rotate`, and fractional sizes and offsets resolved against the base.
+
 * `:scale_up`, `:pad_scale_down` and `:pad_unscaled` fits serve Cloudflare `scale-up`, Cloudinary `c_mfit`, `c_lpad` and `c_mpad`, and imgix `fillmax`, at the sizes the live CDNs produce.
 
 * Cloudinary `e_trim[:<tolerance>][:<colour>]` and ImageKit `t-true`/`t-<n>`/`t-false` trim borders, with tolerances calibrated against the live CDNs.
@@ -27,6 +29,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* imgix watermarks honour every `mark-*` parameter (size, fit, alignment, padding, position, anchor, opacity, rotation, tiling, gates), up to four `mark[N]` layers and `mark-base`, as measured on the live CDN; only `mark` was read before.
 
 * Cloudinary (`/`) and ImageKit (`:`) chained transformations apply each stage to the result of the one before; the stages collapsed into one, last write winning. Stages are separated by the new `Image.Plug.Pipeline.Ops.Stage`.
 
