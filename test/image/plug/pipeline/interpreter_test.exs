@@ -504,6 +504,59 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       {{Image.width(image), Image.height(image)}, {Image.width(content), Image.height(content)}}
     end
 
+    # Measured on imgix's `bridge.jpg` (3000×2000), 2026-12-11: fit=clamp
+    # is the fit=clip result centred in the box, a half pixel rounding
+    # down and right, with its edge pixels repeated into the rest.
+    test "imgix fit=clamp fits the image and repeats its edges into the box" do
+      imgix = Image.Plug.Provider.Imgix.Options
+      {:ok, rows} = Vix.Vips.Operation.xyz(3000, 2000)
+      {:ok, gradient} = Vix.Vips.Operation.extract_band(rows, 1)
+      {:ok, gradient} = Vix.Vips.Operation.linear(gradient, [255 / 2000], [0.0])
+      {:ok, gradient} = Vix.Vips.Operation.cast(gradient, :VIPS_FORMAT_UCHAR)
+      {:ok, source} = Vix.Vips.Operation.bandjoin([gradient, gradient, gradient])
+
+      render = fn options ->
+        {:ok, parsed} = imgix.parse(options)
+        {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+        {:ok, rendered} = Interpreter.execute(pipeline, source)
+        rendered
+      end
+
+      expected = fn width, height, {box_width, box_height}, {x, y} ->
+        {:ok, fitted} = Image.thumbnail(source, width, height: height)
+
+        {:ok, extended} =
+          Image.embed(fitted, box_width, box_height, x: x, y: y, extend_mode: :copy)
+
+        extended
+      end
+
+      for {options, fitted, box, offset} <- [
+            {"w=1200&h=1000&fit=clamp", {1200, 800}, {1200, 1000}, {0, 100}},
+            {"w=1500&h=500&fit=clamp", {750, 500}, {1500, 500}, {375, 0}},
+            {"w=4000&h=3000&fit=clamp", {4000, 2667}, {4000, 3000}, {0, 167}},
+            {"w=1200&h=1000&fit=clamp&crop=top,left&bg=FF0000", {1200, 800}, {1200, 1000},
+             {0, 100}}
+          ] do
+        rendered = render.(options)
+        {width, height} = fitted
+        assert {Image.width(rendered), Image.height(rendered)} == box
+        assert Image.get_pixel!(rendered, 5, 0) == Image.get_pixel!(rendered, 5, elem(offset, 1))
+
+        difference =
+          rendered
+          |> Vix.Vips.Operation.subtract!(expected.(width, height, box, offset))
+          |> Vix.Vips.Operation.abs!()
+          |> Vix.Vips.Operation.max!()
+          |> elem(0)
+
+        assert {options, difference} == {options, 0.0}
+      end
+
+      rendered = render.("w=600&fit=clamp")
+      assert {Image.width(rendered), Image.height(rendered)} == {600, 400}
+    end
+
     # Measured on ImageKit's demo `default-image.jpg` (1000×1000), 2026-12-11.
     test "ImageKit chained transformations apply each stage to the result of the last" do
       image_kit = Image.Plug.Provider.ImageKit.Options

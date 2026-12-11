@@ -27,7 +27,9 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   image is larger. `:pad_extract` never scales and its canvas is the
   box: a centred section is cut in each dimension the image is larger,
   and padding added in each it is smaller. `:pad` enlarges a smaller
-  image before padding.
+  image before padding. `:pad_extend` fits the image inside the box,
+  enlarging a smaller one, centres it (a half pixel rounding down and
+  right) and fills the rest of the box by repeating its edge pixels.
 
   The padding of the four pad fits is `:background`: `nil` for white,
   `:transparent`, or a colour in any form `Image.Pixel.to_pixel/2`
@@ -70,6 +72,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           | :pad_scale_down
           | :pad_unscaled
           | :pad_extract
+          | :pad_extend
 
   @type gravity ::
           :auto

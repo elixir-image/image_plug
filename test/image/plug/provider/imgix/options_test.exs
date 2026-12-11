@@ -15,7 +15,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     test "fit values map to canonical IR atoms" do
       mapping = [
         {"clip", :contain},
-        {"clamp", :contain},
+        {"clamp", :pad_extend},
         {"crop", :cover},
         {"facearea", :cover},
         {"fill", :pad},

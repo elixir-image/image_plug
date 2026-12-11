@@ -20,7 +20,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
 
   # Fits that keep the whole image inside the box.
-  @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up]
+  @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up, :pad_extend]
 
   @doc """
   Runs the pipeline.
@@ -1224,7 +1224,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     [fit: :contain, resize: :down]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :pad}) do
+  defp thumbnail_options(%Ops.Resize{fit: fit}) when fit in [:pad, :pad_extend] do
     [fit: :contain]
   end
 
@@ -1330,6 +1330,24 @@ defmodule Image.Plug.Pipeline.Interpreter do
              details: %{reason: format_reason(reason)}
            )}
       end
+    end
+  end
+
+  # `:pad_extend` repeats the edge pixels into the rest of the box. A
+  # half-pixel offset rounds up, as imgix's `fit=clamp` does.
+  defp maybe_pad(%Ops.Resize{fit: :pad_extend}, image, width, height) do
+    x = div(width - Image.width(image) + 1, 2)
+    y = div(height - Image.height(image) + 1, 2)
+
+    case Image.embed(image, width, height, x: x, y: y, extend_mode: :copy) do
+      {:ok, _} = success ->
+        success
+
+      {:error, reason} ->
+        {:error,
+         Error.new(:pipeline_failed, "Image.embed (extend) failed",
+           details: %{reason: format_reason(reason)}
+         )}
     end
   end
 

@@ -42,7 +42,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   @fit_atoms %{
     "clip" => :contain,
-    "clamp" => :contain,
+    "clamp" => :pad_extend,
     "crop" => :cover,
     "facearea" => :cover,
     "fill" => :pad,

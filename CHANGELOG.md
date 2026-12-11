@@ -30,6 +30,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `fit=clamp` fills the box by repeating the image's edge pixels, through a new `:pad_extend` resize fit; it was treated as `fit=clip`.
+
 * imgix watermarks honour every `mark-*` parameter (size, fit, alignment, padding, position, anchor, opacity, rotation, tiling, gates), up to four `mark[N]` layers and `mark-base`, as measured on the live CDN; only `mark` was read before.
 
 * Cloudinary (`/`) and ImageKit (`:`) chained transformations apply each stage to the result of the one before; the stages collapsed into one, last write winning. Stages are separated by the new `Image.Plug.Pipeline.Ops.Stage`.

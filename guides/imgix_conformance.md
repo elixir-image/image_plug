@@ -42,7 +42,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `h` | ✅ | Positive integer. |
 | `dpr` | ⚠️ | imgix accepts up to 5; we cap at 3 (matches what every browser actually requests). |
 | `fit=clip` | ✅ | Maps to `Resize{fit: :contain}`. |
-| `fit=clamp` | ⚠️ | Treated as `fit=clip`: the image fits the box, but the rest of the box is not filled with its extended edge pixels as imgix does. |
+| `fit=clamp` | ✅ | The `fit=clip` result, centred in the box and filled to it by repeating its edge pixels, as imgix does (`crop` and `bg` do not apply). Matches the live CDN pixel for pixel. |
 | `fit=crop` | ✅ | + `crop=` for position. |
 | `fit=facearea` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `fit=fill` | ✅ | Maps to `Resize{fit: :pad}`; combine with `bg=`. |
@@ -137,7 +137,7 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 | Category | Conformance | Notes |
 | --- | --- | --- |
 | URL forms | Full | Web folder + web proxy + signed. |
-| Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | `fit=clamp` approximated. |
+| Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | Every documented fit mode. |
 | Output format (`fm`, `auto=format`) | High | `auto=enhance` deferred. |
 | Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`) | High | `monochrome=` produces plain B&W (hex tint not yet honoured); `sepia`/`px` deferred to `Image` upstream. |
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
