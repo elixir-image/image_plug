@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* Cloudinary `a_`, ImageKit `rt-` (with `N` for counter-clockwise) and imgix `rot` (counter-clockwise, zoomed to keep the frame) take any angle. Exposed corners are transparent.
+
 * `c:Image.Plug.SourceResolver.etag_seed/2`, an optional callback that identifies a source without decoding it, implemented by the File, HTTP and Composite resolvers. `Image.Plug.Cache.rendering_version/0` names the library versions the ETag covers.
 
 ### Changed
@@ -21,6 +23,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* Cloudflare, Cloudinary and ImageKit rotate before resizing, so the size refers to the rotated image, and Cloudflare flips before rotating. JPEG output flattens transparency onto white.
 
 * Cloudinary `c_crop` cuts the region from the original without resizing (`:extract`, with `x_`/`y_` as its top-left corner), and `c_lfill` fills without enlarging (`:crop`).
 

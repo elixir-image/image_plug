@@ -205,13 +205,34 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "geometry" do
-    test "a_<n> with n%90==0 emits Rotate" do
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: 90}]}} = Options.parse("a_90")
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: 180}]}} = Options.parse("a_180")
+    test "a_<n> rotates clockwise by any angle" do
+      for {value, angle} <- [
+            {"90", 90},
+            {"180", 180},
+            {"45", 45},
+            {"-45", 315},
+            {"405", 45},
+            {"45.5", 45.5}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle, zoom: false}]}} =
+                 Options.parse("a_" <> value)
+      end
     end
 
-    test "a_<n> with n%90!=0 errors" do
-      assert {:error, %Error{tag: :invalid_option}} = Options.parse("a_45")
+    test "a_ with a value that is not a number errors" do
+      for value <- ["", "abc", "45deg", "vflip"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("a_" <> value)
+      end
+    end
+
+    test "a_ in the same stage as the resize, or an earlier one, rotates first" do
+      for options <- ["w_300,a_45", "a_45,w_300", "a_45/w_300", "a_45"] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert %Ops.Rotate{before_resize: true} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+      end
+
+      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_300/a_45")
+      assert %Ops.Rotate{before_resize: false} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
     end
 
     test "bo_<W>px_solid_<color> emits a uniform Border" do

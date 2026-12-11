@@ -347,7 +347,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     # Sizes measured on the live CDNs: Cloudinary's demo sample.jpg is
     # 864×576 and imgix's demo frog.jpg 2560×1920.
     defp provider_size(provider, options, {width, height}) do
-      {:ok, pipeline} = provider.parse(options)
+      {:ok, parsed} = provider.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
       {:ok, image} = Interpreter.execute(pipeline, Image.new!(width, height))
       {Image.width(image), Image.height(image)}
     end
@@ -383,6 +384,51 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       assert provider_size(imgix, "w=300&h=60&fit=min", {2560, 1920}) == {300, 60}
       assert provider_size(imgix, "w=3000&h=600&fit=min", {2560, 1920}) == {2560, 512}
+    end
+
+    # Sizes measured on the live CDNs: Cloudinary's sample.jpg (864×576)
+    # and ImageKit's default-image.jpg (1000×1000).
+    test "rotation in the resize's stage runs first, so the size refers to the rotated image" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+      image_kit = Image.Plug.Provider.ImageKit.Options
+
+      assert provider_size(cloudinary, "w_300,a_45", {864, 576}) == {300, 300}
+      assert provider_size(cloudinary, "w_300/a_45", {864, 576}) == {354, 354}
+      assert provider_size(cloudinary, "w_300,h_200,c_fill,a_45", {864, 576}) == {300, 200}
+      assert provider_size(cloudinary, "w_300,a_90", {864, 576}) == {300, 450}
+      assert provider_size(image_kit, "rt-45", {1000, 1000}) == {1414, 1414}
+      assert provider_size(image_kit, "w-300,rt-45", {1000, 1000}) == {300, 300}
+      assert provider_size(image_kit, "w-300,h-200,rt-45", {1000, 1000}) == {300, 200}
+    end
+
+    test "Cloudflare rotates before resizing: width and height refer to the rotated image" do
+      cloudflare = Image.Plug.Provider.Cloudflare.Options
+
+      assert provider_size(cloudflare, "width=300,height=200,fit=cover,rotate=90", {864, 576}) ==
+               {300, 200}
+
+      assert provider_size(cloudflare, "width=300,rotate=90", {864, 576}) == {300, 450}
+    end
+
+    test "imgix rot keeps the frame and zooms so no corner shows" do
+      imgix = Image.Plug.Provider.Imgix.Options
+
+      assert provider_size(imgix, "w=300&rot=45", {2560, 1920}) == {300, 225}
+      assert provider_size(imgix, "w=300&rot=90", {2560, 1920}) == {300, 225}
+
+      {:ok, pipeline} = imgix.parse("rot=30")
+      {:ok, image} = Interpreter.execute(pipeline, Image.new!(400, 300, color: :red))
+      refute Image.has_alpha?(image)
+      assert rgb(image, 0, 0) == [255, 0, 0]
+    end
+
+    test "an angle that is not a quarter turn leaves transparent corners" do
+      {:ok, pipeline} = Image.Plug.Provider.Cloudinary.Options.parse("a_45")
+      {:ok, image} = Interpreter.execute(pipeline, Image.new!(100, 100, color: :red))
+
+      assert Image.has_alpha?(image)
+      assert {Image.width(image), Image.height(image)} == {141, 141}
+      assert Image.get_pixel!(image, 0, 0) == [0, 0, 0, 0]
     end
 
     test "Cloudflare with no fit keeps a smaller image at its size (scale-down)" do

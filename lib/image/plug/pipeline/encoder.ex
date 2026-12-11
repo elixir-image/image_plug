@@ -182,13 +182,34 @@ defmodule Image.Plug.Pipeline.Encoder do
     buffer = Keyword.get(encode_options, :buffer, :stream)
     {suffix, content_type, write_options} = format_settings(format)
 
-    case prepare_metadata(image, format.metadata) do
+    case flatten_and_prepare(image, suffix, format.metadata) do
       {:ok, prepared} ->
         encode_buffered_or_streamed(prepared, suffix, content_type, write_options, buffer)
 
       {:error, reason} ->
         {:error, encode_error(reason)}
     end
+  end
+
+  defp flatten_and_prepare(image, suffix, metadata) do
+    with {:ok, opaque} <- flatten_for(suffix, image) do
+      prepare_metadata(opaque, metadata)
+    end
+  end
+
+  # JPEG has no alpha band, so transparency (a transparent source, or the
+  # corners a rotation exposes) is flattened onto white, as the CDNs do,
+  # rather than dropped to whatever colour lies under it.
+  defp flatten_for(".jpg", image) do
+    if Image.has_alpha?(image) do
+      Image.flatten(image, background: :white)
+    else
+      {:ok, image}
+    end
+  end
+
+  defp flatten_for(_suffix, image) do
+    {:ok, image}
   end
 
   # The stream encodes as it is consumed, so a libvips failure part-way

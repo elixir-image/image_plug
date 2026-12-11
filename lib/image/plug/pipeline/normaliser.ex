@@ -27,8 +27,9 @@ defmodule Image.Plug.Pipeline.Normaliser do
   3. `%Resize{}` — runs as early as possible so libvips can
      shrink-on-load.
 
-  4. `%Rotate{}` and `%Flip{}` — Cloudflare's rotate is free-angle
-     and runs post-resize.
+  4. `%Rotate{}` and then `%Flip{}`. A rotation or flip with
+     `before_resize: true` runs instead just before `%Resize{}`, flip
+     first, which is the order Cloudflare documents.
 
   5. `%Border{}` — embedded after resize because it grows the canvas.
 
@@ -254,9 +255,21 @@ defmodule Image.Plug.Pipeline.Normaliser do
   # should not happen in practice — every op kind in the IR is in
   # `@order`) sort last, after every documented op.
   defp sort(ops) do
-    Enum.sort_by(ops, fn op ->
-      Map.get(@order_map, op.__struct__, 999)
-    end)
+    Enum.sort_by(ops, &order_key/1)
+  end
+
+  # A flip or rotation requested before the resize sits between `Crop`
+  # (25) and `Resize` (30), flip first.
+  defp order_key(%Ops.Flip{before_resize: true}) do
+    26
+  end
+
+  defp order_key(%Ops.Rotate{before_resize: true}) do
+    27
+  end
+
+  defp order_key(op) do
+    Map.get(@order_map, op.__struct__, 999)
   end
 
   defp noop?(%Ops.Resize{width: nil, height: nil, size_pct: nil}), do: true

@@ -33,11 +33,11 @@ defmodule Image.Plug.Provider.Cloudinary.URLTest do
       assert parsed.source.ref == "/sample.jpg"
     end
 
-    test "multi-stage transforms are flattened to one comma string" do
+    test "multi-stage transforms keep their stages, separated by /" do
       conn = build_conn("/demo/image/upload/w_200,c_fill/e_blur:300/sample.jpg")
 
       assert {:ok, parsed} = URL.parse(conn, [])
-      assert parsed.options == "w_200,c_fill,e_blur:300"
+      assert parsed.options == "w_200,c_fill/e_blur:300"
     end
 
     test "nested folder source" do

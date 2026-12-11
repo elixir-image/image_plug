@@ -19,9 +19,8 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   * `<signature>` — optional `s--<hex>--` segment for signed URLs.
 
   * `<transforms>` — zero or more comma-separated transform stages,
-    each separated by `/`. Multi-stage transforms are collapsed by
-    concatenating them with commas; the canonical IR doesn't model
-    chained transforms.
+    each separated by `/`. The stages are passed on, still separated
+    by `/`, to `Image.Plug.Provider.Cloudinary.Options.parse/2`.
 
   * `<source>` — the public id (with extension); for `delivery=fetch`
     it's a percent-encoded HTTPS URL.
@@ -39,8 +38,8 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   @typedoc """
   The recognised URL shape.
 
-  * `:options` is the joined transform string (multiple stages comma-
-    flattened) and may be empty.
+  * `:options` is the transform string, its stages separated by `/`,
+    and may be empty.
 
   * `:source` is the resolved source.
 
@@ -117,7 +116,7 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
         {:ok,
          %{
            shape: :cloudinary,
-           options: Enum.join(parts.transform_stages, ","),
+           options: Enum.join(parts.transform_stages, "/"),
            source: source,
            account: parts.account,
            resource_type: parts.resource_type,

@@ -76,8 +76,8 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `rotate` | ⚠️ | Cloudflare documents `90`, `180`, `270`. We accept any multiple of 90 (and reject the rest), so `360` works while Cloudflare may reject it. |
-| `flip` | ✅ | `h`, `v`, `hv`. |
+| `rotate` | ⚠️ | Cloudflare documents `90`, `180`, `270`. We accept any multiple of 90 (and reject the rest), so `360` works while Cloudflare may reject it. Rotation runs before the resize, so `width` and `height` refer to the rotated image, as Cloudflare documents. |
+| `flip` | ✅ | `h`, `v`, `hv`. Runs before rotation and resizing, as Cloudflare documents. |
 | `trim` | ✅ | `border` (auto-trim) and explicit `top;right;bottom;left`. |
 | `border` | ✅ | Uniform `color=#hex;width=N` and per-side `color=#hex;top=N;right=N;bottom=N;left=N`. |
 

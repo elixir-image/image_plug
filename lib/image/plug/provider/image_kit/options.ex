@@ -18,14 +18,16 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   * Effects: `bg` (background), `e-blur`, `e-sharpen`, `e-contrast`,
     `e-grayscale`, `e-usm` (unsharp mask).
 
-  * Geometry: `rt` (rotate, multiples of 90), `b` (border
+  * Geometry: `rt` (rotate by any angle; `rt-N<n>` is counter-clockwise), `b` (border
     `b-<W>-<color>`).
 
   * Overlays: `oi` (overlay-image base form).
 
-  Multiple chained transform stages (`tr:w-200:rt-90`) are flattened
-  to a single comma-joined list by the URL recogniser. The canonical
-  IR doesn't model chained transforms, so order-dependent
+  Multiple chained transform stages (`tr:w-200:rt-90`) arrive
+  separated by `:`. A rotation in the same stage as the resize, or an
+  earlier one, runs before it, as ImageKit's does; in a later stage,
+  after it. Otherwise the canonical IR doesn't model chained
+  transforms, so order-dependent
   multi-stage recipes collapse to last-write-wins. Documented in
   `guides/image_kit_conformance.md`.
 
@@ -104,9 +106,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   ### Arguments
 
-  * `transform_string` — the comma-joined transform string emitted
-    by `Image.Plug.Provider.ImageKit.URL` (multiple stages already
-    flattened to one comma-separated list).
+  * `transform_string` is the transform string emitted by
+    `Image.Plug.Provider.ImageKit.URL`: comma-separated entries, with
+    chained stages separated by `:`.
 
   * `parser_options` is a keyword list of options.
 
@@ -143,10 +145,22 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp split_entries(""), do: []
 
+  # Transform stages are separated by `:` (`tr:w-300:rt-90`); each entry
+  # carries the index of its stage.
   defp split_entries(string) do
     string
+    |> String.split(":", trim: true)
+    |> Enum.with_index()
+    |> Enum.flat_map(&stage_entries/1)
+  end
+
+  defp stage_entries({stage, index}) do
+    stage
     |> String.split(",", trim: true)
-    |> Enum.map(&parse_entry/1)
+    |> Enum.map(fn entry ->
+      {key, value} = parse_entry(entry)
+      {key, value, index}
+    end)
   end
 
   # An entry is `<prefix>-<value>` where prefix is a short token.
@@ -169,17 +183,33 @@ defmodule Image.Plug.Provider.ImageKit.Options do
          draw_layer: nil,
          appended: [],
          focal_point: %{x: nil, y: nil, xc: nil, yc: nil},
-         aspect_ratio: nil
+         aspect_ratio: nil,
+         resize_stage: nil,
+         rotate_stage: nil
        }}
 
     entries
-    |> Enum.reduce_while(initial, fn {key, value}, {:ok, acc} ->
+    |> Enum.reduce_while(initial, fn {key, value, stage}, {:ok, acc} ->
       case apply_entry(key, value, acc, strict?) do
-        {:ok, acc} -> {:cont, {:ok, acc}}
+        {:ok, acc} -> {:cont, {:ok, track_stage(acc, key, stage)}}
         {:error, _} = error -> {:halt, error}
       end
     end)
     |> finalise()
+  end
+
+  # The stage of the last sizing entry and of the rotation, so a rotation
+  # in the same stage as the resize, or an earlier one, runs before it.
+  defp track_stage(acc, key, stage) when key in ~w(w h c cm ar) do
+    %{acc | resize_stage: stage}
+  end
+
+  defp track_stage(acc, "rt", stage) do
+    %{acc | rotate_stage: stage}
+  end
+
+  defp track_stage(acc, _key, _stage) do
+    acc
   end
 
   defp finalise({:error, _} = error), do: error
@@ -192,11 +222,26 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  defp order_rotation(%{resize_stage: resize_stage, rotate_stage: rotate_stage} = acc)
+       when is_integer(rotate_stage) and (is_nil(resize_stage) or rotate_stage <= resize_stage) do
+    appended =
+      Enum.map(acc.appended, fn
+        %Ops.Rotate{} = rotate -> %{rotate | before_resize: true}
+        op -> op
+      end)
+
+    %{acc | appended: appended}
+  end
+
+  defp order_rotation(acc) do
+    acc
+  end
+
   defp build_pipeline(acc) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.ImageKit)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(acc)
+      |> append_in_canonical_order(order_rotation(acc))
 
     {:ok, pipeline}
   end
@@ -303,6 +348,22 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp ensure_adjust(nil), do: %Ops.Adjust{}
   defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
+
+  # Degrees as an unsigned integer or decimal: ImageKit writes the sign
+  # as an `N` prefix, never `-`.
+  defp parse_unsigned_degrees(key, value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} when integer >= 0 -> {:ok, integer}
+      _other -> parse_unsigned_decimal_degrees(key, value)
+    end
+  end
+
+  defp parse_unsigned_decimal_degrees(key, value) do
+    case Float.parse(value) do
+      {float, ""} when float >= 0 -> {:ok, float}
+      _other -> {:error, invalid(key, value)}
+    end
+  end
 
   defp replace_or_append(appended, %module{} = op) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
@@ -620,14 +681,20 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # Geometry ---------------------------------------------------------
 
+  # ImageKit rotates clockwise by any angle, and counter-clockwise when
+  # the angle is written `N<degrees>`. The exposed corners are
+  # transparent (white in a JPEG).
+  defp apply_entry("rt", "N" <> value, acc, _strict?) do
+    with {:ok, degrees} <- parse_unsigned_degrees("rt", value) do
+      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(-degrees)}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    end
+  end
+
   defp apply_entry("rt", value, acc, _strict?) do
-    with {:ok, angle} <- parse_int("rt", value) do
-      if rem(angle, 90) == 0 do
-        op = %Ops.Rotate{angle: rem(angle, 360)}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
-      else
-        {:error, invalid("rt", value)}
-      end
+    with {:ok, degrees} <- parse_unsigned_degrees("rt", value) do
+      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(degrees)}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 

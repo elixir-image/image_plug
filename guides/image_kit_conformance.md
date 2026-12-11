@@ -11,7 +11,7 @@ The reference is [ImageKit's published transformation docs](https://imagekit.io/
 | `<host>/<endpoint>/tr:<transforms>/<source>` (path-prefix) | ✅ | ✅ | The default form. Source path resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<endpoint>/<source>?tr=<transforms>` (query-string) | ✅ | ✅ | Both forms recognised on inbound. The component-side adapter emits the path-prefix form. |
 | `<host>/<endpoint>/<source>` (no transforms) | ✅ | ✅ | Passthrough — the source is streamed unchanged. |
-| Chained transforms (`tr:w-200,h-100:rt-90`) | ✅ | ⚠️ | Recognised; the v0.1 IR doesn't model multi-stage pipelines, so all stages flatten to one comma-joined option set. Order-dependent recipes collapse to last-write-wins. |
+| Chained transforms (`tr:w-200,h-100:rt-90`) | ✅ | ⚠️ | Recognised. A rotation is ordered against the resize by stage; otherwise the stages compose into one option set, so order-dependent recipes collapse to last-write-wins. |
 | Signed URLs (`?ik-s=<hex>` + `?ik-t=<unix>`) | ✅ | ✅ | HMAC-SHA1 over the path-and-query (excluding `ik-s`). Wire-format-compatible with ImageKit's hosted signed URLs. |
 | Remote-image endpoint (absolute `https://...` source) | ✅ | ✅ | Recognised; resolved by `SourceResolver.HTTP` when configured. |
 | Named transformations (`tr:n-<name>` or `t-<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
@@ -94,7 +94,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `rt-<n>` | ⚠️ | ImageKit accepts arbitrary integer plus `auto`; we accept multiples of 90 only. |
+| `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` (EXIF orientation) is not parsed. |
 | `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border. Per-side border not supported in ImageKit's grammar. |
 | `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented in v0.1. |
 
@@ -120,9 +120,9 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 ### Multi-stage chained transforms collapse to one stage
 
-ImageKit lets you chain transforms with `:`: `tr:w-200,h-100:rt-90:e-blur-300`. The v0.1 IR doesn't model multi-pass pipelines — all options compose into one Resize op, one Adjust op, etc.
+ImageKit lets you chain transforms with `:`: `tr:w-200,h-100:rt-90:e-blur-300`. The canonical IR doesn't model multi-pass pipelines — all options compose into one Resize op, one Adjust op, etc.
 
-The provider flattens chained stages by joining them with `,` and processes them as a single set. For most useful transforms (resize + format + quality + a single effect) this is identical to ImageKit. Recipes that genuinely require ordering lose information: only the last write per op kind survives.
+The provider processes chained stages as a single set, except that a rotation keeps its order against the resize. For most useful transforms (resize + format + quality + a single effect) this is identical to ImageKit. Recipes that genuinely require ordering lose information: only the last write per op kind survives.
 
 ### Path-prefix vs query-string
 
@@ -144,7 +144,7 @@ ImageKit's `e-contrast` is a single boolean toggle (auto-contrast on the input).
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
 | Output format (`f-`, `q-`, `dpr-`) | High | `lo-`/`pr-`/`cp-` deferred. |
 | Effects (`bg-`/`e-blur`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects work; shadow / gradient / AI-driven calls deferred. |
-| Geometry (`rt-`/`b-`) | Medium | `rt-` 90-multiples only; `r-` (rounded corners) not implemented. |
+| Geometry (`rt-`/`b-`) | Medium | `rt-` takes any angle but not `auto`; `r-` (rounded corners) not implemented. |
 | Overlays (`oi-`) | Partial | Base layer form only. |
 | Signed URLs | Full | Wire-format-compatible with ImageKit's hosted service. |
 

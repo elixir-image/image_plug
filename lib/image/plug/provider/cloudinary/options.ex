@@ -17,14 +17,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   * Effects: `b_` (background), `e_blur:`, `e_sharpen:`,
     `e_brightness:`, `e_contrast:`, `e_saturation:`, `e_gamma:`.
 
-  * Geometry: `a_` (rotate, multiples of 90), `e_grayscale` (treated
+  * Geometry: `a_` (rotate by any angle), `e_grayscale` (treated
     as `Adjust{saturation: 0.0}`), `bo_` (border `bo_<W>px_solid_<color>`).
 
   * Overlays: `l_<public-id>` (single-layer base form).
 
-  Multiple transform stages (`w_200,c_fill/e_blur:300/`) are
-  flattened by the URL recogniser into a single comma-joined string;
-  this parser then walks them as one set. The canonical IR doesn't
+  Multiple transform stages (`w_200,c_fill/e_blur:300/`) arrive
+  separated by `/`. A rotation in the same stage as the resize, or an
+  earlier one, runs before it, as Cloudinary's does; in a later stage,
+  after it. Otherwise the parser walks the stages as one set: the
+  canonical IR doesn't
   model chained transforms, so order-dependent multi-stage
   recipes (sharpen → resize → sharpen) collapse to last-write-wins.
   This is documented in `guides/cloudinary_conformance.md`.
@@ -155,9 +157,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   ### Arguments
 
-  * `transform_string` — the comma-joined transform string emitted
-    by `Image.Plug.Provider.Cloudinary.URL` (multiple stages are
-    pre-flattened to one comma-separated list).
+  * `transform_string` is the transform string emitted by
+    `Image.Plug.Provider.Cloudinary.URL`: comma-separated entries, with
+    chained stages separated by `/`.
 
   * `parser_options` is a keyword list of options.
 
@@ -194,10 +196,22 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp split_entries(""), do: []
 
+  # Transform stages are separated by `/` (the URL's path segments); each entry
+  # carries the index of its stage.
   defp split_entries(string) do
     string
+    |> String.split("/", trim: true)
+    |> Enum.with_index()
+    |> Enum.flat_map(&stage_entries/1)
+  end
+
+  defp stage_entries({stage, index}) do
+    stage
     |> String.split(",", trim: true)
-    |> Enum.map(&parse_entry/1)
+    |> Enum.map(fn entry ->
+      {key, value} = parse_entry(entry)
+      {key, value, index}
+    end)
   end
 
   # An entry is `<prefix>_<value>` where prefix is a short letter
@@ -220,17 +234,33 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
          draw_layer: nil,
          appended: [],
          focal_point: %{x: nil, y: nil},
-         gravity_given?: false
+         gravity_given?: false,
+         resize_stage: nil,
+         rotate_stage: nil
        }}
 
     entries
-    |> Enum.reduce_while(initial, fn {key, value}, {:ok, acc} ->
+    |> Enum.reduce_while(initial, fn {key, value, stage}, {:ok, acc} ->
       case apply_entry(key, value, acc, strict?) do
-        {:ok, acc} -> {:cont, {:ok, acc}}
+        {:ok, acc} -> {:cont, {:ok, track_stage(acc, key, stage)}}
         {:error, _} = error -> {:halt, error}
       end
     end)
     |> finalise()
+  end
+
+  # The stage of the last sizing entry and of the rotation, so a rotation
+  # in the same stage as the resize, or an earlier one, runs before it.
+  defp track_stage(acc, key, stage) when key in ~w(w h c ar) do
+    %{acc | resize_stage: stage}
+  end
+
+  defp track_stage(acc, "a", stage) do
+    %{acc | rotate_stage: stage}
+  end
+
+  defp track_stage(acc, _key, _stage) do
+    acc
   end
 
   defp finalise({:error, _} = error), do: error
@@ -241,11 +271,26 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
+  defp order_rotation(%{resize_stage: resize_stage, rotate_stage: rotate_stage} = acc)
+       when is_integer(rotate_stage) and (is_nil(resize_stage) or rotate_stage <= resize_stage) do
+    appended =
+      Enum.map(acc.appended, fn
+        %Ops.Rotate{} = rotate -> %{rotate | before_resize: true}
+        op -> op
+      end)
+
+    %{acc | appended: appended}
+  end
+
+  defp order_rotation(acc) do
+    acc
+  end
+
   defp build_pipeline(acc) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Cloudinary)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(acc)
+      |> append_in_canonical_order(order_rotation(acc))
 
     {:ok, pipeline}
   end
@@ -347,6 +392,21 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp ensure_adjust(nil), do: %Ops.Adjust{}
   defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
+
+  # Degrees as an integer or a decimal, either sign.
+  defp parse_degrees(key, value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> {:ok, integer}
+      _other -> parse_decimal_degrees(key, value)
+    end
+  end
+
+  defp parse_decimal_degrees(key, value) do
+    case Float.parse(value) do
+      {float, ""} -> {:ok, float}
+      _other -> {:error, invalid(key, value)}
+    end
+  end
 
   defp replace_or_append(appended, %module{} = op) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
@@ -542,14 +602,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # Geometry ---------------------------------------------------------
 
+  # Cloudinary rotates clockwise by any angle; the exposed corners are
+  # transparent (white in a JPEG).
   defp apply_entry("a", value, acc, _strict?) do
-    with {:ok, angle} <- parse_int("a", value) do
-      if rem(angle, 90) == 0 do
-        op = %Ops.Rotate{angle: rem(angle, 360)}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
-      else
-        {:error, invalid("a", value)}
-      end
+    with {:ok, degrees} <- parse_degrees("a", value) do
+      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(degrees)}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 

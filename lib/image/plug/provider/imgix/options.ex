@@ -230,6 +230,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp ensure_adjust(nil), do: %Ops.Adjust{}
   defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
 
+  # Degrees as an integer or a decimal, either sign.
+  defp parse_degrees(key, value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> {:ok, integer}
+      _other -> parse_decimal_degrees(key, value)
+    end
+  end
+
+  defp parse_decimal_degrees(key, value) do
+    case Float.parse(value) do
+      {float, ""} -> {:ok, float}
+      _other -> {:error, invalid(key, value)}
+    end
+  end
+
   defp replace_or_append(appended, %module{} = op) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
       nil -> appended ++ [op]
@@ -439,14 +454,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  # imgix rotates counter-clockwise by any angle, then zooms so the
+  # rotated image fills the original frame with no corner exposed.
   defp apply_entry("rot", value, acc, _strict?) do
-    with {:ok, angle} <- parse_pos_integer("rot", value) do
-      if rem(angle, 90) == 0 do
-        op = %Ops.Rotate{angle: angle}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
-      else
-        {:error, invalid("rot", value)}
-      end
+    with {:ok, degrees} <- parse_degrees("rot", value) do
+      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(-degrees), zoom: true}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 

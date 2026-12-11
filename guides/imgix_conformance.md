@@ -85,7 +85,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Key | Status | Notes |
 | --- | --- | --- |
 | `flip=h/v/hv` | ✅ | |
-| `rot` | ⚠️ | imgix documents arbitrary integer; we accept multiples of 90 only (libvips constraint without expensive rotation). |
+| `rot` | ✅ | Any angle, counter-clockwise. The image keeps its frame and is zoomed so no corner shows, as imgix does. |
 | `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration. Maps to `Image.set_orientation/2`; survives the encoder's metadata-strip path. |
 | `trim=auto` | ✅ | Maps to `Trim{mode: :border}`. |
 | `trim=color` + `trimcolor` | ⚠️ | Recognised; the IR's `Trim` op accepts a colour but the interpreter ignores it (auto-detects instead). |
@@ -135,7 +135,7 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 | Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | `fit=clamp` and `fit=fillmax` approximated. |
 | Output format (`fm`, `auto=format`) | High | `auto=enhance` deferred. |
 | Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`) | High | `monochrome=` produces plain B&W (hex tint not yet honoured); `sepia`/`px` deferred to `Image` upstream. |
-| Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` 90-multiples only. |
+| Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
 | Overlays (`mark*`) | Partial | Common subset; `mark-pad`/`markalign=middle` deferred. |
 | Colour-space (`cs`) | High | `srgb`/`cmyk`/`rgb`/`strip` supported; `adobergb1998` deferred (needs ICC-profile support). |
 | Signed URLs | Full | Wire-format-compatible with imgix's hosted service. |

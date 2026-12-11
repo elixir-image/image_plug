@@ -382,7 +382,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp apply_entry("rotate", value, acc, _strict?) do
     with {:ok, angle} <- parse_pos_integer("rotate", value) do
       if rem(angle, 90) == 0 do
-        op = %Ops.Rotate{angle: angle}
+        # Cloudflare rotates before resizing, so `width` and `height`
+        # refer to the rotated image.
+        op = %Ops.Rotate{angle: angle, before_resize: true}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
       else
         {:error, invalid("rotate", value)}
@@ -393,7 +395,8 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp apply_entry("flip", value, acc, _strict?) do
     case Map.fetch(@flip_atoms, value) do
       {:ok, direction} ->
-        op = %Ops.Flip{direction: direction}
+        # Cloudflare flips before rotating and resizing.
+        op = %Ops.Flip{direction: direction, before_resize: true}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
 
       :error ->

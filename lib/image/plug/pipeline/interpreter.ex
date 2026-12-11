@@ -143,11 +143,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp apply_op(%Ops.Rotate{angle: 0}, image, _options), do: {:ok, image}
 
-  defp apply_op(%Ops.Rotate{angle: angle}, image, _options) do
-    case Image.rotate(image, angle * 1.0) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("rotate", reason)}
+  defp apply_op(%Ops.Rotate{angle: angle, zoom: true}, image, _options) do
+    with {:ok, rotated} <- rotate(image, angle, :keep_bands) do
+      zoom_to_frame(rotated, Image.width(image), Image.height(image), angle)
     end
+  end
+
+  defp apply_op(%Ops.Rotate{angle: angle}, image, _options) do
+    rotate(image, angle, :transparent_corners)
   end
 
   defp apply_op(%Ops.Flip{direction: :horizontal}, image, _options) do
@@ -1106,6 +1109,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
      Image.height(image) + border.top + border.bottom}
   end
 
+  defp projected_dimensions(%Ops.Rotate{zoom: true}, _image) do
+    :unchanged
+  end
+
   defp projected_dimensions(%Ops.Rotate{angle: angle}, image) do
     rotated_dimensions(Image.width(image), Image.height(image), angle)
   end
@@ -1199,6 +1206,61 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp contained({source_w, source_h}, {target_w, target_h}) do
     scale = min(target_w / source_w, target_h / source_h)
     {max(round(source_w * scale), 1), max(round(source_h * scale), 1)}
+  end
+
+  # A quarter turn is lossless. Any other angle exposes corners, which
+  # `:transparent_corners` leaves transparent: an alpha band is added
+  # first so libvips' zero fill is transparent rather than black. A
+  # zoomed rotation crops the corners away, so it keeps the bands as
+  # they are.
+  defp rotate(image, angle, corners) do
+    case rotate_with_corners(image, angle * 1.0, corners) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("rotate", reason)}
+    end
+  end
+
+  defp rotate_with_corners(image, angle, :transparent_corners) do
+    if quarter_turn?(angle) or Image.has_alpha?(image) do
+      Image.rotate(image, angle)
+    else
+      with {:ok, with_alpha} <- Image.add_alpha(image, 255) do
+        Image.rotate(with_alpha, angle)
+      end
+    end
+  end
+
+  defp rotate_with_corners(image, angle, :keep_bands) do
+    Image.rotate(image, angle)
+  end
+
+  defp quarter_turn?(angle) do
+    angle == trunc(angle) and rem(trunc(angle), 90) == 0
+  end
+
+  # Crops the rotated image to the largest centred rectangle of the
+  # original `width` × `height` aspect ratio inside the rotated picture,
+  # less the pixel at each edge that interpolation blends with the
+  # exposed corner, then scales it to `width` × `height`.
+  defp zoom_to_frame(rotated, width, height, angle) do
+    radians = angle * :math.pi() / 180
+    cosine = abs(:math.cos(radians))
+    sine = abs(:math.sin(radians))
+
+    scale =
+      min(width / (width * cosine + height * sine), height / (width * sine + height * cosine))
+
+    crop_width = max(floor(width * scale) - 2, 1)
+    crop_height = max(floor(height * scale) - 2, 1)
+    left = div(Image.width(rotated) - crop_width, 2)
+    top = div(Image.height(rotated) - crop_height, 2)
+
+    with {:ok, cropped} <- Image.crop(rotated, left, top, crop_width, crop_height) do
+      case Image.resize(cropped, width / crop_width, vertical_scale: height / crop_height) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("rotate", reason)}
+      end
+    end
   end
 
   # The bounding box of a `width` × `height` image rotated by `angle`

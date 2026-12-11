@@ -22,11 +22,11 @@ defmodule Image.Plug.Provider.ImageKit.URLTest do
       assert parsed.source == %Source{kind: :path, ref: "/sample.jpg"}
     end
 
-    test "multi-stage chained transforms flatten with comma" do
+    test "multi-stage chained transforms keep their stages, separated by :" do
       conn = build_conn("/tr:w-200,h-100:rt-90/sample.jpg")
 
       assert {:ok, parsed} = URL.parse(conn, [])
-      assert parsed.options == "w-200,h-100,rt-90"
+      assert parsed.options == "w-200,h-100:rt-90"
     end
 
     test "nested folder source" do
@@ -47,11 +47,11 @@ defmodule Image.Plug.Provider.ImageKit.URLTest do
       assert parsed.source.ref == "/sample.jpg"
     end
 
-    test "query stages flatten with comma" do
+    test "query stages keep their stages, separated by :" do
       conn = build_conn("/sample.jpg", "tr=w-200%3Art-90")
 
       assert {:ok, parsed} = URL.parse(conn, [])
-      assert parsed.options == "w-200,rt-90"
+      assert parsed.options == "w-200:rt-90"
     end
 
     test "both path-prefix and query merge" do

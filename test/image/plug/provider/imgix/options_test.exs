@@ -117,9 +117,13 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       assert {:ok, %Pipeline{ops: [%Ops.Flip{direction: :both}]}} = Options.parse("flip=hv")
     end
 
-    test "rot accepts multiples of 90" do
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: 90}]}} = Options.parse("rot=90")
-      assert {:error, %Error{tag: :invalid_option}} = Options.parse("rot=45")
+    test "rot rotates counter-clockwise by any angle and zooms to the frame" do
+      for {value, angle} <- [{"90", 270}, {"45", 315}, {"-45", 45}, {"45.5", 314.5}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle, zoom: true}]}} =
+                 Options.parse("rot=" <> value)
+      end
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("rot=abc")
     end
 
     test "trim=auto" do

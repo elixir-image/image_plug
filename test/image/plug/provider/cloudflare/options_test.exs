@@ -186,6 +186,19 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     test "rejects non-multiples of 90" do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("rotate=45")
     end
+
+    test "flip, then rotate, run before the resize, as Cloudflare documents" do
+      assert {:ok, pipeline} = Options.parse("width=300,rotate=90,flip=h")
+
+      assert {:ok,
+              %Pipeline{
+                ops: [
+                  %Ops.Flip{before_resize: true},
+                  %Ops.Rotate{before_resize: true},
+                  %Ops.Resize{}
+                ]
+              }} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+    end
   end
 
   describe "flip" do

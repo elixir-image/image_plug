@@ -16,9 +16,9 @@ defmodule Image.Plug.Provider.ImageKit.URL do
 
         <host>/<endpoint>/<source>?tr=<transforms>
 
-  Both forms are equivalent on inbound. Multi-stage chained
-  transforms are flattened by joining stages with `,` (the canonical IR
-  doesn't model chained transforms).
+  Both forms are equivalent on inbound. Chained stages are passed on,
+  still separated by `:`, to
+  `Image.Plug.Provider.ImageKit.Options.parse/2`.
 
   """
 
@@ -146,12 +146,13 @@ defmodule Image.Plug.Provider.ImageKit.URL do
     {:ok, {joined, remaining}}
   end
 
-  # Multi-stage transforms separated by `:` (e.g. `w-200,h-100:rt-90`).
-  # Stages are flattened by joining them with `,`.
+  # Multi-stage transforms are separated by `:` (e.g.
+  # `w-200,h-100:rt-90`). The stages are kept, so the parser can order a
+  # rotation against the resize; empty stages are dropped.
   defp flatten_chained(transforms) do
     transforms
     |> String.split(":", trim: true)
-    |> Enum.join(",")
+    |> Enum.join(":")
   end
 
   defp extract_query_transforms(""), do: {:ok, ""}

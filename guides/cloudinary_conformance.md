@@ -9,7 +9,7 @@ The reference is [Cloudinary's published transformation reference](https://cloud
 | Form | Cloudinary | `image_plug` | Notes |
 | --- | --- | --- | --- |
 | `<host>/<account>/image/upload/<transforms>/<source>` (single stage) | ✅ | ✅ | The everyday delivery URL. Source resolved by the configured `Image.Plug.SourceResolver`. |
-| `<host>/<account>/image/upload/<stage1>/<stage2>/<source>` (chained transforms) | ✅ | ⚠️ | Recognised; the v0.1 IR doesn't model multi-stage pipelines, so all stages flatten to one comma-joined option set. Order-dependent multi-stage recipes (sharpen → resize → sharpen) collapse to last-write-wins. |
+| `<host>/<account>/image/upload/<stage1>/<stage2>/<source>` (chained transforms) | ✅ | ⚠️ | Recognised. A rotation is ordered against the resize by stage; otherwise the stages compose into one option set, so order-dependent recipes (sharpen → resize → sharpen) collapse to last-write-wins. |
 | `<host>/<account>/image/fetch/<transforms>/<https-url>` (web proxy) | ✅ | ✅ | Cloudinary accepts the absolute URL either fully percent-encoded or in the natural form (split across path segments); both work. Source kind is `:url`. |
 | `<host>/<account>/image/upload/s--<sig>--/<transforms>/<source>` (signed) | ✅ | ✅ | SHA-256 truncated to 32 url-safe-base64 characters. Wire-format-compatible with Cloudinary's hosted signed URLs. |
 | Eager / named / responsive transformations (`t_<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
@@ -99,7 +99,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `a_<n>` | ⚠️ | Cloudinary accepts arbitrary integer; we accept multiples of 90 only (libvips constraint without expensive rotation). |
+| `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as Cloudinary does; in a later stage, after. Corners are transparent, white in a JPEG. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
 | `bo_<W>px_solid_<color>` | ✅ | Uniform-width border. Per-side border not supported in Cloudinary's grammar. |
 | `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels; `r_max` produces a fully circular / pill-shaped result (radius = half the shorter dimension). Wraps `Image.rounded/2` (SVG-mask based). |
@@ -127,9 +127,9 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 ### Multi-stage chained transforms collapse to one stage
 
-Cloudinary lets you chain transforms with `/`: `w_200,c_fill/e_blur:300/q_auto`. Each stage runs as a separate transformation pass; later stages see the output of earlier ones. The canonical IR in v0.1 doesn't model multi-pass pipelines — all options compose into one Resize op, one Adjust op, etc.
+Cloudinary lets you chain transforms with `/`: `w_200,c_fill/e_blur:300/q_auto`. Each stage runs as a separate transformation pass; later stages see the output of earlier ones. The canonical IR doesn't model multi-pass pipelines — all options compose into one Resize op, one Adjust op, etc.
 
-The provider flattens the stages by joining them with `,` and processes them as a single set. For most useful transforms (resize + format + quality + a single effect) this is identical to Cloudinary. Recipes that genuinely require ordering (sharpen at original resolution → resize → sharpen at output resolution) lose information: only the second sharpen survives.
+The provider processes the stages as a single set, except that a rotation keeps its order against the resize. For most useful transforms (resize + format + quality + a single effect) this is identical to Cloudinary. Recipes that genuinely require ordering (sharpen at original resolution → resize → sharpen at output resolution) lose information: only the second sharpen survives.
 
 If you hit a real-world case where this matters, open an issue with the URL and the expected behaviour.
 
@@ -153,7 +153,7 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 | Sizing options (`w`/`h`/`c_`/`g_`/`x_`/`y_`) | High | `c_imagga_*` and `g_auto:*` approximated. |
 | Output format (`f_`, `q_`, `dpr_`) | High | `q_auto` doesn't auto-tune; `dpr_` capped at 3. |
 | Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects plus `e_replace_color` work; vignette/pixelate/cartoonify/fade/improve still deferred to `Image` upstream. |
-| Geometry (`a_`/`bo_`) | Medium | `a_` 90-multiples only; `r_` and `o_` not implemented. |
+| Geometry (`a_`/`bo_`) | Medium | `a_` takes any angle; its compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`, `a_ignore`) and `r_` and `o_` not implemented. |
 | Overlays (`l_`) | Partial | Base layer form only. |
 | Colour-space (`cs_`) | High | Named colorspaces (`srgb`, `tinysrgb`, `cmyk`, `no_cmyk`) supported; arbitrary ICC profiles deferred. |
 | Signed URLs | Full | Wire-format-compatible with Cloudinary's hosted service (SHA-256 / 32 url-safe-base64 chars). |

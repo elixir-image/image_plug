@@ -187,13 +187,34 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   end
 
   describe "geometry" do
-    test "rt-<n> with n%90==0 emits Rotate" do
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: 90}]}} = Options.parse("rt-90")
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: 180}]}} = Options.parse("rt-180")
+    test "rt-<n> rotates clockwise by any angle, and N<n> counter-clockwise" do
+      for {value, angle} <- [
+            {"90", 90},
+            {"180", 180},
+            {"45", 45},
+            {"N45", 315},
+            {"N90", 270},
+            {"45.5", 45.5}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle}]}} = Options.parse("rt-" <> value)
+      end
     end
 
-    test "rt-<n> with n%90!=0 errors" do
-      assert {:error, %Error{tag: :invalid_option}} = Options.parse("rt-45")
+    test "rt- with a minus sign or a value that is not a number errors" do
+      for value <- ["-45", "", "N", "abc", "auto"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("rt-" <> value)
+      end
+    end
+
+    test "rt- in the same stage as the resize rotates first; in a later stage, after" do
+      for {options, before?} <- [
+            {"w-300,rt-45", true},
+            {"rt-45:w-300", true},
+            {"w-300:rt-45", false}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert %Ops.Rotate{before_resize: ^before?} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+      end
     end
 
     test "b-<W>_<color> emits a uniform Border" do

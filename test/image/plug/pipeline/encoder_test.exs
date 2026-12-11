@@ -43,6 +43,33 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       assert byte_size(flat) > 0
       assert binary_part(flat, 0, 3) == <<0xFF, 0xD8, 0xFF>>
     end
+
+    test "JPEG flattens transparency onto white" do
+      transparent = Image.new!(10, 10, color: [255, 0, 0, 0])
+
+      for type <- [:jpeg, :baseline_jpeg] do
+        format = %Ops.Format{type: type, quality: 95}
+
+        assert {:ok, {:bytes, bytes}, "image/jpeg"} =
+                 Encoder.encode(transparent, format, buffer: :bytes)
+
+        {:ok, decoded} = Image.from_binary(IO.iodata_to_binary(bytes))
+
+        assert Image.get_pixel!(decoded, 5, 5) == [255, 255, 255]
+      end
+    end
+
+    test "PNG keeps transparency" do
+      transparent = Image.new!(10, 10, color: [255, 0, 0, 0])
+      format = %Ops.Format{type: :png}
+
+      assert {:ok, {:bytes, bytes}, "image/png"} =
+               Encoder.encode(transparent, format, buffer: :bytes)
+
+      {:ok, decoded} = Image.from_binary(IO.iodata_to_binary(bytes))
+
+      assert Image.has_alpha?(decoded)
+    end
   end
 
   describe "invalid write options" do
