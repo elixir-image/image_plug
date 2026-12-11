@@ -24,7 +24,10 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   `:pad_scale_down` fits the image inside the box, never enlarging it,
   and pads it to the box. `:pad_unscaled` never scales: the image is
   centred on a canvas the size of the box, grown in each dimension the
-  image is larger. `:pad` enlarges a smaller image before padding.
+  image is larger. `:pad_extract` never scales and its canvas is the
+  box: a centred section is cut in each dimension the image is larger,
+  and padding added in each it is smaller. `:pad` enlarges a smaller
+  image before padding.
 
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
@@ -61,6 +64,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           | :scale_up
           | :pad_scale_down
           | :pad_unscaled
+          | :pad_extract
 
   @type gravity ::
           :auto

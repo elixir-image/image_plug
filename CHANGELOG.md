@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* ImageKit `cm-pad_extract` never scales, with the new `:pad_extract` fit: it pads where the image is smaller than the box and cuts where it is larger.
+
 * Sources and overlays are turned upright from their EXIF orientation before any op, as the CDNs do; a resize of a rotated photo came out at the wrong size. Cloudinary `a_ignore` and imgix `orient` (and `or`) override it, and IIIF `info.json` reports the upright size.
 
 * Cloudflare `fit=pad`, on the image or a `draw=` layer, no longer enlarges the image within the canvas, as Cloudflare documents.

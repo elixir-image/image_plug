@@ -53,7 +53,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `c-at_least` | ✅ | Maps to `Resize{fit: :outside}`: scaled, keeping the aspect ratio, to the smallest size that covers the requested one; nothing is cropped. |
 | `c-at_max_enlarge` | ⚠️ | Approximated as `:contain`; the upscaling-when-smaller behaviour is not implemented. |
 | `cm-extract` | ✅ | Maps to `Resize{fit: :extract}`: the requested size is cut out of the original without resizing, placed by `fo-`, `x`/`y` or `xc`/`yc`; a dimension not given is the image's own. Where ImageKit fails a box that runs past the image, image_plug clamps it to the image. |
-| `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad_extract}`: never scaled; the canvas is the box, with a centred section cut where the image is larger and padding where it is smaller. Matches live ImageKit. |
 | `cm-pad_resize` | ✅ | Maps to `Resize{fit: :pad}`. |
 | `c-` with a crop mode, `cm-` with a crop strategy | ✅ | Refused as an invalid option. ImageKit reads crop strategies only under `c-` and crop modes only under `cm-`, and ignores them elsewhere. |
 | `fo-<position>` | ✅ | `top`, `bottom`, `left`, `right`, `top_left`, etc. → compass gravities. |

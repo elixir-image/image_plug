@@ -881,6 +881,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
     maybe_pad(resize, image, canvas_width, canvas_height)
   end
 
+  # `:pad_extract` never scales and the canvas is the box: a centred
+  # section is cut where the image is larger and padding added where it
+  # is smaller, in each dimension.
+  defp do_resize(%Ops.Resize{fit: :pad_extract, width: width, height: height} = resize, image)
+       when not is_nil(width) or not is_nil(height) do
+    {target_width, target_height} = resolve_dimensions(resize, image)
+    cut_width = min(target_width, Image.width(image))
+    cut_height = min(target_height, Image.height(image))
+    left = div(Image.width(image) - cut_width, 2)
+    top = div(Image.height(image) - cut_height, 2)
+
+    case Image.crop(image, left, top, cut_width, cut_height) do
+      {:ok, cut} -> maybe_pad(resize, cut, target_width, target_height)
+      {:error, reason} -> {:error, op_error("resize", reason)}
+    end
+  end
+
   defp do_resize(%Ops.Resize{fit: :extract, width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = extract_dimensions(resize, image)
@@ -1126,7 +1143,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp clamp_offset(value, _max), do: value
 
   defp maybe_pad(%Ops.Resize{fit: fit}, image, width, height)
-       when fit in [:pad, :pad_scale_down, :pad_unscaled] do
+       when fit in [:pad, :pad_scale_down, :pad_unscaled, :pad_extract] do
     case Image.embed(image, width, height, background: :white) do
       {:ok, _} = success ->
         success

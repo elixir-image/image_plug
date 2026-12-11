@@ -55,7 +55,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   @crop_modes %{
     "extract" => :extract,
-    "pad_extract" => :pad,
+    "pad_extract" => :pad_extract,
     "pad_resize" => :pad
   }
 

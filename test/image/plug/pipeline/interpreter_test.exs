@@ -536,6 +536,20 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       end
     end
 
+    # Measured on live ImageKit: medium_cafe_B1iTdD0C.jpg (600×600).
+    test "ImageKit cm-pad_extract never scales: pads where smaller, cuts where larger" do
+      image_kit = Image.Plug.Provider.ImageKit.Options
+
+      for {box, canvas, content} <- [
+            {"w-1200,h-1000", {1200, 1000}, {600, 600}},
+            {"w-1200,h-300", {1200, 300}, {600, 300}},
+            {"w-300,h-1000", {300, 1000}, {300, 600}},
+            {"w-300,h-200", {300, 200}, {300, 200}}
+          ] do
+        assert padded_size(image_kit, box <> ",cm-pad_extract", {600, 600}) == {canvas, content}
+      end
+    end
+
     test "Cloudinary c_mpad never scales, growing the canvas to hold the image" do
       cloudinary = Image.Plug.Provider.Cloudinary.Options
 
@@ -986,7 +1000,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "refuses padded resizes by their canvas, and :scale_up by its enlarged size" do
-      for fit <- [:pad_scale_down, :pad_unscaled, :scale_up] do
+      for fit <- [:pad_scale_down, :pad_unscaled, :pad_extract, :scale_up] do
         assert {:error, %Error{tag: :output_too_large}} =
                  run(%Ops.Resize{width: 3000, height: 3000, fit: fit})
       end

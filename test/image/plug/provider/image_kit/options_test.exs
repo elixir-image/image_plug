@@ -30,7 +30,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     test "cm- crop modes map to canonical fit atoms" do
       mapping = [
         {"extract", :extract},
-        {"pad_extract", :pad},
+        {"pad_extract", :pad_extract},
         {"pad_resize", :pad}
       ]
 
