@@ -168,13 +168,13 @@ defmodule Image.Plug.Provider.Imgix.Options do
     {:ok, pipeline}
   end
 
-  # If a focalpoint crop was requested AND fp-x/fp-y were provided,
-  # rewrite the resize op's gravity to {:xy, fx, fy}.
+  # imgix centres a `crop=focalpoint` crop on `fp-x`/`fp-y`, clamped to
+  # the image, which is `{:focal, x, y}`.
   defp apply_focal_point(
          %{resize: %Ops.Resize{gravity: :focalpoint} = resize, focal_point: fp} = acc
        )
        when not is_nil(fp.x) and not is_nil(fp.y) do
-    %{acc | resize: %{resize | gravity: {:xy, fp.x, fp.y}}}
+    %{acc | resize: %{resize | gravity: {:focal, fp.x, fp.y}}}
   end
 
   defp apply_focal_point(%{resize: %Ops.Resize{gravity: :focalpoint} = resize} = acc) do

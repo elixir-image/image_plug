@@ -32,7 +32,11 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * A `fit: :cover` or `:crop` resize with a compass or focal-point gravity crops at that gravity; it used to crop at the centre.
 
-* Cloudinary `g_xy_center` and ImageKit `fo-custom` accept `x`/`y` in source pixels, as the CDNs do, and centre the crop there; they used to reject them.
+* Cloudinary `g_xy_center` accepts `x`/`y` in source pixels, as Cloudinary does, and centres the crop there; it used to reject them.
+
+* imgix `crop=focalpoint` centres the crop on `fp-x`/`fp-y` (the new `{:focal, x, y}` gravity), as imgix does, rather than placing it by the slack fraction.
+
+* ImageKit `c-maintain_ratio`, the default, crops to the requested size instead of fitting inside it, and `fo-custom` `x`/`y` (top-left) and `xc`/`yc` (centre) place the crop in resized pixels.
 
 * `draw` overlays apply their `opacity`, `background`, `repeat`, `gravity` and `fit` (`pad`, `scale_down`), and an opaque base stays opaque.
 

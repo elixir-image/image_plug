@@ -793,11 +793,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # dimensions from the source size at apply time, then delegates
   # to the standard width/height path so all the same fit /
   # gravity / face-aware logic applies.
-  # A focal point in source pixels becomes a point relative to the image,
-  # so it survives the resize; the crop is then centred on it.
+  # A focal point in source pixels becomes a focal point relative to the
+  # image, so it survives the resize; the crop is then centred on it.
   defp do_resize(%Ops.Resize{gravity: {:pixel, x, y}} = resize, image) do
-    point = {:point, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
-    do_resize(%{resize | gravity: point}, image)
+    focal = {:focal, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
+    do_resize(%{resize | gravity: focal}, image)
   end
 
   defp do_resize(%Ops.Resize{size_pct: pct} = resize, image)
@@ -1007,10 +1007,18 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {x, y}
   end
 
-  defp focal_offset({:point, fx, fy}, w, h, tw, th) do
+  defp focal_offset({:focal, fx, fy}, w, h, tw, th) do
     x = round(w * fx - tw / 2) |> clamp_offset(w - tw)
     y = round(h * fy - th / 2) |> clamp_offset(h - th)
     {x, y}
+  end
+
+  defp focal_offset({:crop_offset, x, y}, w, h, tw, th) do
+    {clamp_offset(x, w - tw), clamp_offset(y, h - th)}
+  end
+
+  defp focal_offset({:crop_center, x, y}, w, h, tw, th) do
+    {clamp_offset(round(x - tw / 2), w - tw), clamp_offset(round(y - th / 2), h - th)}
   end
 
   defp focal_offset(_other, w, h, tw, th), do: {center_x(w, tw), center_y(h, th)}

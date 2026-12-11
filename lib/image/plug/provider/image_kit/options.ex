@@ -8,9 +8,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   IR:
 
   * Sizing: `w`, `h`, `dpr`, `c` / `cm` (crop mode), `fo` (focus =
-    gravity), `x` / `y` (focal point with `fo-custom` or
-    `fo-xy_center`: integers are source pixels, decimals in 0..1 are
-    relative, an image_plug extension).
+    gravity), `x` / `y` (top-left of a `fo-custom` crop in resized
+    pixels; decimals in 0..1 place it by the slack fraction, an
+    image_plug extension), `xc` / `yc` (centre of the crop in resized
+    pixels).
 
   * Output: `q`, `f`.
 
@@ -39,7 +40,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # ImageKit `c-` / `cm-` modes → canonical fit + (optional) gravity hint.
   @c_to_fit %{
-    "maintain_ratio" => :contain,
+    "maintain_ratio" => :cover,
     "force" => :squeeze,
     "at_least" => :scale_down,
     "at_max" => :scale_down,
@@ -157,7 +158,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
          output: %Ops.Format{},
          draw_layer: nil,
          appended: [],
-         focal_point: %{x: nil, y: nil},
+         focal_point: %{x: nil, y: nil, xc: nil, yc: nil},
          aspect_ratio: nil
        }}
 
@@ -212,39 +213,50 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  # `x` and `y` are a focal point in source pixels (integers, as the CDN
-  # takes them) or, as an extension, relative to the image (decimals in
-  # 0..1). Both must use the same form.
-  defp apply_focal_point(
-         %{resize: %Ops.Resize{gravity: :focalpoint} = resize, focal_point: %{x: x, y: y}} = acc
-       )
-       when not is_nil(x) and not is_nil(y) do
-    with {:ok, gravity} <- focal_gravity(x, y) do
+  # ImageKit places a `fo-custom` crop with `x`/`y`, the crop's top-left
+  # corner, or `xc`/`yc`, its centre, both in the pixels of the resized
+  # image. As an extension, decimal `x`/`y` in 0..1 place it by the
+  # fraction of the slack. With none of them the crop is centred: ImageKit
+  # would use a focus area stored with the asset, which image_plug has not.
+  defp apply_focal_point(%{resize: %Ops.Resize{gravity: :focalpoint} = resize} = acc) do
+    with {:ok, gravity} <- focal_gravity(acc.focal_point) do
       {:ok, %{acc | resize: %{resize | gravity: gravity}}}
     end
-  end
-
-  defp apply_focal_point(%{resize: %Ops.Resize{gravity: :focalpoint} = resize} = acc) do
-    {:ok, %{acc | resize: %{resize | gravity: :center}}}
   end
 
   defp apply_focal_point(acc) do
     {:ok, acc}
   end
 
-  defp focal_gravity({:pixel, x}, {:pixel, y}) do
-    {:ok, {:pixel, x, y}}
+  defp focal_gravity(%{x: x, y: y, xc: xc, yc: yc})
+       when (not is_nil(x) or not is_nil(y)) and (not is_nil(xc) or not is_nil(yc)) do
+    {:error,
+     Error.new(:invalid_option, "give either x and y or xc and yc, not both",
+       details: %{x: x, y: y, xc: xc, yc: yc}
+     )}
   end
 
-  defp focal_gravity({:relative, x}, {:relative, y}) do
+  defp focal_gravity(%{x: {:pixel, x}, y: {:pixel, y}}) do
+    {:ok, {:crop_offset, x, y}}
+  end
+
+  defp focal_gravity(%{x: {:relative, x}, y: {:relative, y}}) do
     {:ok, {:xy, x, y}}
   end
 
-  defp focal_gravity({_x_form, x}, {_y_form, y}) do
+  defp focal_gravity(%{x: {_x_form, x}, y: {_y_form, y}}) do
     {:error,
      Error.new(:invalid_option, "x and y must both be pixels or both be relative",
        details: %{x: x, y: y}
      )}
+  end
+
+  defp focal_gravity(%{xc: xc, yc: yc}) when is_integer(xc) and is_integer(yc) do
+    {:ok, {:crop_center, xc, yc}}
+  end
+
+  defp focal_gravity(_focal_point) do
+    {:ok, :center}
   end
 
   defp append_in_canonical_order(pipeline, acc) do
@@ -269,7 +281,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     Enum.find(appended, fn op -> op.__struct__ == module end)
   end
 
-  defp ensure_resize(nil), do: %Ops.Resize{}
+  # ImageKit's default crop strategy is `maintain_ratio`: exactly the
+  # requested size, cropping the excess.
+  defp ensure_resize(nil), do: %Ops.Resize{fit: :cover}
   defp ensure_resize(%Ops.Resize{} = resize), do: resize
 
   defp ensure_adjust(nil), do: %Ops.Adjust{}
@@ -405,8 +419,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  # An integer is a coordinate in source pixels; a decimal in 0..1 is
-  # relative to the image.
+  # An integer is a coordinate in pixels; a decimal in 0..1 is relative.
   defp parse_coordinate(key, value) do
     case Integer.parse(value) do
       {integer, ""} when integer >= 0 -> {:ok, {:pixel, integer}}
@@ -498,6 +511,18 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp apply_entry("y", value, acc, _strict?) do
     with {:ok, y} <- parse_coordinate("y", value) do
       {:ok, %{acc | focal_point: %{acc.focal_point | y: y}}}
+    end
+  end
+
+  defp apply_entry("xc", value, acc, _strict?) do
+    with {:ok, xc} <- parse_non_neg_integer("xc", value) do
+      {:ok, %{acc | focal_point: %{acc.focal_point | xc: xc}}}
+    end
+  end
+
+  defp apply_entry("yc", value, acc, _strict?) do
+    with {:ok, yc} <- parse_non_neg_integer("yc", value) do
+      {:ok, %{acc | focal_point: %{acc.focal_point | yc: yc}}}
     end
   end
 

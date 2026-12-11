@@ -12,10 +12,24 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   pixel count from request hints; if no hint is available it falls back
   to the source width.
 
-  A `:gravity` of `{:xy, x, y}` places the crop by the fraction of the
-  slack in each axis (`0.0` keeps the left or top edge, `1.0` the right
-  or bottom). `{:pixel, x, y}` is a focal point in the pixels of the
-  image being resized: the crop is centred on it, clamped to the image.
+  A `:cover` or `:crop` resize places its crop by `:gravity`:
+
+  * `{:xy, x, y}` — by the fraction of the slack in each axis, `0.0`
+    keeping the left or top edge and `1.0` the right or bottom.
+
+  * `{:focal, x, y}` — centred on a point given relative to the image,
+    each coordinate in `0.0..1.0`.
+
+  * `{:pixel, x, y}` — centred on a point in the pixels of the image
+    being resized.
+
+  * `{:crop_offset, x, y}` — with its top-left corner at a point in the
+    pixels of the resized image, before cropping.
+
+  * `{:crop_center, x, y}` — centred on a point in the pixels of the
+    resized image, before cropping.
+
+  Every crop is clamped to the image.
   """
 
   @type fit :: :contain | :cover | :crop | :pad | :scale_down | :squeeze
@@ -33,7 +47,10 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           | :south_east
           | :south_west
           | {:xy, float(), float()}
+          | {:focal, float(), float()}
           | {:pixel, non_neg_integer(), non_neg_integer()}
+          | {:crop_offset, non_neg_integer(), non_neg_integer()}
+          | {:crop_center, non_neg_integer(), non_neg_integer()}
 
   @type t :: %__MODULE__{
           width: nil | :auto | pos_integer(),

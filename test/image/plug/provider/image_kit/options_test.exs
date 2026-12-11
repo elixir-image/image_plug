@@ -14,7 +14,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
     test "c-/cm- values map to canonical fit atoms" do
       mapping = [
-        {"maintain_ratio", :contain},
+        {"maintain_ratio", :cover},
         {"force", :squeeze},
         {"at_least", :scale_down},
         {"at_max", :scale_down},
@@ -32,14 +32,38 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
-    test "fo-custom + x-/y- produces {:xy, x, y} gravity" do
+    test "fo-custom + decimal x-/y- place the crop by the slack fraction (an extension)" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
                Options.parse("w-100,c-extract,fo-custom,x-0.25,y-0.75")
     end
 
-    test "integer x/y are a focal point in source pixels, as the CDN takes them" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:pixel, 300, 0}}]}} =
+    test "fo-custom + integer x-/y- are the crop's top-left corner in resized pixels" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_offset, 300, 0}}]}} =
                Options.parse("w-100,c-extract,fo-custom,x-300,y-0")
+    end
+
+    test "fo-custom + xc-/yc- are the crop's centre in resized pixels" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_center, 30, 150}}]}} =
+               Options.parse("w-60,h-300,fo-custom,xc-30,yc-150")
+    end
+
+    test "fo-custom alone centres the crop, having no stored focus area" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :center}]}} =
+               Options.parse("w-60,h-300,fo-custom")
+    end
+
+    for options <- ["x-10,y-10,xc-5,yc-5", "x-10,xc-5", "y-10,yc-5"] do
+      test "fo-custom with #{options} mixes the two forms and errors" do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse("w-60,h-300,fo-custom," <> unquote(options))
+      end
+    end
+
+    for options <- ["xc--1,yc-5", "xc-0.5,yc-5", "xc-abc,yc-5"] do
+      test "fo-custom with malformed #{options} errors" do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse("w-60,h-300,fo-custom," <> unquote(options))
+      end
     end
 
     for {x, y} <- [{"300", "0.5"}, {"0.5", "300"}] do

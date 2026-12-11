@@ -29,8 +29,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
-    test "g_xy_center with x_/y_ produces {:xy, x, y} gravity" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
+    test "g_xy_center with decimal x_/y_ is a relative focal point (an extension)" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
                Options.parse("w_100,c_fill,g_xy_center,x_0.25,y_0.75")
     end
 

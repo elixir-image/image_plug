@@ -54,7 +54,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `crop=top,left` etc. | ✅ | Combined corner gravities. |
 | `crop=faces` | ✅ | |
 | `crop=entropy` / `edges` | ✅ | Both map to libvips' `:entropy` crop. |
-| `crop=focalpoint` + `fp-x` + `fp-y` | ✅ | 0..1 normalised focal point. |
+| `crop=focalpoint` + `fp-x` + `fp-y` | ✅ | 0..1 focal point; the crop is centred on it and clamped to the image, as imgix does. |
 
 ### Format / output
 

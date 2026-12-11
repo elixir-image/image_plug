@@ -8,8 +8,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   IR:
 
   * Sizing: `w_`, `h_`, `dpr_`, `c_` (crop mode), `g_` (gravity),
-    `x_` / `y_` (focal point with `g_xy_center`: integers are source
-    pixels, decimals in 0..1 are relative, an image_plug extension).
+    `x_` / `y_` (focal point with `g_xy_center`, the crop centred on
+    it: integers are source pixels, decimals in 0..1 are relative to the
+    image, an image_plug extension).
 
   * Output: `q_`, `f_`.
 
@@ -269,7 +270,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp focal_gravity({:relative, x}, {:relative, y}) do
-    {:ok, {:xy, x, y}}
+    {:ok, {:focal, x, y}}
   end
 
   defp focal_gravity({_x_form, x}, {_y_form, y}) do

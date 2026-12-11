@@ -29,8 +29,8 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
-    test "crop=focalpoint with fp-x/fp-y produces {:xy, x, y} gravity" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
+    test "crop=focalpoint with fp-x/fp-y centres the crop on the point" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
                Options.parse("w=100&fit=crop&crop=focalpoint&fp-x=0.25&fp-y=0.75")
     end
 

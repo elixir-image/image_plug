@@ -267,6 +267,56 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
                [255, 0, 0]
     end
 
+    test "a relative focal point centres the crop on that point" do
+      # Centred on 0.625 × 40 = 25 the crop spans 20..29, all green; as a
+      # fraction of the slack (0.625 × 30 ≈ 19) it would start in red.
+      resized = cropped(:cover, {:focal, 0.625, 0.5})
+
+      assert Image.get_pixel!(resized, 0, 5) |> Enum.take(3) == [0, 255, 0]
+    end
+
+    test "a crop offset is the top-left corner in resized pixels, clamped" do
+      assert Image.get_pixel!(cropped(:cover, {:crop_offset, 15, 0}), 4, 5) |> Enum.take(3) ==
+               [255, 0, 0]
+
+      assert Image.get_pixel!(cropped(:cover, {:crop_offset, 15, 0}), 5, 5) |> Enum.take(3) ==
+               [0, 255, 0]
+
+      assert Image.get_pixel!(cropped(:cover, {:crop_offset, 1000, 0}), 0, 5) |> Enum.take(3) ==
+               [0, 255, 0]
+    end
+
+    test "a crop centre is the centre in resized pixels, clamped" do
+      # Centred on 20 the crop spans 15..24: red then green at column 5.
+      assert Image.get_pixel!(cropped(:cover, {:crop_center, 20, 5}), 4, 5) |> Enum.take(3) ==
+               [255, 0, 0]
+
+      assert Image.get_pixel!(cropped(:cover, {:crop_center, 20, 5}), 5, 5) |> Enum.take(3) ==
+               [0, 255, 0]
+
+      assert Image.get_pixel!(cropped(:cover, {:crop_center, 0, 0}), 0, 5) |> Enum.take(3) ==
+               [255, 0, 0]
+    end
+
+    test "an ImageKit fo-custom x/y crop matches ImageKit's: the source centre gives fo-right" do
+      # Measured on ImageKit: a 600×600 source with w-60,h-300 is resized to
+      # 300×300, and x-300 is past the right edge, so the crop is the
+      # same as fo-right.
+      {:ok, source} = Image.new(600, 600, color: [0, 0, 0])
+      {:ok, source} = Image.Draw.rect(source, 300, 0, 300, 600, color: [255, 255, 255])
+      {:ok, source} = Image.Draw.rect(source, 540, 0, 60, 600, color: [255, 0, 0])
+
+      render = fn options ->
+        {:ok, pipeline} = Image.Plug.Provider.ImageKit.Options.parse(options)
+        {:ok, image} = Interpreter.execute(pipeline, source)
+        {:ok, bytes} = Image.write(image, :memory, suffix: ".png")
+        bytes
+      end
+
+      assert render.("w-60,h-300,fo-custom,x-300,y-300") == render.("w-60,h-300,fo-right")
+      refute render.("w-60,h-300,fo-custom,x-300,y-300") == render.("w-60,h-300,fo-custom")
+    end
+
     test "crop with a compass gravity never enlarges" do
       pipeline =
         Pipeline.new()

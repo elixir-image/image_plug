@@ -59,7 +59,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `g_<position>` | ✅ | `north`, `south`, `east`, `west`, `north_east`, etc. → compass gravities. |
 | `g_face` / `g_faces` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `g_auto` / `g_auto:subject` / `g_auto:classic` | ⚠️ | All map to libvips' `:entropy` crop; the content-aware variants are approximated. |
-| `g_xy_center` + `x_<n>` + `y_<n>` | ✅ | Focal point in source pixels (integers), as Cloudinary takes it; the crop is centred on it. As an extension, decimals in 0..1 are a relative focal point, which Cloudinary itself rejects. `x` and `y` must use the same form. |
+| `g_xy_center` + `x_<n>` + `y_<n>` | ✅ | Focal point in source pixels (integers), as Cloudinary takes it; the crop is centred on it. As an extension, decimals in 0..1 are a focal point relative to the image, the crop again centred on it; Cloudinary itself rejects them. `x` and `y` must use the same form. |
 
 ### Format / output
 
