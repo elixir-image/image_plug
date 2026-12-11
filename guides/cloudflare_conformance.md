@@ -11,7 +11,7 @@ The reference is [Cloudflare's published URL spec](https://developers.cloudflare
 | `/cdn-cgi/image/<options>/<source>` (path source) | ✅ | ✅ | Full support. |
 | `/cdn-cgi/image/<options>/<https-source>` (URL source) | ✅ | ✅ | Inner URL must be percent-encoded so the path-split survives intermediaries. |
 | `/<account_hash>/<image-id>/<variant-or-options>` (hosted) | ✅ | ✅ | Resolves variants against the configured `Image.Plug.VariantStore`. The implicit `"public"` variant is always seeded. |
-| `/<account_hash>/<image-id>/<variant>?sig=...&exp=...` (signed URLs) | ✅ | ✅ | Same parameter names (`sig`, `exp`), same algorithm (HMAC-SHA256), same canonical-string rule for the typical signed-URL case. URL format is interchangeable with Cloudflare's hosted Images service. The HMAC value differs only because the secret is deployment-specific. Configure via `Image.Plug.Signing` and the plug's `:signing` option. |
+| `/<account_hash>/<image-id>/<variant>?sig=...&exp=...` (signed URLs) | ✅ | ✅ | Same parameter names (`sig`, `exp`), same algorithm (HMAC-SHA256), same canonical-string rule for the typical signed-URL case. URL format is interchangeable with Cloudflare's hosted Images service. The HMAC value differs only because the secret is deployment-specific. Configure via `Image.Plug.Signing` and the plug's `:signing` option. A variant stored with `never_require_signed_urls?: true` is served unsigned, like Cloudflare's `neverRequireSignedURLs`. |
 | Workers binding (`fetch(request, { cf: { image: ... } })`) | ✅ | n/a | This is a JS API on Cloudflare's edge, not a URL form. `image_plug` is server-side Elixir; the Workers API has no analogue here. |
 
 ## Provider configuration

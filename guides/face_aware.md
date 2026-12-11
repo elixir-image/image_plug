@@ -65,13 +65,13 @@ The download happens once per cache directory. Subsequent requests load the mode
 
 ## Wiring it into your app
 
-Add `:image_vision` to your dependencies:
+Add `:image_vision` to your dependencies. `image_plug` 0.4 requires Image 1.0, and `image_vision` 0.4 still requires Image 0.x, so face-aware crops need an `image_vision` release for Image 1.0:
 
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.3.0"},
-    {:image_vision, "~> 0.4.0"},
+    {:image_plug, "~> 0.4"},
+    {:image_vision, "~> 0.4"},
     # image_vision's ML stack:
     {:ortex, "~> 0.1"},
     {:nx, "~> 0.12"},

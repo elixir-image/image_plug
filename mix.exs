@@ -1,7 +1,7 @@
 defmodule Image.Plug.MixProject do
   use Mix.Project
 
-  @version "0.3.0"
+  @version "0.4.0"
   @source_url "https://github.com/elixir-image/image_plug"
 
   def project do
@@ -64,11 +64,19 @@ defmodule Image.Plug.MixProject do
       "stored variants. Ships a Cloudflare Images URL provider."
   end
 
+  defp links do
+    %{
+      "GitHub" => @source_url,
+      "Readme" => "#{@source_url}/blob/v#{@version}/README.md",
+      "Changelog" => "#{@source_url}/blob/v#{@version}/CHANGELOG.md"
+    }
+  end
+
   defp package do
     [
       maintainers: ["Kip Cole"],
       licenses: ["Apache-2.0"],
-      links: %{"GitHub" => @source_url},
+      links: links(),
       files: [
         "lib",
         "mix.exs",
@@ -104,6 +112,7 @@ defmodule Image.Plug.MixProject do
       ],
       source_ref: "v#{@version}",
       formatters: ["html", "markdown"],
+      skip_undefined_reference_warnings_on: ["changelog", "CHANGELOG.md"],
       groups_for_modules: [
         "Public API": [
           Image.Plug,

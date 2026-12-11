@@ -129,4 +129,72 @@ defmodule Image.Plug.Integration.SigningTest do
       assert response.status == 200
     end
   end
+
+  describe "signing required, with a variant that never requires it" do
+    setup do
+      table = :"signing_variants_#{System.unique_integer([:positive])}"
+      server = :"#{table}_server"
+      store = [table: table, server: server]
+
+      start_supervised!({Image.Plug.VariantStore.ETS, name: server, table: table, seed: []})
+
+      {:ok, _} =
+        Image.Plug.put_variant(
+          "open",
+          "width=120,format=jpeg",
+          [never_require_signed_urls?: true] ++ store
+        )
+
+      {:ok, _} = Image.Plug.put_variant("closed", "width=120,format=jpeg", store)
+
+      {:ok, server_pid} =
+        Bandit.start_link(
+          plug:
+            {Image.Plug,
+             [
+               provider: {Image.Plug.Provider.Cloudflare, hosted_account_hash: "acct"},
+               source_resolver: {Image.Plug.SourceResolver.File, root: @fixtures},
+               variant_store: {Image.Plug.VariantStore.ETS, store},
+               on_error: :status_text,
+               signing: %{keys: @keys, required?: true}
+             ]},
+          port: 0,
+          startup_log: false
+        )
+
+      {:ok, {_ip, port}} = ThousandIsland.listener_info(server_pid)
+
+      on_exit(fn ->
+        if Process.alive?(server_pid), do: Process.exit(server_pid, :shutdown)
+      end)
+
+      %{base_url: "http://127.0.0.1:#{port}"}
+    end
+
+    test "the exempt variant is served unsigned", %{base_url: base_url} do
+      {:ok, response} = Req.get(base_url <> "/acct/portrait.jpg/open", decode_body: false)
+      assert response.status == 200
+    end
+
+    test "a tampered signature on the exempt variant is still rejected", %{base_url: base_url} do
+      signed = Image.Plug.Signing.sign("/acct/portrait.jpg/open", @keys)
+      tampered = String.replace(signed, "?sig=", "?sig=ffff")
+
+      {:ok, response} = Req.get(base_url <> tampered, decode_body: false)
+      assert response.status == 401
+    end
+
+    test "any other variant still needs a signature", %{base_url: base_url} do
+      {:ok, response} = Req.get(base_url <> "/acct/portrait.jpg/closed", decode_body: false)
+      assert response.status == 401
+      assert response.headers["x-image-plug-error"] == ["signature_required"]
+    end
+
+    test "inline options still need a signature", %{base_url: base_url} do
+      {:ok, response} =
+        Req.get(base_url <> "/cdn-cgi/image/width=120,format=jpeg/portrait.jpg")
+
+      assert response.status == 401
+    end
+  end
 end

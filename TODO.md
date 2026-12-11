@@ -22,6 +22,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Done
 
+* [x] **Image 1.0** — requires `image ~> 1.0`; a border trim of a uniform image is a no-op again; `never_require_signed_urls?` honoured. 2026-12-11, v0.4.0.
+
 * [x] **Recognise TIFF without ImageMagick** — TIFF and BigTIFF sources are identified by magic bytes, so `allowed_formats: [:tiff]` works with the precompiled libvips. 2026-11-29, v0.3.0.
 
 * [x] **Honour IIIF `upscale?`** — sizes without `^` never upscale: `!w,h` stops at the region size, other forms larger than the region get a 400. 2026-11-28, v0.3.0.

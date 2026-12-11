@@ -248,14 +248,14 @@ defmodule Image.Plug do
   # Passthrough: the provider did not recognise the URL as its own.
   defp dispatch_parsed(_conn, :skip, _options), do: :skip
 
-  defp dispatch_parsed(conn, {:info, kind, source}, options) do
-    with :ok <- verify_signature(conn, options) |> wrap_unit() do
+  defp dispatch_parsed(conn, {:info, kind, source} = parsed, options) do
+    with :ok <- verify_signature(conn, parsed, options) |> wrap_unit() do
       run_info(conn, kind, source, options)
     end
   end
 
   defp dispatch_parsed(conn, parsed, options) do
-    with :ok <- verify_signature(conn, options) |> wrap_unit() do
+    with :ok <- verify_signature(conn, parsed, options) |> wrap_unit() do
       run_render(conn, parsed, options)
     end
   end
@@ -396,15 +396,32 @@ defmodule Image.Plug do
   # Verifies the request signature when the plug is configured with
   # `:signing`. Returns `:ok` when no signing config is present (the
   # default), when a valid signature is supplied, or when signatures
-  # are not required and none was supplied.
-  defp verify_signature(_conn, %{signing: nil}), do: :ok
+  # are not required and none was supplied. A variant stored with
+  # `never_require_signed_urls?: true` needs no signature, though one
+  # that is supplied is still checked.
+  defp verify_signature(_conn, _parsed, %{signing: nil}), do: :ok
 
-  defp verify_signature(%Plug.Conn{} = conn, %{signing: %{keys: keys} = signing}) do
-    Image.Plug.Signing.verify(
-      request_path_with_query(conn),
-      keys,
-      required?: Map.get(signing, :required?, false)
-    )
+  defp verify_signature(
+         %Plug.Conn{} = conn,
+         parsed,
+         %{signing: %{keys: keys} = signing} = options
+       ) do
+    required? = Map.get(signing, :required?, false) and not unsigned_variant?(parsed, options)
+
+    Image.Plug.Signing.verify(request_path_with_query(conn), keys, required?: required?)
+  end
+
+  # Overrides change what a variant renders, so a request that carries
+  # them still needs a signature.
+  defp unsigned_variant?({:variant, name, [], _source}, options) do
+    case options.variant_store.get(name, options.variant_store_options) do
+      {:ok, %Image.Plug.Variant{never_require_signed_urls?: true}} -> true
+      _other -> false
+    end
+  end
+
+  defp unsigned_variant?(_parsed, _options) do
+    false
   end
 
   defp request_path_with_query(%Plug.Conn{request_path: path, query_string: ""}), do: path
@@ -912,7 +929,10 @@ defmodule Image.Plug do
 
   * `:metadata` — arbitrary metadata map stored on the variant.
 
-  * `:never_require_signed_urls?` — boolean, defaults to `false`.
+  * `:never_require_signed_urls?` — when `true`, a request that names
+    the variant alone, with no overrides, is served without a signature
+    even when the plug's `:signing` requires one. A signature that is
+    supplied is still checked. Defaults to `false`.
 
   ### Returns
 

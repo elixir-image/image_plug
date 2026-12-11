@@ -2,15 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [v0.4.0] — Unreleased
+## [v0.4.0] — 2026-12-11
 
-### Changed
+### Breaking changes
 
 * Requires Image 1.0 (`{:image, "~> 1.0"}`).
 
 ### Fixed
 
 * A border trim of a uniform image returns the image unchanged again, rather than failing the request. Image 1.0 reports it as `:nothing_to_trim`.
+
+* A variant stored with `never_require_signed_urls?: true` is now served without a signature when signing is required. The flag was stored but never read.
 
 ## [v0.3.0] — 2026-11-29
 
