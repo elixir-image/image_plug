@@ -19,7 +19,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     `e-grayscale`, `e-usm` (unsharp mask).
 
   * Geometry: `rt` (rotate by any angle; `rt-N<n>` is counter-clockwise), `b` (border
-    `b-<W>-<color>`).
+    `b-<W>-<color>`), `t` (trim edges matching the corner colour).
 
   * Overlays: `oi` (overlay-image base form).
 
@@ -98,7 +98,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   @unsupported_keys %{
     "ot" => "imagekit overlay-text (`ot-`) is not implemented",
     "obg" => "imagekit overlay-background (`obg-`) is not implemented",
-    "t" => "imagekit named transformation (`t-`) is a server-side alias not modelled by the IR"
+    "n" => "imagekit named transformation (`n-`) is a server-side alias not modelled by the IR"
   }
 
   @doc """
@@ -321,6 +321,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp append_in_canonical_order(pipeline, acc) do
     [
+      find_one(acc.appended, Ops.Trim),
       find_one(acc.appended, Ops.Rotate),
       find_one(acc.appended, Ops.Flip),
       acc.resize,
@@ -738,6 +739,32 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
       {:error, _} = error ->
         error
+    end
+  end
+
+  # Trim -------------------------------------------------------------
+
+  # `t-true` or `t-<1..99>` trims edges matching the corner colour.
+  # Measured on the live CDN, the number is the largest per-channel
+  # difference trimmed, and `t-true` trims as `t-10` does. `t-false`
+  # turns trimming off.
+  defp apply_entry("t", "true", acc, _strict?) do
+    op = %Ops.Trim{mode: :border, threshold: 10}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+  end
+
+  defp apply_entry("t", "false", acc, _strict?) do
+    {:ok, %{acc | appended: Enum.reject(acc.appended, &match?(%Ops.Trim{}, &1))}}
+  end
+
+  defp apply_entry("t", value, acc, _strict?) do
+    case Integer.parse(value) do
+      {threshold, ""} when threshold in 1..99 ->
+        op = %Ops.Trim{mode: :border, threshold: threshold}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+
+      _other ->
+        {:error, invalid("t", value)}
     end
   end
 

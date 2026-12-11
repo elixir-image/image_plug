@@ -148,7 +148,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
          output: %Ops.Format{},
          draw_layer: nil,
          appended: [],
-         focal_point: %{x: nil, y: nil}
+         focal_point: %{x: nil, y: nil},
+         trim_by_color?: false
        }}
 
     params
@@ -470,14 +471,31 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp apply_entry("trim", "color", acc, _strict?) do
     op = %Ops.Trim{mode: :border}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, op), trim_by_color?: true}}
   end
 
   defp apply_entry("trim", value, _acc, _strict?), do: {:error, invalid("trim", value)}
 
+  # `trimcolor` is the colour `trim=color` trims (the parameters are
+  # applied in sorted order, so `trim` has been seen); imgix ignores it
+  # with any other `trim`.
+  defp apply_entry("trimcolor", value, %{trim_by_color?: true} = acc, _strict?) do
+    case parse_hex_rgb(value) do
+      {:ok, rgb} ->
+        appended =
+          Enum.map(acc.appended, fn
+            %Ops.Trim{} = trim -> %{trim | color: rgb}
+            op -> op
+          end)
+
+        {:ok, %{acc | appended: appended}}
+
+      :error ->
+        {:error, invalid("trimcolor", value)}
+    end
+  end
+
   defp apply_entry("trimcolor", _value, acc, _strict?) do
-    # Trimcolor refines trim=color; absorbed by the existing
-    # %Trim{} op (the IR carries an optional :color field).
     {:ok, acc}
   end
 

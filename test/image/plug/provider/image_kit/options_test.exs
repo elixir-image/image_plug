@@ -281,8 +281,20 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   end
 
   describe "unsupported / unknown" do
-    test "t- (named transform) returns :unsupported_option" do
-      assert {:error, %Error{tag: :unsupported_option}} = Options.parse("t-my_named")
+    test "n- (named transform) returns :unsupported_option" do
+      assert {:error, %Error{tag: :unsupported_option}} = Options.parse("n-my_named")
+    end
+
+    test "t-true and t-<1..99> trim by the corner colour; t-false turns trimming off" do
+      assert {:ok, %Pipeline{ops: [%Ops.Trim{mode: :border, threshold: 10, color: nil}]}} =
+               Options.parse("t-true")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Trim{threshold: 25}]}} = Options.parse("t-25")
+      assert {:ok, %Pipeline{ops: []}} = Options.parse("t-25,t-false")
+
+      for value <- ["0", "100", "-5", "abc", ""] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("t-" <> value)
+      end
     end
 
     test "unknown key strict=true returns :unknown_option" do

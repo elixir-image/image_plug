@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* Cloudinary `e_trim[:<tolerance>][:<colour>]` and ImageKit `t-true`/`t-<n>`/`t-false` trim borders, with tolerances calibrated against the live CDNs.
+
 * Cloudinary `a_`, ImageKit `rt-` (with `N` for counter-clockwise) and imgix `rot` (counter-clockwise, zoomed to keep the frame) take any angle. Exposed corners are transparent.
 
 * `c:Image.Plug.SourceResolver.etag_seed/2`, an optional callback that identifies a source without decoding it, implemented by the File, HTTP and Composite resolvers. `Image.Plug.Cache.rendering_version/0` names the library versions the ETag covers.
@@ -23,6 +25,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* A trim colour is honoured: imgix `trimcolor` with `trim=color` was ignored. ImageKit `t-` is trim, not a named transformation (`n-`).
 
 * Cloudflare, Cloudinary and ImageKit rotate before resizing, so the size refers to the rotated image, and Cloudflare flips before rotating. JPEG output flattens transparency onto white.
 

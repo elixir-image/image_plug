@@ -87,8 +87,8 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `flip=h/v/hv` | ✅ | |
 | `rot` | ✅ | Any angle, counter-clockwise. The image keeps its frame and is zoomed so no corner shows, as imgix does. |
 | `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration. Maps to `Image.set_orientation/2`; survives the encoder's metadata-strip path. |
-| `trim=auto` | ✅ | Maps to `Trim{mode: :border}`. |
-| `trim=color` + `trimcolor` | ⚠️ | Recognised; the IR's `Trim` op accepts a colour but the interpreter ignores it (auto-detects instead). |
+| `trim=auto` | ⚠️ | Maps to `Trim{mode: :border}`, trimming edges matching the top-left pixel. `trimmd` and `trimsd` are refused as unknown options. |
+| `trim=color` + `trimcolor` | ⚠️ | Trims edges matching `trimcolor` (or the top-left pixel without it). `trimtol` is refused as an unknown option, so the tolerance is always 10 per channel. |
 | `border=W,#hex` | ✅ | Uniform-width border. Per-side border not supported in imgix's grammar. |
 
 ### Overlays

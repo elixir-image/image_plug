@@ -4,9 +4,10 @@ defmodule Image.Plug.Pipeline.Ops.Trim do
 
   Two modes:
 
-  * `:border` — auto-detect a uniform border colour and trim it. The
-    optional `:color` field overrides the detected colour; `:threshold`
-    controls similarity sensitivity (0..255).
+  * `:border` — trim the edges that match a border colour: the
+    `:color` field as an `[r, g, b]` list in `0..255`, or by default the
+    colour of the top-left pixel. An edge pixel is border when no band
+    differs from that colour by more than `:threshold` (`0..255`).
 
   * `:explicit` — trim a fixed number of pixels from each edge given by
     the `:top`, `:right`, `:bottom`, `:left` fields.
@@ -16,7 +17,7 @@ defmodule Image.Plug.Pipeline.Ops.Trim do
   @type mode :: :border | :explicit
   @type t :: %__MODULE__{
           mode: mode(),
-          color: nil | String.t(),
+          color: nil | [0..255],
           threshold: non_neg_integer(),
           top: non_neg_integer(),
           right: non_neg_integer(),

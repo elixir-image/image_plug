@@ -431,6 +431,59 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.get_pixel!(image, 0, 0) == [0, 0, 0, 0]
     end
 
+    # A 100×60 red image in a 200×300 border of `border` colour.
+    defp bordered(border) do
+      {:ok, image} =
+        Image.embed(Image.new!(100, 60, color: [200, 30, 30]), 200, 300, background: border)
+
+      image
+    end
+
+    defp trimmed_size(provider, options, image) do
+      {:ok, parsed} = provider.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, trimmed} = Interpreter.execute(pipeline, image)
+      {Image.width(trimmed), Image.height(trimmed)}
+    end
+
+    defp trimmed_height(provider, options, image) do
+      provider
+      |> trimmed_size(options, image)
+      |> elem(1)
+    end
+
+    # The tolerances measured on live Cloudinary against a white override:
+    # a border 15, 63 or 127 below white on each channel is trimmed from
+    # tolerance 10, 30 and 50, and kept at 5, 20 and 30.
+    test "Cloudinary e_trim trims a border within tolerance × 2.55 of the colour" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+
+      for {grey, kept_at, trimmed_at} <- [{240, 5, 10}, {192, 20, 30}, {128, 30, 50}] do
+        image = bordered([grey, grey, grey])
+        assert trimmed_height(cloudinary, "e_trim:#{kept_at}:white", image) == 300
+        assert trimmed_height(cloudinary, "e_trim:#{trimmed_at}:white", image) == 60
+      end
+
+      assert trimmed_height(cloudinary, "e_trim", bordered([0, 0, 255])) == 60
+    end
+
+    # Measured on live ImageKit with a 15-grey ring inside a white one:
+    # t-true and t-10 trim only the white ring (200×100), t-20 both (100×100).
+    test "ImageKit t- trims a border within the given per-channel difference" do
+      image_kit = Image.Plug.Provider.ImageKit.Options
+
+      {:ok, inner} =
+        Image.embed(Image.new!(100, 100, color: [200, 30, 30]), 200, 100,
+          background: [240, 240, 240]
+        )
+
+      {:ok, nested} = Image.embed(inner, 200, 200, background: [255, 255, 255])
+
+      assert trimmed_size(image_kit, "t-true", nested) == {200, 100}
+      assert trimmed_size(image_kit, "t-10", nested) == {200, 100}
+      assert trimmed_size(image_kit, "t-20", nested) == {100, 100}
+    end
+
     test "Cloudflare with no fit keeps a smaller image at its size (scale-down)" do
       {:ok, pipeline} = Image.Plug.Provider.Cloudflare.Options.parse("width=1000,height=1000")
       {:ok, image} = Interpreter.execute(pipeline, Image.new!(800, 600))

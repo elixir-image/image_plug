@@ -175,8 +175,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Trim ----------
 
-  defp apply_op(%Ops.Trim{mode: :border, threshold: t}, image, _options) do
-    case Image.trim(image, threshold: t) do
+  defp apply_op(%Ops.Trim{mode: :border, threshold: t, color: color}, image, _options) do
+    case Image.trim(image, trim_options(t, color)) do
       {:ok, _} = success ->
         success
 
@@ -1206,6 +1206,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp contained({source_w, source_h}, {target_w, target_h}) do
     scale = min(target_w / source_w, target_h / source_h)
     {max(round(source_w * scale), 1), max(round(source_h * scale), 1)}
+  end
+
+  defp trim_options(threshold, nil) do
+    [threshold: threshold]
+  end
+
+  defp trim_options(threshold, color) do
+    [threshold: threshold, background: color]
   end
 
   # A quarter turn is lossless. Any other angle exposes corners, which

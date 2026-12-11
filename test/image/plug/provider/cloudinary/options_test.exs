@@ -205,6 +205,31 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "geometry" do
+    test "e_trim takes a tolerance percent and a colour override" do
+      for {options, threshold, color} <- [
+            {"e_trim", 25, nil},
+            {"e_trim:50", 127, nil},
+            {"e_trim:0", 0, nil},
+            {"e_trim:100", 255, nil},
+            {"e_trim:50:yellow", 127, [255, 255, 0]},
+            {"e_trim:10:ffffff", 25, [255, 255, 255]}
+          ] do
+        assert {:ok,
+                %Pipeline{ops: [%Ops.Trim{mode: :border, threshold: ^threshold, color: ^color}]}} =
+                 Options.parse(options)
+      end
+
+      for options <- [
+            "e_trim:101",
+            "e_trim:-1",
+            "e_trim:x",
+            "e_trim:10:rgb:ffffff",
+            "e_trim:10:bogus"
+          ] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+      end
+    end
+
     test "a_<n> rotates clockwise by any angle" do
       for {value, angle} <- [
             {"90", 90},

@@ -126,6 +126,16 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("rot=abc")
     end
 
+    test "trimcolor sets the colour trim=color trims, and is ignored with trim=auto" do
+      assert {:ok, %Pipeline{ops: [%Ops.Trim{color: [255, 255, 0]}]}} =
+               Options.parse("trim=color&trimcolor=ff0")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Trim{color: nil}]}} =
+               Options.parse("trim=auto&trimcolor=ff0")
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("trim=color&trimcolor=zz")
+    end
+
     test "trim=auto" do
       assert {:ok, %Pipeline{ops: [%Ops.Trim{mode: :border}]}} = Options.parse("trim=auto")
     end

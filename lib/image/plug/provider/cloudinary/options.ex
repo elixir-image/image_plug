@@ -18,7 +18,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     `e_brightness:`, `e_contrast:`, `e_saturation:`, `e_gamma:`.
 
   * Geometry: `a_` (rotate by any angle), `e_grayscale` (treated
-    as `Adjust{saturation: 0.0}`), `bo_` (border `bo_<W>px_solid_<color>`).
+    as `Adjust{saturation: 0.0}`), `bo_` (border `bo_<W>px_solid_<color>`),
+    `e_trim[:<tolerance>][:<colour>]`.
 
   * Overlays: `l_<public-id>` (single-layer base form).
 
@@ -352,6 +353,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp append_in_canonical_order(pipeline, acc) do
     [
+      find_one(acc.appended, Ops.Trim),
       find_one(acc.appended, Ops.Rotate),
       find_one(acc.appended, Ops.Flip),
       acc.resize,
@@ -744,6 +746,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # ---------- effect dispatch ----------
 
+  # `e_trim[:<tolerance>][:<colour>]`. Cloudinary trims an edge whose
+  # colour is within `tolerance` percent (0..100, default 10) of the
+  # corner pixels, or of the colour given, on each channel; measured on
+  # the live CDN, a tolerance `t` trims a per-channel difference of up to
+  # `t × 2.55`.
+  defp apply_effect("trim", value, acc) do
+    with {:ok, op} <- parse_trim(value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    end
+  end
+
   defp apply_effect("blur", "", acc), do: apply_effect("blur", "100", acc)
 
   defp apply_effect("blur", value, acc) do
@@ -948,6 +961,50 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # or `auto:border` etc. We map the common rgb form; everything else
   # is forwarded verbatim to libvips' colour parser via
   # `Image.flatten/2`.
+  defp parse_trim("") do
+    {:ok, %Ops.Trim{mode: :border, threshold: trim_threshold(10)}}
+  end
+
+  defp parse_trim(value) do
+    case String.split(value, ":", parts: 2) do
+      [tolerance] -> trim_op(tolerance, nil, value)
+      [tolerance, color] -> trim_op(tolerance, color, value)
+    end
+  end
+
+  defp trim_op(tolerance, color, value) do
+    with {:ok, percent} <- trim_tolerance(tolerance, value),
+         {:ok, rgb} <- trim_color(color, value) do
+      {:ok, %Ops.Trim{mode: :border, threshold: trim_threshold(percent), color: rgb}}
+    end
+  end
+
+  defp trim_tolerance(tolerance, value) do
+    case Integer.parse(tolerance) do
+      {percent, ""} when percent in 0..100 -> {:ok, percent}
+      _other -> {:error, invalid("e_trim", value)}
+    end
+  end
+
+  # A colour name or a hex code, with or without `#`.
+  defp trim_color(nil, _value) do
+    {:ok, nil}
+  end
+
+  defp trim_color(color, value) do
+    case Color.new(color) do
+      {:ok, %Color.SRGB{r: r, g: g, b: b}} ->
+        {:ok, [round(r * 255), round(g * 255), round(b * 255)]}
+
+      _other ->
+        {:error, invalid("e_trim", value)}
+    end
+  end
+
+  defp trim_threshold(percent) do
+    div(percent * 255, 100)
+  end
+
   defp normalise_color("rgb:" <> hex), do: "#" <> hex
   defp normalise_color(other), do: other
 

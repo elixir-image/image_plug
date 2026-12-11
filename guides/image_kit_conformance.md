@@ -14,7 +14,7 @@ The reference is [ImageKit's published transformation docs](https://imagekit.io/
 | Chained transforms (`tr:w-200,h-100:rt-90`) | ✅ | ⚠️ | Recognised. A rotation is ordered against the resize by stage; otherwise the stages compose into one option set, so order-dependent recipes collapse to last-write-wins. |
 | Signed URLs (`?ik-s=<hex>` + `?ik-t=<unix>`) | ✅ | ✅ | HMAC-SHA1 over the path-and-query (excluding `ik-s`). Wire-format-compatible with ImageKit's hosted signed URLs. |
 | Remote-image endpoint (absolute `https://...` source) | ✅ | ✅ | Recognised; resolved by `SourceResolver.HTTP` when configured. |
-| Named transformations (`tr:n-<name>` or `t-<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
+| Named transformations (`tr:n-<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
 
 ## Provider configuration
 
@@ -96,6 +96,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | --- | --- | --- |
 | `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` (EXIF orientation) is not parsed. |
 | `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border. Per-side border not supported in ImageKit's grammar. |
+| `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
 | `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented in v0.1. |
 
 ### Overlays
@@ -112,7 +113,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | --- | --- | --- |
 | `ik-s` | ✅ | HMAC signature (handled by `Image.Plug.Provider.ImageKit.Signing`). |
 | `ik-t` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
-| `t-<name>` | ❌ | Named (server-side alias) transformations not modelled by the IR. Returns `:unsupported_option`. |
+| `n-<name>` | ❌ | Named (server-side alias) transformations not modelled by the IR. Returns `:unsupported_option`. |
 | `ar-<W>-<H>` (aspect-ratio shortcut) | ✅ | When given alongside exactly one of `w`/`h`, derives the other from the ratio. With both `w` and `h` already explicit, `ar-` is a no-op. |
 | `z-<n>` (zoom) | ⚠️ | Acts on the largest detected face when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded. `0.0` keeps loose context, `1.0` tight-crops to the face bounding box. Without `:image_vision`, the option is parsed but does not affect the output (the regular thumbnail / `fo-` gravity flow still runs). |
 

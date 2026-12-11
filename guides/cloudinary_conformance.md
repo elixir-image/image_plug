@@ -102,6 +102,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. In the resize's stage or an earlier one the image is rotated first, as Cloudinary does; in a later stage, after. Corners are transparent, white in a JPEG. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
 | `bo_<W>px_solid_<color>` | ✅ | Uniform-width border. Per-side border not supported in Cloudinary's grammar. |
+| `e_trim[:<tolerance>][:<colour>]` | ✅ | Trims edges within `tolerance` percent (0–100, default 10) of the corner colour, or of a named or hex colour, on each channel. Calibrated against live Cloudinary. Transparent edges are trimmed. In a chained URL the trim runs before the resize, wherever it is written. |
 | `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels; `r_max` produces a fully circular / pill-shaped result (radius = half the shorter dimension). Wraps `Image.rounded/2` (SVG-mask based). |
 | `o_<n>` (opacity) | ✅ | `n` is `0..100` opacity percentage. Wraps `Image.multiply_alpha/2`; adds an opaque alpha band when missing. |
 
