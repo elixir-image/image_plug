@@ -98,6 +98,13 @@ defmodule Image.Plug.RenderLimitsTest do
 
   test "answers 503 with retry-after when no render slot frees in time", %{renderer: renderer} do
     test = self()
+    path = "/cdn-cgi/image/width=50,format=jpeg/sample.jpg"
+
+    # A first request loads the code on the request path, so the timed
+    # request below spends its budget waiting for a slot rather than
+    # loading modules (which, on a cold first run, took all 500 ms and
+    # answered 504 before a slot was asked for).
+    assert call(path, renderer, []).status == 200
 
     holder =
       spawn(fn ->
@@ -117,12 +124,8 @@ defmodule Image.Plug.RenderLimitsTest do
     assert_receive :holding
 
     # The slot is never freed, so any timeout ends in 503; it only has
-    # to outlast the work before the render, which is slow under load.
-    conn =
-      call("/cdn-cgi/image/width=50,format=jpeg/sample.jpg", renderer,
-        request_timeout: 500,
-        on_error: :fallback_to_source
-      )
+    # to outlast the work before the render.
+    conn = call(path, renderer, request_timeout: 500, on_error: :fallback_to_source)
 
     assert conn.status == 503
     assert error_tag(conn) == "overloaded"
