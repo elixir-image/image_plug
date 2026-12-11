@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.Capabilities` probes AVIF, TIFF and JP2 support once, when the renderer starts, instead of writing `:persistent_term` on first use.
 
+* With `otp_app:`, the plug reads its configuration on each request instead of memoising it in `:persistent_term`, so a change to the application environment applies from the next request.
+
 ## [v0.4.0] — 2026-12-11
 
 ### Breaking changes

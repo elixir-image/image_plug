@@ -96,7 +96,7 @@ defmodule Image.PlugTest do
                Image.Plug.init(otp_app: :image_plug, key: MyConfigKey, on_error: :status_text)
     end
 
-    test "call/2 reads the configuration from the application env on first request" do
+    test "call/2 reads the configuration from the application env on each request" do
       key = RuntimeConfigRoundTrip
 
       Application.put_env(:image_plug, key,
@@ -107,7 +107,6 @@ defmodule Image.PlugTest do
 
       on_exit(fn ->
         Application.delete_env(:image_plug, key)
-        :persistent_term.erase({Image.Plug, :runtime_options, :image_plug, key, []})
       end)
 
       runtime = Image.Plug.init(otp_app: :image_plug, key: key)
@@ -137,7 +136,6 @@ defmodule Image.PlugTest do
 
       on_exit(fn ->
         Application.delete_env(:image_plug, key)
-        :persistent_term.erase({Image.Plug, :runtime_options, :image_plug, key, defaults})
       end)
 
       runtime = Image.Plug.init([otp_app: :image_plug, key: key] ++ defaults)
@@ -147,6 +145,33 @@ defmodule Image.PlugTest do
         |> Image.Plug.call(runtime)
 
       assert conn.status == 200
+    end
+
+    test "a change to the application env applies from the next request" do
+      key = RuntimeConfigChange
+
+      Application.put_env(:image_plug, key,
+        provider: {Image.Plug.Provider.Cloudflare, []},
+        source_resolver: {Image.Plug.SourceResolver.File, root: @fixtures},
+        on_error: :status_text
+      )
+
+      on_exit(fn -> Application.delete_env(:image_plug, key) end)
+
+      runtime = Image.Plug.init(otp_app: :image_plug, key: key)
+      path = "/cdn-cgi/image/width=100,format=jpeg/sample.jpg"
+      persistent_terms_before = :persistent_term.info().count
+
+      assert Image.Plug.call(conn(:get, path), runtime).status == 200
+
+      Application.put_env(:image_plug, key,
+        provider: {Image.Plug.Provider.Cloudflare, []},
+        source_resolver: {Image.Plug.SourceResolver.File, root: "/nonexistent"},
+        on_error: :status_text
+      )
+
+      assert Image.Plug.call(conn(:get, path), runtime).status == 404
+      assert :persistent_term.info().count == persistent_terms_before
     end
 
     test "an invalid runtime configuration raises on the first request" do
@@ -159,7 +184,6 @@ defmodule Image.PlugTest do
 
       on_exit(fn ->
         Application.delete_env(:image_plug, key)
-        :persistent_term.erase({Image.Plug, :runtime_options, :image_plug, key, []})
       end)
 
       runtime = Image.Plug.init(otp_app: :image_plug, key: key)

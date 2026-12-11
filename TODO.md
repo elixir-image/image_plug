@@ -4,10 +4,6 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 ## Open
 
-* [ ] **`:otp_app` options memoised in `:persistent_term` on first request** — `Image.Plug.runtime_options/3` writes `:persistent_term` per mount on the request path, which rule 14 forbids. Found 2026-12-11.
-
-* [ ] **HTTP sources keyed on the URL alone** — `SourceResolver.HTTP` uses `sha256(url)` as the `etag_seed`, so a changed upstream image keeps its ETag and its derivative cache entry. A HEAD (upstream `ETag` or `Last-Modified`) before the GET would fix it. Found 2026-12-11.
-
 * [ ] **Variants from other providers** — Cloudinary `t_<name>` and ImageKit `n-<name>` name server-side transformations but are refused; they could resolve against the variant store, which needs a provider result that chains a variant with other ops. Found 2026-11-28.
 
 * [ ] **ICC profile aliases** — `Image.to_colorspace/3` works through a directly constructed `Ops.IccTransform{profile, intent}`, but URL tokens like `cs_adobergb1998` still return `:unsupported_option` because custom ICC paths are deliberately never synthesised from URL strings. An application-level `:icc_aliases` option could map known tokens to local profile paths.
@@ -18,6 +14,10 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 * [ ] **Content-aware auto-contrast** — ImageKit `e-contrast` is approximated as `Adjust{contrast: 1.1}`; one of the `enhance/1` family would be sharper.
 
+## Blocked
+
+* [ ] **HTTP sources keyed on the URL alone** — `SourceResolver.HTTP` seeds the ETag with `sha256(url)`, so a changed upstream image keeps its ETag and derivative cache entry. Planned for v0.4.2: seed `load/2` from the GET's `ETag` or `Last-Modified` and `etag_seed/2` from a HEAD. Blocked on `Image.from_req_stream/2` returning the upstream response headers.
+
 ## Deferred
 
 * [ ] **Auto-quality model** — a content-aware quality picker for Cloudinary `q_auto`. Out of scope for `Image`; would need a calibrated heuristic.
@@ -25,6 +25,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **`:otp_app` options resolved per request** — `Image.Plug` no longer memoises them in `:persistent_term`; resolution costs under a microsecond. 2026-12-11, v0.4.1.
 
 * [x] **Capabilities probed at startup** — `Image.Plug.Capabilities` probes once when the renderer starts; accessors no longer write `:persistent_term` on first use. 2026-12-11, v0.4.1.
 

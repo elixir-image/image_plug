@@ -43,10 +43,10 @@ defmodule Image.Plug do
 
   In this mode `init/1` stores only the app reference; the full
   configuration is read from the application environment and validated
-  on the first request, then memoized. Inline options given alongside
-  `otp_app:` act as defaults that the application-environment config
-  overrides per key. Pass `:key` to override the config key (it
-  defaults to `Image.Plug`).
+  on each request, so a change to it applies from the next request.
+  Inline options given alongside `otp_app:` act as defaults that the
+  application-environment config overrides per key. Pass `:key` to
+  override the config key (it defaults to `Image.Plug`).
 
   Alternatively, without any `Image.Plug`-specific option, Phoenix's own
   `config :my_app, MyAppWeb.Endpoint, plug_init_mode: :runtime` makes
@@ -98,7 +98,7 @@ defmodule Image.Plug do
   @typedoc """
   Deferred configuration produced by `init/1` when the `:otp_app` option
   is given. The full options are read from the application environment and
-  validated on the first `call/2`, so that a release can configure the plug
+  validated on each `call/2`, so that a release can configure the plug
   from `config/runtime.exs`.
   """
   @type runtime_config :: {:runtime, otp_app :: atom(), key :: atom(), defaults :: keyword()}
@@ -115,7 +115,7 @@ defmodule Image.Plug do
   ### Runtime configuration
 
   Pass `otp_app: :my_app` to read the configuration from the application
-  environment (`Application.get_env(:my_app, Image.Plug)`) on the first
+  environment (`Application.get_env(:my_app, Image.Plug)`) on each
   request instead of at compile time. This is what lets an Elixir release
   configure the plug — for example a runtime `:mount` path — from
   `config/runtime.exs`. Any inline options are used as defaults that the
@@ -206,23 +206,12 @@ defmodule Image.Plug do
   end
 
   # Resolves and validates the application-environment configuration for the
-  # `:otp_app` mode, memoizing the result in `:persistent_term` so it is built
-  # once (on the first request) rather than per request. The memo key includes
-  # the inline defaults so two mounts sharing an `otp_app`/`key` but differing
-  # in their defaults do not collide.
+  # `:otp_app` mode on each request. Resolution takes under a microsecond, so
+  # nothing is cached, and a change to the application environment applies
+  # from the next request.
   defp runtime_options(otp_app, key, defaults) do
-    memo_key = {__MODULE__, :runtime_options, otp_app, key, defaults}
-
-    case :persistent_term.get(memo_key, nil) do
-      %Options{} = options ->
-        options
-
-      nil ->
-        app_config = Application.get_env(otp_app, key, [])
-        options = Options.new!(Keyword.merge(defaults, app_config))
-        :persistent_term.put(memo_key, options)
-        options
-    end
+    app_config = Application.get_env(otp_app, key, [])
+    Options.new!(Keyword.merge(defaults, app_config))
   end
 
   defp cache_status(%Plug.Conn{} = conn) do
