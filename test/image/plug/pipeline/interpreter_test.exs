@@ -1222,6 +1222,69 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Sharpen" do
+    defp sharpened(op, image) do
+      Pipeline.new()
+      |> Pipeline.append(op)
+      |> Interpreter.execute(image)
+    end
+
+    # Dark grey on the left, light grey on the right.
+    defp grey_step do
+      40
+      |> Image.new!(20, color: [90, 90, 90])
+      |> Image.Draw.rect!(20, 0, 20, 20, color: [150, 150, 150])
+    end
+
+    test "the default method is Image.sharpen/2" do
+      {:ok, sharpened} = sharpened(%Ops.Sharpen{sigma: 2.0}, grey_step())
+      assert Image.to_list(sharpened) == Image.to_list(Image.sharpen!(grey_step(), sigma: 2.0))
+    end
+
+    test "method: :unsharp_mask is Image.unsharp_mask/2 with the op's fields" do
+      for {op, options} <- [
+            {%Ops.Sharpen{average: :box, amount: 2.0}, [average: :box, amount: 2.0]},
+            {%Ops.Sharpen{sigma: 1.5, radius: 2, threshold: 0.02},
+             [sigma: 1.5, radius: 2, threshold: 0.02]}
+          ] do
+        {:ok, sharpened} = sharpened(%{op | method: :unsharp_mask}, grey_step())
+        expected = Image.unsharp_mask!(grey_step(), options)
+        assert Image.to_list(sharpened) == Image.to_list(expected)
+        refute Image.to_list(sharpened) == Image.to_list(grey_step())
+      end
+    end
+
+    test "light: :linear sharpens light and gives back the image's color space" do
+      op = %Ops.Sharpen{method: :unsharp_mask, sigma: 1.7}
+      {:ok, encoded} = sharpened(op, grey_step())
+      {:ok, linear} = sharpened(%{op | light: :linear}, grey_step())
+
+      assert Image.colorspace(linear) == :srgb
+      assert Image.get_pixel!(linear, 19, 10) < Image.get_pixel!(encoded, 19, 10)
+    end
+
+    test "alpha: :keep leaves the opacity as it is, :sharpen does not" do
+      image =
+        40
+        |> Image.new!(20, color: [90, 90, 90, 100], bands: 4)
+        |> Image.Draw.rect!(20, 0, 20, 20, color: [150, 150, 150, 200])
+
+      op = %Ops.Sharpen{method: :unsharp_mask, sigma: 1.0}
+      {:ok, kept} = sharpened(%{op | alpha: :keep}, image)
+      {:ok, sharpened} = sharpened(op, image)
+
+      assert List.last(Image.get_pixel!(kept, 19, 10)) == 100
+      assert List.last(Image.get_pixel!(sharpened, 19, 10)) < 100
+    end
+
+    test "an amount of 0.0 or a sigma of 0.0 changes nothing" do
+      for op <- [%Ops.Sharpen{}, %Ops.Sharpen{method: :unsharp_mask, amount: 0.0}] do
+        {:ok, image} = sharpened(op, grey_step())
+        assert Image.to_list(image) == Image.to_list(grey_step())
+      end
+    end
+  end
+
   describe "Blur" do
     defp blurred(op, image) do
       Pipeline.new()

@@ -183,8 +183,18 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       assert {:error, %Error{tag: :unknown_option}} = Options.parse("e-blur-300")
     end
 
-    test "e-sharpen-50 maps to Sharpen sigma 5.0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{sigma: +5.0}]}} = Options.parse("e-sharpen-50")
+    test "e-sharpen-N is a whole sigma of N, up to 10" do
+      for {value, sigma} <- [{"0", 0.0}, {"0.5", 0.0}, {"1.5", 1.0}, {"5", 5.0}, {"10", 10.0}] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("e-sharpen-#{value}")
+        assert op == %Ops.Sharpen{sigma: sigma, flat_amount: 1.0, jagged_amount: 2.0}
+      end
+    end
+
+    test "e-sharpen without a level, or with one over 10, is mild" do
+      for value <- ["e-sharpen", "e-sharpen-11", "e-sharpen-100"] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse(value)
+        assert op == %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: 0.375}
+      end
     end
 
     test "e-grayscale sets adjust.saturation to 0" do
@@ -197,9 +207,32 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Options.parse("e-contrast")
     end
 
-    test "e-usm-<r>-<sigma>-<amt>-<thr> maps to Sharpen by sigma" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{sigma: +5.0}]}} =
-               Options.parse("e-usm-2-50-1-0")
+    test "e-usm reads its radius, sigma, amount and threshold, each with a default" do
+      for {value, radius, sigma, amount, threshold} <- [
+            {"e-usm", 1, 1, 2, 0.002},
+            {"e-usm-2", 2, 1, 2, 0.002},
+            {"e-usm-2-3.5", 2, 3.5, 2, 0.002},
+            {"e-usm-2-50-1.5", 2, 50, 1.5, 0.002},
+            {"e-usm-2.9-50-1-0.1", 2, 50, 1, 0.05},
+            {"e-usm-0-2-1-0", nil, 2, 1, 0},
+            {"e-usm-0.5-2-1-0", 1, 2, 1, 0},
+            {"e-usm-9999-9999-9999-9", 4000, 1000, 1000, 1}
+          ] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse(value)
+        assert %Ops.Sharpen{method: :unsharp_mask, radius: ^radius} = op
+
+        assert {op.sigma, op.amount, op.threshold} |> Tuple.to_list() |> Enum.map(&(&1 / 1)) ==
+                 Enum.map([sigma, amount, threshold], &(&1 / 1))
+      end
+    end
+
+    test "e-usm with a sigma of 0 does nothing, and anything but numbers is an error" do
+      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{method: :unsharp_mask, amount: +0.0}]}} =
+               Options.parse("e-usm-2-0-1-0")
+
+      for value <- ["e-usm-a", "e-usm-2--2-1", "e-usm-2-", "e-usm-1-1-1-0-5", "e-usm-1e999-1"] do
+        assert {:error, %Image.Plug.Error{tag: :invalid_option}} = Options.parse(value)
+      end
     end
 
     test "bg adds # if missing and emits Background op" do

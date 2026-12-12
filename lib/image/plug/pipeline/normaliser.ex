@@ -88,7 +88,8 @@ defmodule Image.Plug.Pipeline.Normaliser do
 
   * `%Adjust{}` with every multiplier `1.0`.
 
-  * `%Sharpen{sigma: 0}`, `%Blur{sigma: 0}`.
+  * `%Sharpen{sigma: 0}`, `%Sharpen{method: :unsharp_mask, amount: 0}`,
+    `%Blur{sigma: 0}`.
 
   * `%Border{}` with every side `0`.
 
@@ -317,6 +318,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
   defp noop?(%Ops.Resize{width: nil, height: nil, size_pct: pct}) when pct in [0, +0.0], do: true
   defp noop?(%Ops.Rotate{angle: angle}) when angle == 0 or angle == +0.0, do: true
   defp noop?(%Ops.Flip{direction: nil}), do: true
+  defp noop?(%Ops.Sharpen{method: :unsharp_mask, amount: amount}), do: amount == 0
   defp noop?(%Ops.Sharpen{sigma: sigma}) when sigma in [0, +0.0], do: true
   defp noop?(%Ops.Blur{sigma: sigma}) when sigma in [0, +0.0], do: true
 

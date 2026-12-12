@@ -66,7 +66,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 | --- | --- | --- |
 | `background` | ✅ | Hex (`#rgb`/`#rrggbb`/`#rrggbbaa`), CSS name, `rgb()` / `rgba()`. Fills transparency, and the padding of `fit=pad`, which is white without it. |
 | `blur` | ✅ | `0..250`, rounded to a whole radius as Cloudflare does. Cloudflare blurs with a triangular kernel of radius `N`; a Gaussian of the same spread, sigma `sqrt(N(N + 2)) / 2`, stands in for it and differs by under 1.2 levels in 255 from the live CDN. Larger values clamp to 250. |
-| `sharpen` | ✅ | `0..10` mapped to a libvips sigma. |
+| `sharpen` | ✅ | `0..10`, decimals allowed: that many times the difference between a pixel and the average of the 3×3 pixels around it, as on the live CDN. |
 | `brightness` | ✅ | Multiplier; 1.0 is a no-op. |
 | `contrast` | ✅ | Multiplier. |
 | `gamma` | ✅ | Multiplier. Routed via `Vix.Vips.Operation.gamma/2` since the `Image` library doesn't expose a top-level helper. |

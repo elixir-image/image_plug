@@ -149,6 +149,18 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
   end
 
   describe "no-op folding" do
+    test "drops a sharpen that does nothing, by the field its method uses" do
+      nothing = [%Ops.Sharpen{}, %Ops.Sharpen{method: :unsharp_mask, sigma: 1.0, amount: 0.0}]
+      something = %Ops.Sharpen{method: :unsharp_mask, average: :box}
+
+      for op <- nothing do
+        assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(%Pipeline{ops: [op]})
+      end
+
+      assert {:ok, %Pipeline{ops: [^something]}} =
+               Normaliser.normalise(%Pipeline{ops: [something]})
+    end
+
     test "drops Sharpen{sigma: 0}" do
       pipeline = Pipeline.new() |> Pipeline.append(%Ops.Sharpen{sigma: 0})
 

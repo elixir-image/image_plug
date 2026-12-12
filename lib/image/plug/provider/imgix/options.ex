@@ -573,9 +573,15 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp apply_entry("sharp", value, acc, _strict?) do
-    with {:ok, n} <- parse_non_neg_integer("sharp", value) do
-      sigma = min(n, 100) / 10.0
-      op = %Ops.Sharpen{sigma: sigma}
+    with {:ok, n} <- parse_non_neg_number("sharp", value) do
+      op = %Ops.Sharpen{
+        method: :unsharp_mask,
+        sigma: 1.7,
+        amount: min(n / 50, 1000.0),
+        light: :linear,
+        alpha: :keep
+      }
+
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end

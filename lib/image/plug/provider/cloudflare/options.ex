@@ -357,8 +357,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp apply_entry("sharpen", value, acc, _strict?) do
     with {:ok, float} <- parse_non_neg_float("sharpen", value) do
-      sigma = sharpen_to_sigma(float)
-      op = %Ops.Sharpen{sigma: sigma}
+      op = %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: min(float, 10.0)}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
@@ -583,13 +582,6 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
     :math.sqrt(radius * (radius + 2)) / 2
   end
-
-  # `sharpen=N` where N is 0..10 maps to a libvips sigma. We use the
-  # documented Cloudflare-friendly mapping sigma = N (sharpen=1 is the
-  # baseline value Cloudflare recommends for downscaled images).
-  defp sharpen_to_sigma(value) when value <= 0, do: 0.0
-  defp sharpen_to_sigma(value) when value > 10, do: 10.0
-  defp sharpen_to_sigma(value), do: value / 1.0
 
   # `trim=border` triggers auto-detect; otherwise expect
   # `trim=top;right;bottom;left`.

@@ -290,9 +290,11 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
       end
     end
 
-    test "sharpen N maps to a libvips sigma" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{sigma: sigma}]}} = Options.parse("sharpen=2")
-      assert sigma == 2.0
+    test "sharpen N adds N times the difference from a 3x3 average, up to 10" do
+      for {value, amount} <- [{"2", 2.0}, {"0.5", 0.5}, {"10", 10.0}, {"50", 10.0}] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("sharpen=#{value}")
+        assert op == %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: amount}
+      end
     end
 
     test "brightness/contrast/gamma/saturation fold into one Adjust op" do

@@ -111,8 +111,15 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
-    test "sharp scaled by /10" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{sigma: +5.0}]}} = Options.parse("sharp=50")
+    test "sharp=N adds N / 50 times the difference, in linear light, keeping the opacity" do
+      for {value, amount} <- [{"50", 1.0}, {"20.5", 0.41}, {"200", 4.0}, {"9999999", 1000.0}] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("sharp=#{value}")
+
+        assert %Ops.Sharpen{method: :unsharp_mask, sigma: 1.7, light: :linear, alpha: :keep} = op
+        assert_in_delta op.amount, amount, 1.0e-9
+      end
+
+      assert {:error, _} = Options.parse("sharp=abc")
     end
 
     test "bri/con/sat/gam map to 1.0 + N/100 multipliers" do

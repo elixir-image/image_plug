@@ -79,8 +79,8 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | --- | --- | --- |
 | `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which is white without it. |
 | `bl-<n>` | ✅ | A Gaussian blur of sigma `n`, in pixels of the resized image. `0` renders as `1` and anything over `100` as `100`, as on the live CDN, whose output it matches. |
-| `e-sharpen-<n>` | ✅ | 0..100; `sigma = N / 10`. |
-| `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ⚠️ | Approximated by mapping the `<sigma>` component to libvips `Sharpen` sigma; the radius/amount/threshold tweaks are not modelled. |
+| `e-sharpen-<n>` | ✅ | `1..10` is a sigma of `n`, as on the live CDN. `e-sharpen` alone, and any level over `10`, sharpen mildly, as they do there. |
+| `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ✅ | An unsharp mask with all four values, as on the live CDN. A radius of `0` is as far as the Gaussian reaches. Values left out are `1`, `1`, `2` and `0.004`. |
 | `e-grayscale` / `e-greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
 | `e-contrast` | ⚠️ | ImageKit's auto-contrast toggle; we approximate as `Adjust{contrast: 1.1}` (a mild bump). Real visual difference on low-contrast inputs. |
 | `e-shadow` / `e-shadow-bl-<n>_st-<n>_x-<n>_y-<n>_c-<hex>` | ✅ | Wraps `Image.drop_shadow/2`. Each component is optional; defaults: `bl=10` (sigma 5.0), `st=50`, `x=0`, `y=10`, `c=000000`. ImageKit's `bl` is doubled by libvips' Gaussian sigma convention (`sigma = bl / 2`). |

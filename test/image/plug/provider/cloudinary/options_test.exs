@@ -135,8 +135,22 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: 1.0, mask: :full}]}} = Options.parse("e_blur")
     end
 
-    test "e_sharpen:50 maps to Sharpen sigma 5.0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{sigma: +5.0}]}} = Options.parse("e_sharpen:50")
+    test "e_sharpen:N is a sigma of N / 100, up to 2000" do
+      for {level, sigma} <- [{50, 0.5}, {100, 1.0}, {2000, 20.0}, {9000, 20.0}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Sharpen{method: :unsharp_mask} = op]}} =
+                 Options.parse("e_sharpen:#{level}")
+
+        assert op.sigma == sigma
+        assert_in_delta op.amount, 1 / (1 + 1 / (2 * :math.pi() * sigma * sigma)), 1.0e-9
+      end
+    end
+
+    test "e_sharpen:0 does nothing, and e_sharpen has its own mask" do
+      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{method: :unsharp_mask, amount: +0.0}]}} =
+               Options.parse("e_sharpen:0")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{sigma: 1.5, amount: 1.0, threshold: 0.025}]}} =
+               Options.parse("e_sharpen")
     end
 
     test "e_brightness/contrast/saturation/gamma adjustments" do

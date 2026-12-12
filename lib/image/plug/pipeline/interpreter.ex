@@ -283,8 +283,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Sharpen / Blur ----------
 
-  defp apply_op(%Ops.Sharpen{sigma: sigma}, image, _options) when sigma > 0 do
-    case Image.sharpen(image, sigma: sigma) do
+  defp apply_op(%Ops.Sharpen{method: :unsharp_mask, amount: amount} = sharpen, image, _options)
+       when amount > 0 do
+    case unsharp_mask_in_light(sharpen, image) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("sharpen", reason)}
+    end
+  end
+
+  defp apply_op(%Ops.Sharpen{method: :lightness, sigma: sigma} = sharpen, image, _options)
+       when sigma > 0 do
+    options = [
+      sigma: sigma,
+      flat_amount: sharpen.flat_amount,
+      jagged_amount: sharpen.jagged_amount
+    ]
+
+    case Image.sharpen(image, options) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, op_error("sharpen", reason)}
     end
@@ -539,6 +554,34 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # ---------- Adjust helpers ----------
+
+  defp unsharp_mask_in_light(%Ops.Sharpen{light: :encoded} = sharpen, image) do
+    Image.unsharp_mask(image, unsharp_mask_options(sharpen))
+  end
+
+  defp unsharp_mask_in_light(%Ops.Sharpen{light: :linear} = sharpen, image) do
+    Image.with_colorspace(image, :scrgb, &Image.unsharp_mask(&1, unsharp_mask_options(sharpen)))
+  end
+
+  defp unsharp_mask_options(%Ops.Sharpen{radius: nil} = sharpen) do
+    sharpen
+    |> Map.take([:average, :amount, :threshold, :alpha])
+    |> Map.merge(average_options(sharpen))
+    |> Map.to_list()
+  end
+
+  defp unsharp_mask_options(%Ops.Sharpen{radius: radius} = sharpen) do
+    [{:radius, radius} | unsharp_mask_options(%{sharpen | radius: nil})]
+  end
+
+  # A box has no sigma, and the field's default of `0.0` is not a valid one.
+  defp average_options(%Ops.Sharpen{average: :box}) do
+    %{}
+  end
+
+  defp average_options(%Ops.Sharpen{average: :gaussian, sigma: sigma}) do
+    %{sigma: sigma}
+  end
 
   defp blur_in_light(%Ops.Blur{light: :encoded} = blur, image) do
     blur_to_edges(blur, image)

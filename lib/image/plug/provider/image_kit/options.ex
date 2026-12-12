@@ -84,6 +84,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     "auto" => :auto
   }
 
+  # The radius, sigma, amount and threshold of an `e-usm` that gives none
+  # (measured on the live CDN, 2026-12-12).
+  @usm_defaults [1, 1, 2, 0.004]
+
   @unsupported_effects %{
     "gradient" => "imagekit `e-gradient` is not implemented",
     "removedotbg" =>
@@ -430,6 +434,80 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       {integer, ""} when integer > 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
+  end
+
+  defp parse_non_neg_number(key, value) when is_binary(value) do
+    case Float.parse(value) do
+      {number, ""} when number >= 0 -> {:ok, number}
+      _ -> {:error, invalid(key, value)}
+    end
+  end
+
+  # A level is whole, up to 10. Past that the live CDN sharpens as it does for
+  # an `e-sharpen` without a level (measured 2026-12-12).
+  defp sharpen_by_level(level) when level <= 10 do
+    %Ops.Sharpen{sigma: level / 1, flat_amount: 1.0, jagged_amount: 2.0}
+  end
+
+  defp sharpen_by_level(_level) do
+    mild_sharpen()
+  end
+
+  defp mild_sharpen do
+    %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: 0.375}
+  end
+
+  defp parse_usm_numbers("") do
+    {:ok, []}
+  end
+
+  defp parse_usm_numbers(value) do
+    value
+    |> String.split("-")
+    |> Enum.reduce_while({:ok, []}, fn part, {:ok, numbers} ->
+      case parse_non_neg_number("e-usm", part) do
+        {:ok, number} -> {:cont, {:ok, numbers ++ [number]}}
+        {:error, _} -> {:halt, {:error, invalid("e-usm", value)}}
+      end
+    end)
+  end
+
+  # The live CDN's defaults, also for the arguments a URL leaves out.
+  defp unsharp_mask(numbers, _value) when length(numbers) <= 4 do
+    [radius, sigma, amount, threshold] = numbers ++ Enum.drop(@usm_defaults, length(numbers))
+    {:ok, unsharp_mask_op(radius, sigma, amount, threshold)}
+  end
+
+  defp unsharp_mask(_numbers, value) do
+    {:error, invalid("e-usm", value)}
+  end
+
+  # A gaussian this narrow leaves every pixel as it is.
+  defp unsharp_mask_op(_radius, sigma, _amount, _threshold) when sigma < 0.01 do
+    %Ops.Sharpen{method: :unsharp_mask, amount: 0.0}
+  end
+
+  # The CDN compares twice the difference with the threshold.
+  defp unsharp_mask_op(radius, sigma, amount, threshold) do
+    %Ops.Sharpen{
+      method: :unsharp_mask,
+      radius: usm_radius(radius),
+      sigma: min(sigma, 1000.0),
+      amount: min(amount, 1000.0),
+      threshold: min(threshold / 2, 1.0)
+    }
+  end
+
+  # `0` is as far as the gaussian reaches. Anything else is whole pixels.
+  defp usm_radius(radius) when radius == 0 do
+    nil
+  end
+
+  defp usm_radius(radius) do
+    radius
+    |> trunc()
+    |> max(1)
+    |> min(4000)
   end
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
@@ -857,31 +935,22 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp apply_effect("sharpen", "", acc), do: apply_effect("sharpen", "100", acc)
+  defp apply_effect("sharpen", "", acc) do
+    {:ok, %{acc | appended: replace_or_append(acc.appended, mild_sharpen())}}
+  end
 
   defp apply_effect("sharpen", value, acc) do
-    with {:ok, n} <- parse_non_neg_integer("e-sharpen", value) do
-      sigma = min(n, 100) / 10.0
-      op = %Ops.Sharpen{sigma: sigma}
+    with {:ok, n} <- parse_non_neg_number("e-sharpen", value) do
+      op = sharpen_by_level(trunc(n))
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 
+  # `e-usm-<radius>-<sigma>-<amount>-<threshold>`, each with a default.
   defp apply_effect("usm", value, acc) do
-    # Unsharp mask: usm-<radius>-<sigma>-<amount>-<threshold>.
-    # We only honour the sigma-equivalent (second component); the
-    # rest tweak the kernel and aren't modelled by the IR.
-    case String.split(value, "-") do
-      [_radius, sigma_str | _] ->
-        with {:ok, n} <- parse_non_neg_integer("e-usm", sigma_str) do
-          sigma = min(n, 100) / 10.0
-          op = %Ops.Sharpen{sigma: sigma}
-          {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
-        end
-
-      _ ->
-        # Bare `e-usm` with no parameters → default unsharp.
-        {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Sharpen{sigma: 1.0})}}
+    with {:ok, numbers} <- parse_usm_numbers(value),
+         {:ok, op} <- unsharp_mask(numbers, value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 

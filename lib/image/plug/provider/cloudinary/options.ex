@@ -446,6 +446,19 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
+  # `e_sharpen:<n>` is a gaussian of sigma `n / 100` subtracted from the image,
+  # scaled to add up to one, as ImageMagick's `-sharpen` does (measured on the
+  # live CDN, 2026-12-12).
+  defp sharpen_by_level(0) do
+    %Ops.Sharpen{method: :unsharp_mask, amount: 0.0}
+  end
+
+  defp sharpen_by_level(n) do
+    sigma = n / 100
+    amount = 1 / (1 + 1 / (2 * :math.pi() * sigma * sigma))
+    %Ops.Sharpen{method: :unsharp_mask, sigma: sigma, amount: amount}
+  end
+
   defp parse_non_neg_integer(key, value) when is_binary(value) do
     case Integer.parse(value) do
       {integer, ""} when integer >= 0 -> {:ok, integer}
@@ -793,12 +806,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  defp apply_effect("sharpen", "", acc), do: apply_effect("sharpen", "100", acc)
+  # Without a level the live CDN sharpens with a different mask, not with the
+  # documented default of 100 (measured 2026-12-12).
+  defp apply_effect("sharpen", "", acc) do
+    op = %Ops.Sharpen{method: :unsharp_mask, sigma: 1.5, amount: 1.0, threshold: 0.025}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+  end
 
   defp apply_effect("sharpen", value, acc) do
     with {:ok, n} <- parse_non_neg_integer("e_sharpen", value) do
-      sigma = min(n, 100) / 10.0
-      op = %Ops.Sharpen{sigma: sigma}
+      op = sharpen_by_level(min(n, 2000))
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
