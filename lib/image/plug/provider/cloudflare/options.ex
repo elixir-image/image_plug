@@ -502,7 +502,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # Cloudflare's default `fit` is `scale-down`: within the requested
   # size, never enlarged.
   defp ensure_resize(nil) do
-    %Ops.Resize{fit: :scale_down}
+    %Ops.Resize{fit: :scale_down, rounding: :down}
   end
 
   defp ensure_resize(%Ops.Resize{} = resize), do: resize

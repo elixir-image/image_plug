@@ -1408,6 +1408,99 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Rotate corners" do
+    test "jpeg_corners colours them only when the output is JPEG" do
+      image = Image.new!(40, 40, color: [0, 0, 255])
+      op = %Ops.Rotate{angle: 45, jpeg_corners: "white"}
+      pipeline = Pipeline.append(Pipeline.new(), op)
+
+      assert {:ok, jpeg} = Interpreter.execute(pipeline, image, output_format: :jpeg)
+      assert Image.get_pixel!(jpeg, 0, 0) == [255, 255, 255, 255]
+
+      for options <- [[], [output_format: :png]] do
+        assert {:ok, rotated} = Interpreter.execute(pipeline, image, options)
+        assert Image.get_pixel!(rotated, 0, 0) |> List.last() == 0
+      end
+    end
+  end
+
+  describe "Resize with dpr" do
+    test "works out a missing side from the scaled one" do
+      # 100 wide is 66.67 high, so 200 wide is 133, not twice 67.
+      for fit <- [:squeeze, :contain, :cover] do
+        op = %Ops.Resize{width: 100, dpr: 2, fit: fit}
+        pipeline = Pipeline.append(Pipeline.new(), op)
+
+        assert {:ok, resized} = Interpreter.execute(pipeline, Image.new!(864, 576))
+        assert {fit, Image.shape(resized)} == {fit, {200, 133, 3}}
+      end
+    end
+  end
+
+  describe "Vignette" do
+    defp vignette_alpha(strength, points, image \\ Image.new!(200, 200, color: [0, 0, 255])) do
+      pipeline = Pipeline.append(Pipeline.new(), %Ops.Vignette{strength: strength})
+      assert {:ok, vignetted} = Interpreter.execute(pipeline, image)
+      for {x, y} <- points, do: Image.get_pixel!(vignetted, x, y) |> List.last()
+    end
+
+    # The alpha of the live CDN's 200x200 renderings, from the left edge to the
+    # centre.
+    test "fades the image to transparency as the live CDN does" do
+      points = for x <- [0, 10, 20, 30, 40, 60, 99], do: {x, 100}
+
+      for {strength, live} <- [
+            {0.2, [6, 41, 127, 214, 249, 255, 255]},
+            {0.5, [46, 77, 114, 153, 189, 235, 254]},
+            {1.0, [63, 78, 95, 112, 129, 158, 186]}
+          ],
+          {alpha, expected} <- Enum.zip(vignette_alpha(strength, points), live) do
+        assert_in_delta alpha, expected, 2
+      end
+    end
+
+    test "a strength of 0.0 cuts a sharp ellipse" do
+      assert vignette_alpha(0.0, [{15, 100}, {25, 100}, {100, 100}, {40, 40}]) == [0, 255, 255, 0]
+    end
+
+    test "keeps what was already transparent" do
+      image = Image.new!(50, 50, color: [0, 0, 255, 0], bands: 4)
+      assert vignette_alpha(0.2, [{25, 25}], image) == [0]
+    end
+  end
+
+  describe "Rounded" do
+    defp rounded(radius, image) do
+      pipeline = Pipeline.append(Pipeline.new(), %Ops.Rounded{radius: radius})
+      assert {:ok, rounded} = Interpreter.execute(pipeline, image)
+      rounded
+    end
+
+    test ":max cuts out the ellipse that fills the image" do
+      for {width, height} <- [{300, 150}, {150, 300}, {100, 100}, {101, 67}] do
+        cut = rounded(:max, Image.new!(width, height, color: [0, 0, 255]))
+        assert Image.shape(cut) == {width, height, 4}
+
+        # The ellipse fills pi / 4 of its box.
+        covered = cut[3] |> Image.average!() |> List.wrap() |> List.last()
+        assert_in_delta covered / 255, :math.pi() / 4, 0.01
+
+        # A quarter of the way along, where a pill would already be straight.
+        assert Image.get_pixel!(cut, div(width, 4), 1) |> List.last() == 0
+      end
+    end
+
+    test "keeps a 16-bit image opaque" do
+      image = Image.new!(60, 40, color: [0, 0, 255]) |> Image.to_colorspace!(:rgb16)
+
+      for radius <- [5, :max] do
+        cut = rounded(radius, image)
+        assert Image.get_pixel!(cut, 30, 20) |> List.last() == 65_535
+        assert Image.get_pixel!(cut, 0, 0) |> List.last() == 0
+      end
+    end
+  end
+
   describe "Border" do
     defp border(image, fields) do
       op = struct!(%Ops.Border{color: "red", top: 10, right: 10, bottom: 10, left: 10}, fields)

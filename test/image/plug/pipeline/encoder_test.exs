@@ -44,6 +44,17 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       assert binary_part(flat, 0, 3) == <<0xFF, 0xD8, 0xFF>>
     end
 
+    test "JPEG flattens transparency onto the matte" do
+      image = Image.new!(8, 8, color: [255, 0, 0, 0], bands: 4)
+
+      for {matte, value} <- [{"white", 255}, {"black", 0}] do
+        assert {:ok, {:bytes, bytes}, "image/jpeg"} =
+                 Encoder.encode(image, %Ops.Format{type: :jpeg, matte: matte}, buffer: :bytes)
+
+        assert [^value, ^value, ^value] = bytes |> Image.from_binary!() |> Image.get_pixel!(4, 4)
+      end
+    end
+
     test "JPEG flattens transparency onto white" do
       transparent = Image.new!(10, 10, color: [255, 0, 0, 0])
 

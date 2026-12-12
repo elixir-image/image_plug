@@ -36,6 +36,14 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudinary `b_` shows behind rounded corners, opacity and translucent borders, and `dpr_` scales `r_` and the stages Cloudinary scales, not only its own. `Image.Plug.Pipeline.Ops.Background` gains `:order`.
 
+* Cloudinary `e_vignette` fades to transparency as the live CDN does, with its default of 20; it darkened the corners. `r_max` cuts an ellipse, not a pill, and `r_` borders have the live radius.
+
+* ImageKit JPEGs are black behind transparency, with white rotation corners, as on the live CDN; both were white. `Ops.Format` gains `:matte`, and `Ops.Rotate` `:jpeg_corners`.
+
+* Sizes round as the live CDNs' do: a side worked out with `dpr` is rounded once, not doubled, and Cloudflare's are rounded down, with a new `:rounding` field on `Ops.Resize`.
+
+* Rounded corners on a 16-bit image left it almost transparent.
+
 * A colour border or background on a greyscale image is in colour; it was grey.
 
 * Cloudflare `sharpen`, Cloudinary `e_sharpen`, imgix `sharp` and ImageKit `e-sharpen` render at the live CDN's strength, and ImageKit `e-usm` uses all four of its values. `Image.Plug.Pipeline.Ops.Sharpen` gains `:method` and the fields of an unsharp mask.

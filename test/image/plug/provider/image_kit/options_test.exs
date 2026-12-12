@@ -265,6 +265,13 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
+    test "transparency is black in a JPEG, and the corners rt- exposes are white" do
+      assert {:ok, %Pipeline{ops: [%Ops.Rotate{jpeg_corners: "white"}], output: output}} =
+               Options.parse("rt-45")
+
+      assert output.matte == "black"
+    end
+
     test "rt- with a minus sign or a value that is not a number errors" do
       assert {:ok, %Pipeline{ops: []}} = Options.parse("rt-auto")
 

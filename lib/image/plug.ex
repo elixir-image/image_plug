@@ -558,7 +558,8 @@ defmodule Image.Plug do
   defp run_encode(conn, normalised, image, meta, options, cache) do
     interpreter_options = [
       resolve_layer_source: layer_source_resolver(options),
-      max_pixels: options.max_pixels
+      max_pixels: options.max_pixels,
+      output_format: chosen_format(normalised, accept_header(conn), meta)
     ]
 
     encode_options = [

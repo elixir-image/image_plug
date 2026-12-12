@@ -101,7 +101,8 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           dpr: pos_integer(),
           face_zoom: float(),
           size_pct: nil | number(),
-          background: nil | :transparent | String.t()
+          background: nil | :transparent | String.t(),
+          rounding: :nearest | :down
         }
 
   defstruct width: nil,
@@ -120,7 +121,10 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
             # nil.
             size_pct: nil,
             # The padding colour of the pad fits; `nil` is white.
-            background: nil
+            background: nil,
+            # How a side that follows from the aspect ratio becomes whole
+            # pixels: Cloudflare rounds it down, the other CDNs to the nearest.
+            rounding: :nearest
 
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
 

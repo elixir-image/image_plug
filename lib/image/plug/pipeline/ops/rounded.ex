@@ -1,9 +1,9 @@
 defmodule Image.Plug.Pipeline.Ops.Rounded do
   @moduledoc """
   Rounded-corners mask operation. `:radius` is the corner
-  radius in pixels. The atom `:max` produces a fully circular /
-  pill-shaped result (radius = half the shorter dimension).
-  Maps to Cloudinary's `r_<n>` and `r_max`.
+  radius in pixels, at most half the shorter side. The atom
+  `:max` cuts out the ellipse that fills the image, a circle
+  for a square one. Maps to Cloudinary's `r_<n>` and `r_max`.
 
   """
 

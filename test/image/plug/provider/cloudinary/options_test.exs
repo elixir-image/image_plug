@@ -438,8 +438,19 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
   describe "unsupported / unknown" do
     test "e_vignette emits a Vignette op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: 0.5}]}} =
+      assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: 0.2}]}} =
                Options.parse("e_vignette")
+    end
+
+    test "e_vignette outside 0..100 is the nearest end of it, and not a number is an error" do
+      for {value, strength} <- [{"101", 1.0}, {"-5", 0.0}, {"0", 0.0}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: parsed}]}} =
+                 Options.parse("e_vignette:" <> value)
+
+        assert parsed == strength
+      end
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("e_vignette:abc")
     end
 
     test "e_vignette:30 emits a Vignette op with the parsed strength" do

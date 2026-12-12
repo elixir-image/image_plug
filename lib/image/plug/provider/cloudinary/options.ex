@@ -975,20 +975,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
   end
 
-  # `e_vignette[:N]` — N is 0..100 strength percentage. Default
-  # is `50` (matches `Image.vignette/2`'s `:strength` default).
-  defp apply_effect("vignette", "", acc), do: apply_effect("vignette", "50", acc)
+  # `e_vignette[:N]` — N is 0..100, default 20. Cloudinary reads a number
+  # outside the range as the nearest end of it.
+  defp apply_effect("vignette", "", acc), do: apply_effect("vignette", "20", acc)
 
   defp apply_effect("vignette", value, acc) do
-    case parse_int_in_range_value(value, 0..100) do
-      {:ok, 0} ->
-        {:ok, acc}
-
-      {:ok, n} ->
-        op = %Ops.Vignette{strength: n / 100}
+    case Integer.parse(value) do
+      {n, ""} ->
+        op = %Ops.Vignette{strength: (n |> max(0) |> min(100)) / 100}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
 
-      :error ->
+      _other ->
         {:error, invalid("e_vignette", value)}
     end
   end

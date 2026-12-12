@@ -8,6 +8,9 @@ defmodule Image.Plug.Pipeline.Ops.Format do
   substitute a fallback format and add a header noting the substitution
   (currently only `:avif -> :webp` when libvips lacks AVIF support).
 
+  `:matte` is the colour behind the transparent parts of an image in a
+  format without transparency (JPEG).
+
   """
 
   @type type ::
@@ -37,7 +40,8 @@ defmodule Image.Plug.Pipeline.Ops.Format do
           scq_quality: nil | 1..100,
           lossy: nil | boolean(),
           progressive: nil | boolean(),
-          chroma_subsampling: chroma_subsampling()
+          chroma_subsampling: chroma_subsampling(),
+          matte: String.t()
         }
 
   defstruct type: :auto,
@@ -49,5 +53,6 @@ defmodule Image.Plug.Pipeline.Ops.Format do
             scq_quality: nil,
             lossy: nil,
             progressive: nil,
-            chroma_subsampling: nil
+            chroma_subsampling: nil,
+            matte: "white"
 end

@@ -3,6 +3,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
   doctest Image.Plug.Provider.Cloudflare.Options
 
   alias Image.Plug.{Error, Pipeline}
+  alias Image.Plug.Pipeline.Interpreter
   alias Image.Plug.Pipeline.Ops
   alias Image.Plug.Provider.Cloudflare.Options
 
@@ -244,6 +245,33 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
         assert {:error,
                 %Error{tag: :invalid_option, details: %{key: "gravity", value: unquote(value)}}} =
                  Options.parse("gravity=" <> unquote(value))
+      end
+    end
+  end
+
+  describe "sizes" do
+    # Each is the size of the live CDN's rendering of an 1800x1013 image.
+    test "a side that follows from the aspect ratio is rounded down" do
+      image = Image.new!(1800, 1013)
+
+      for {options, size} <- [
+            {"width=55", {55, 30}},
+            {"width=101", {101, 56}},
+            {"height=55", {97, 55}},
+            {"width=101,dpr=2", {202, 113}},
+            {"width=101,height=101", {101, 56}},
+            {"width=200,height=80", {142, 80}},
+            {"width=101,fit=cover", {101, 56}},
+            {"width=101,fit=pad", {101, 56}},
+            {"width=101,fit=scale-up", {1800, 1013}},
+            {"width=2500,fit=contain", {2500, 1406}},
+            {"width=2500", {1800, 1013}},
+            {"width=3,height=200", {3, 1}},
+            {"width=1", {1, 1}}
+          ] do
+        assert {:ok, pipeline} = Options.parse(options)
+        assert {:ok, resized} = Interpreter.execute(pipeline, image)
+        assert {options, size} == {options, {Image.width(resized), Image.height(resized)}}
       end
     end
   end

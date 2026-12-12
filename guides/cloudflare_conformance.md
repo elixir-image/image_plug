@@ -42,7 +42,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 
 | Key (alias) | Status | Notes |
 | --- | --- | --- |
-| `width` (`w`) | ✅ | Positive integer or `auto`. |
+| `width` (`w`) | ✅ | Positive integer or `auto`. A side that follows from the aspect ratio is rounded down to a whole pixel, as Cloudflare does. |
 | `height` (`h`) | ✅ | Positive integer. |
 | `fit` | ✅ | `aspect-crop`, `contain`, `cover`, `crop`, `pad`, `scale-down`, `scale-up`, `squeeze` — every documented value. `pad` never enlarges the image within the canvas and `scale-up` never shrinks it, as Cloudflare documents. With no `fit`, `scale-down`, Cloudflare's default. |
 | `gravity` (`g`) | ✅ | Cloudflare's `auto`, `face`, `left`, `right`, `top`, `bottom` and normalised `XxY` forms. As an extension, `north`, `south`, `east`, `west`, `northeast`, `northwest`, `southeast` and `southwest` are accepted too; Cloudflare does not define them. `face` uses YuNet via the optional `:image_vision` dep when present; falls back to libvips' `:attention` saliency crop otherwise. |

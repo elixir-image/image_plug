@@ -67,7 +67,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | Key | Status | Notes |
 | --- | --- | --- |
 | `q-<n>` | ✅ | 1..100. |
-| `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | |
+| `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | A JPEG is black behind transparency, except for the corners of a rotation, which are white, as on the live CDN. |
 | `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. |
 | `lo-true` / `lo-false` (lossless) | ✅ | Sets `Format.lossy`; threaded to libvips for WebP / AVIF (lossless wire format) and PNG (palette quantisation). |
 | `pr-true` / `pr-false` (progressive) | ✅ | Sets `Format.progressive`; threaded to libvips on JPEG / PNG. |

@@ -22,6 +22,24 @@ defmodule Image.Plug.Integration.ImageKitTest do
     assert Image.width(decoded) == 200
   end
 
+  # Live ImageKit paints the corners of a rotation white in a JPEG, and what
+  # else is transparent black.
+  test "a JPEG has white rotation corners and is otherwise black behind transparency", %{
+    base_url: base_url
+  } do
+    for {transforms, expected} <- [
+          {"w-100,rt-45,f-jpg", [255, 255, 255]},
+          {"w-100,rt-45:b-10_ff000050,f-jpg", [128, 0, 0]}
+        ] do
+      {:ok, response} = request("/tr:#{transforms}/portrait.jpg", base_url: base_url)
+      {:ok, decoded} = Image.from_binary(response.body)
+
+      for {value, channel} <- Enum.zip(Image.get_pixel!(decoded, 2, 2), expected) do
+        assert_in_delta value, channel, 8
+      end
+    end
+  end
+
   test "cm-extract with explicit dims produces exact dims", %{base_url: base_url} do
     {:ok, response} =
       request("/tr:w-150,h-150,cm-extract,f-jpg/portrait.jpg", base_url: base_url)

@@ -5,8 +5,10 @@ defmodule Image.Plug.Pipeline.Ops.Rotate do
 
   Any angle is accepted by the IR and the interpreter. A multiple of
   90° is a lossless quarter turn; any other angle enlarges the canvas
-  to hold the rotated image and leaves its corners transparent (JPEG
-  output flattens them onto white).
+  to hold the rotated image and leaves its corners transparent.
+  `:jpeg_corners` is the colour they have instead in JPEG output, or
+  `nil` for the `:matte` of `Image.Plug.Pipeline.Ops.Format`, which
+  every other transparent pixel takes.
 
   With `zoom: true` the rotated image is instead cropped to the largest
   centred rectangle of the original's aspect ratio that it fills, and
@@ -36,8 +38,13 @@ defmodule Image.Plug.Pipeline.Ops.Rotate do
 
   """
 
-  @type t :: %__MODULE__{angle: number(), zoom: boolean(), before_resize: boolean()}
-  defstruct angle: 0, zoom: false, before_resize: false
+  @type t :: %__MODULE__{
+          angle: number(),
+          zoom: boolean(),
+          before_resize: boolean(),
+          jpeg_corners: nil | String.t()
+        }
+  defstruct angle: 0, zoom: false, before_resize: false, jpeg_corners: nil
 
   @doc """
   Normalises an angle in degrees to the range `0` up to (not including)

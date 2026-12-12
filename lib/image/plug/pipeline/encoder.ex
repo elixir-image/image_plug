@@ -229,7 +229,7 @@ defmodule Image.Plug.Pipeline.Encoder do
     buffer = Keyword.get(encode_options, :buffer, :stream)
     {suffix, content_type, write_options} = format_settings(format)
 
-    case flatten_and_prepare(image, suffix, format.metadata) do
+    case flatten_and_prepare(image, suffix, format) do
       {:ok, prepared} ->
         encode_buffered_or_streamed(prepared, suffix, content_type, write_options, buffer)
 
@@ -238,24 +238,23 @@ defmodule Image.Plug.Pipeline.Encoder do
     end
   end
 
-  defp flatten_and_prepare(image, suffix, metadata) do
-    with {:ok, opaque} <- flatten_for(suffix, image) do
-      prepare_metadata(opaque, metadata)
+  defp flatten_and_prepare(image, suffix, format) do
+    with {:ok, opaque} <- flatten_for(suffix, image, format.matte) do
+      prepare_metadata(opaque, format.metadata)
     end
   end
 
   # JPEG has no alpha band, so transparency (a transparent source, or the
-  # corners a rotation exposes) is flattened onto white, as the CDNs do,
-  # rather than dropped to whatever colour lies under it.
-  defp flatten_for(".jpg", image) do
+  # corners a rotation exposes) is flattened onto the matte colour rather than dropped to whatever colour lies under it.
+  defp flatten_for(".jpg", image, matte) do
     if Image.has_alpha?(image) do
-      Image.flatten(image, background: :white)
+      Image.flatten(image, background: matte)
     else
       {:ok, image}
     end
   end
 
-  defp flatten_for(_suffix, image) do
+  defp flatten_for(_suffix, image, _matte) do
     {:ok, image}
   end
 

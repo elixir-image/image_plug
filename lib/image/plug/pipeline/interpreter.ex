@@ -52,6 +52,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
     refused, so a large source can still be served or downscaled.
     Omit it (the default) for no limit.
 
+  * `:output_format` — the format the result will be encoded in, such as
+    `:jpeg`, for a rotation whose `:jpeg_corners` apply only to JPEG.
+    Omit it (the default) to leave the corners transparent.
+
   ### Returns
 
   * `{:ok, image}` on success.
@@ -193,8 +197,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp apply_op(%Ops.Rotate{angle: angle}, image, _options) do
-    rotate(image, angle, :transparent_corners)
+  defp apply_op(%Ops.Rotate{angle: angle} = rotate, image, options) do
+    corners = corner_color(rotate, Keyword.get(options, :output_format))
+    rotate(image, angle, {:corners, corners})
   end
 
   defp apply_op(%Ops.Flip{direction: :horizontal}, image, _options) do
@@ -371,10 +376,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Vignette ----------
 
-  defp apply_op(%Ops.Vignette{strength: +0.0}, image, _options), do: {:ok, image}
-
   defp apply_op(%Ops.Vignette{strength: strength}, image, _options) do
-    case Image.vignette(image, strength: strength) do
+    case fade_to_ellipse(image, strength * 50) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, op_error("vignette", reason)}
     end
@@ -453,17 +456,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Rounded ----------
 
-  defp apply_op(%Ops.Rounded{radius: :max}, image, _options) do
-    radius = div(min(Image.width(image), Image.height(image)), 2)
-
-    case Image.rounded(image, radius: radius) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("rounded", reason)}
-    end
-  end
-
-  defp apply_op(%Ops.Rounded{radius: radius}, image, _options) when is_integer(radius) do
-    case Image.rounded(image, radius: radius) do
+  defp apply_op(%Ops.Rounded{radius: radius}, image, _options) do
+    case cut_corners(image, radius) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, op_error("rounded", reason)}
     end
@@ -1012,7 +1006,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp maybe_rotate_layer(image, angle) do
-    rotate(image, angle, :transparent_corners)
+    rotate(image, angle, {:corners, :transparent})
   end
 
   defp layer_position(base, overlay, nil, _anchor) do
@@ -1107,25 +1101,99 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp border_around_corners(border, image) do
     width = Image.width(image) + border.left + border.right
     height = Image.height(image) + border.top + border.bottom
-    radius = corner_radius(border.radius, image)
     at = [x: border.left, y: border.top]
 
     with {:ok, placed} <- Image.embed(image, width, height, [{:background, :transparent} | at]),
          {:ok, color} <- Image.new(placed, color: border.color),
-         {:ok, outer} <- Image.rounded(color, radius: radius + border.top),
+         {:ok, outer} <- cut_border(color, border),
          {:ok, shape} <- Image.new(image, color: :white),
-         {:ok, shape} <- Image.rounded(shape, radius: radius),
+         {:ok, shape} <- cut_corners(shape, border.radius),
          {:ok, ring} <- Image.compose(outer, shape, [{:blend_mode, :dest_out} | at]) do
       Image.compose(placed, ring, x: 0, y: 0, blend_mode: :add)
     end
   end
 
-  defp corner_radius(:max, image) do
-    div(min(Image.width(image), Image.height(image)), 2)
+  defp cut_border(color, %Ops.Border{radius: :max}) do
+    cut_corners(color, :max)
   end
 
-  defp corner_radius(radius, image) do
-    min(radius, corner_radius(:max, image))
+  # Cloudinary's outer edge is an arc around the same centre as the inner one,
+  # a pixel further out when the width is even.
+  defp cut_border(color, %Ops.Border{radius: radius, top: border}) when rem(border, 2) == 0 do
+    {width, height, _bands} = Image.shape(color)
+
+    with {:ok, shape} <- rounded_rectangle(width + 2, height + 2, radius + border + 1),
+         {:ok, shape} <- Image.crop(shape, 1, 1, width, height) do
+      Image.compose(color, shape, blend_mode: :dest_in)
+    end
+  end
+
+  defp cut_border(color, %Ops.Border{radius: radius, top: border}) do
+    {width, height, _bands} = Image.shape(color)
+
+    with {:ok, shape} <- rounded_rectangle(width, height, radius + border) do
+      Image.compose(color, shape, blend_mode: :dest_in)
+    end
+  end
+
+  defp rounded_rectangle(width, height, radius) do
+    with {:ok, white} <- Image.new(width, height, color: :white) do
+      Image.rounded(white, radius: radius)
+    end
+  end
+
+  # Cloudinary's arcs fit a radius half a pixel larger than the one asked for.
+  defp cut_corners(image, radius) do
+    with {:ok, image} <- ensure_layer_alpha(image),
+         {:ok, shape} <- corner_shape(Image.width(image), Image.height(image), radius) do
+      Image.compose(image, shape, blend_mode: :dest_in)
+    end
+  end
+
+  defp corner_shape(width, height, :max) do
+    ellipse(width, height)
+  end
+
+  defp corner_shape(width, height, radius) do
+    rounded_rectangle(width, height, radius + 0.5)
+  end
+
+  # A white ellipse that fills `width` x `height`, transparent around it: a
+  # circle, squeezed along the shorter side.
+  defp ellipse(width, height) do
+    side = max(width, height)
+
+    with {:ok, circle} <- rounded_rectangle(side, side, side / 2) do
+      Image.resize(circle, width / side, vertical_scale: height / side)
+    end
+  end
+
+  # Keeps an ellipse inset by a tenth of each side, with its edge blurred.
+  # Cloudinary centres it on a pixel, so it is a pixel larger to the right and
+  # below.
+  defp fade_to_ellipse(image, sigma) do
+    {width, height, _bands} = Image.shape(image)
+    inset = [x: round(width / 10), y: round(height / 10)]
+    inner_width = width - max(2 * inset[:x] - 1, 0)
+    inner_height = height - max(2 * inset[:y] - 1, 0)
+
+    with {:ok, ellipse} <- ellipse(inner_width, inner_height),
+         {:ok, shape} <- Image.flatten(ellipse, background: :black),
+         {:ok, shape} <- Image.embed(shape, width, height, [{:background, :black} | inset]),
+         {:ok, shape} <- blur_edge(shape, sigma),
+         {:ok, white} <- Image.new(width, height, color: :white),
+         {:ok, mask} <- Image.add_alpha(white, shape[0]),
+         {:ok, image} <- ensure_layer_alpha(image) do
+      Image.compose(image, mask, blend_mode: :dest_in)
+    end
+  end
+
+  defp blur_edge(shape, sigma) when sigma > 0 do
+    Image.blur(shape, sigma: sigma, min_amplitude: 0.01, precision: :float)
+  end
+
+  defp blur_edge(shape, _sigma) do
+    {:ok, shape}
   end
 
   # A border that meets itself covers the whole image.
@@ -1230,6 +1298,20 @@ defmodule Image.Plug.Pipeline.Interpreter do
     compass_crop(image, resize.gravity, target_width, target_height)
   end
 
+  # libvips rounds the side that follows from the aspect ratio to the nearest
+  # pixel. To round it down, both sides are worked out here and filled.
+  defp do_resize(%Ops.Resize{rounding: :down, fit: fit, gravity: gravity} = resize, image)
+       when fit in @fit_within and gravity != :face and
+              (not is_nil(resize.width) or not is_nil(resize.height)) do
+    {target_width, target_height} = resolve_dimensions(resize, image)
+    {width, height} = rounded_down(resize, image)
+    filled = %{resize | fit: :squeeze, width: width, height: height, dpr: 1}
+
+    with {:ok, fitted} <- do_resize(filled, image) do
+      maybe_pad(resize, fitted, target_width, target_height)
+    end
+  end
+
   defp do_resize(%Ops.Resize{width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
@@ -1290,31 +1372,54 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp maybe_face_aware_precrop(image, resize), do: {image, resize}
 
-  defp resolve_dimensions(%Ops.Resize{width: width, height: height, dpr: dpr}, image) do
+  defp resolve_dimensions(%Ops.Resize{width: width, height: height, dpr: dpr} = resize, image) do
     {source_width, source_height} = {Image.width(image), Image.height(image)}
+    width = scaled_side(width, source_width, dpr)
+    height = scaled_side(height, source_height, dpr)
 
-    target_width =
-      case width do
-        :auto -> source_width
-        nil -> infer_from(height, source_height, source_width)
-        n when is_integer(n) -> n
-      end
-
-    target_height =
-      case height do
-        nil -> infer_from(width_for_aspect(width, source_width), source_width, source_height)
-        n when is_integer(n) -> n
-      end
-
-    {target_width * dpr, target_height * dpr}
+    # A missing side is worked out from the scaled one, so it is rounded once.
+    {width || infer_from(height, source_height, source_width, resize.rounding),
+     height || infer_from(width, source_width, source_height, resize.rounding)}
   end
 
-  defp width_for_aspect(:auto, source_width), do: source_width
-  defp width_for_aspect(nil, source_width), do: source_width
-  defp width_for_aspect(n, _source_width) when is_integer(n), do: n
+  defp rounded_down(%Ops.Resize{fit: fit} = resize, image) do
+    source = {source_width, source_height} = {Image.width(image), Image.height(image)}
+    width = scaled_side(resize.width, source_width, resize.dpr)
+    height = scaled_side(resize.height, source_height, resize.dpr)
 
-  defp infer_from(other_dim, source_other_dim, source_dim) do
+    {fitted_width, _fitted_height} =
+      fitted =
+      if width_binds?(width, height, source_width, source_height) do
+        {width, infer_from(width, source_width, source_height, :down)}
+      else
+        {infer_from(height, source_height, source_width, :down), height}
+      end
+
+    cond do
+      fit in [:scale_down, :pad_scale_down] and fitted_width >= source_width -> source
+      fit == :scale_up and fitted_width < source_width -> source
+      true -> fitted
+    end
+  end
+
+  # Whether the width is the side that limits the scale.
+  defp width_binds?(_width, nil, _source_width, _source_height), do: true
+  defp width_binds?(nil, _height, _source_width, _source_height), do: false
+
+  defp width_binds?(width, height, source_width, source_height) do
+    width * source_height <= height * source_width
+  end
+
+  defp scaled_side(nil, _source, _dpr), do: nil
+  defp scaled_side(:auto, source, dpr), do: source * dpr
+  defp scaled_side(side, _source, dpr) when is_integer(side), do: side * dpr
+
+  defp infer_from(other_dim, source_other_dim, source_dim, :nearest) do
     max(round(source_dim * other_dim / source_other_dim), 1)
+  end
+
+  defp infer_from(other_dim, source_other_dim, source_dim, :down) do
+    max(div(source_dim * other_dim, source_other_dim), 1)
   end
 
   # A cover or crop with a compass or focal-point gravity is thumbnailed
@@ -1725,7 +1830,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # A quarter turn is lossless. Any other angle exposes corners, which
-  # `:transparent_corners` leaves transparent: an alpha band is added
+  # `{:corners, :transparent}` leaves transparent: an alpha band is added
   # first so libvips' zero fill is transparent rather than black. A
   # zoomed rotation crops the corners away, so it keeps the bands as
   # they are.
@@ -1736,18 +1841,27 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp rotate_with_corners(image, angle, :transparent_corners) do
+  defp rotate_with_corners(image, angle, {:corners, color}) do
     if quarter_turn?(angle) or Image.has_alpha?(image) do
-      Image.rotate(image, angle)
+      Image.rotate(image, angle, background: color)
     else
-      with {:ok, with_alpha} <- Image.add_alpha(image, 255) do
-        Image.rotate(with_alpha, angle)
+      with {:ok, with_alpha} <- Image.add_alpha(image, :opaque) do
+        Image.rotate(with_alpha, angle, background: color)
       end
     end
   end
 
   defp rotate_with_corners(image, angle, :keep_bands) do
     Image.rotate(image, angle)
+  end
+
+  defp corner_color(%Ops.Rotate{jpeg_corners: color}, format)
+       when is_binary(color) and format in [:jpeg, :baseline_jpeg] do
+    color
+  end
+
+  defp corner_color(_rotate, _format) do
+    :transparent
   end
 
   defp quarter_turn?(angle) do

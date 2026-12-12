@@ -87,7 +87,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `e_brightness:<n>` / `e_contrast:<n>` / `e_saturation:<n>` / `e_gamma:<n>` | ✅ | -100..100 mapped to multiplier `1.0 + N/100`. |
 | `e_grayscale` / `e_greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
 | `e_sepia` / `e_sepia:<n>` | ✅ | `<n>` is `0..100` strength percentage (default `100`). Wraps `Image.sepia/2`. |
-| `e_vignette` / `e_vignette:<n>` | ✅ | `<n>` is `0..100` strength percentage (default `50`). Wraps `Image.vignette/2`. |
+| `e_vignette` / `e_vignette:<n>` | ✅ | `0..100`, default 20; a number outside is the nearest end. Fades the image to transparency (white in a JPEG) along an ellipse inset by a tenth of each side, with a Gaussian edge of sigma `n / 2`, within about a level of the live CDN from `20` up. Cloudinary also makes what was already transparent show its hidden colour; we keep it transparent. |
 | `e_pixelate` / `e_pixelate:<n>` | ✅ | `<n>` is the block size in pixels (default `5`). Wraps `Image.pixelate/2`. |
 | `e_pixelate_faces` / `e_pixelate_faces:<n>` | ⚠️ | Detects faces and pixelates only those regions when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded. Without `:image_vision`, the op silently no-ops (request still succeeds, image returned unchanged). `<n>` is the block size in pixels (default `5`). |
 | `e_cartoonify` / `e_cartoonify:<level_count>` | ✅ | `level_count` is `2..256` (default `5`). Approximated via `Image.posterize/2`; Cloudinary's edge-detect overlay isn't modelled. |
@@ -103,9 +103,9 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG. |
 | `a_ignore` | ✅ | Keeps the pixels as stored. Without it the image is turned upright from its EXIF orientation, as Cloudinary does by default. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
-| `bo_<W>px_solid_<color>` | ✅ | Uniform-width border in the colours of `b_`, or `transparent`, added around the image after its effects and scaled by `dpr_`, as on the live CDN. A translucent colour keeps its opacity, and the border follows the corners of `r_`, whose outer radius is within about two pixels of the live one. Per-side border not supported in Cloudinary's grammar. |
+| `bo_<W>px_solid_<color>` | ✅ | Uniform-width border in the colours of `b_`, or `transparent`, added around the image after its effects and scaled by `dpr_`, as on the live CDN. A translucent colour keeps its opacity, and the border follows the corners of `r_`, at the live radius. Cloudinary leaves a faint translucent line between the border and a rounded corner; we do not. Per-side border not supported in Cloudinary's grammar. |
 | `e_trim[:<tolerance>][:<colour>]` | ✅ | Trims edges within `tolerance` percent (0–100, default 10) of the corner colour, or of a named or hex colour, on each channel. Calibrated against live Cloudinary. Transparent edges are trimmed. In a chained URL the trim runs before the resize, wherever it is written. |
-| `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels, scaled by `dpr_`; `r_max` produces a fully circular / pill-shaped result (radius = half the shorter dimension). Wraps `Image.rounded/2` (SVG-mask based). |
+| `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels, scaled by `dpr_` and at most half the shorter side; `r_max` cuts out the ellipse that fills the image, a circle for a square one. Within half a pixel of the live edge. |
 | `o_<n>` (opacity) | ✅ | `n` is `0..100` opacity percentage. Wraps `Image.multiply_alpha/2`; adds an opaque alpha band when missing. |
 
 ### Overlays
@@ -155,7 +155,7 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 | URL forms | High | Upload, fetch, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c_`/`g_`/`x_`/`y_`) | High | `c_imagga_*` and `g_auto:*` approximated. |
 | Output format (`f_`, `q_`, `dpr_`) | High | `q_auto` doesn't auto-tune; `dpr_` capped at 3. |
-| Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects plus `e_replace_color` work; vignette/pixelate/cartoonify/fade/improve still deferred to `Image` upstream. |
+| Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects plus `e_replace_color` work, and `e_vignette` matches the live CDN; pixelate/cartoonify/fade/improve still deferred to `Image` upstream. |
 | Geometry (`a_`/`bo_`) | Medium | `a_` takes any angle; `a_ignore` keeps the stored orientation; the compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`) and `r_` and `o_` not implemented. |
 | Overlays (`l_`) | Partial | Base layer form only. |
 | Colour-space (`cs_`) | High | Named colorspaces (`srgb`, `tinysrgb`, `cmyk`, `no_cmyk`) supported; arbitrary ICC profiles deferred. |
