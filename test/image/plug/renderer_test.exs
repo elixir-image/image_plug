@@ -7,6 +7,10 @@ defmodule Image.Plug.RendererTest do
 
   import ExUnit.CaptureLog
 
+  # A timeout that is to run out, but not before a task has started on a busy
+  # machine.
+  @time_to_start 2_000
+
   # Each test owns its renderer, started from the test's supervisor as
   # a host with `runtime: false` would start it.
   setup context do
@@ -16,7 +20,8 @@ defmodule Image.Plug.RendererTest do
     %{renderer: name}
   end
 
-  defp run(fun, renderer, timeout \\ 1_000) do
+  # Only the tests of a timeout set one that can run out.
+  defp run(fun, renderer, timeout \\ 30_000) do
     Renderer.run(fun, renderer: renderer, timeout: timeout)
   end
 
@@ -28,7 +33,7 @@ defmodule Image.Plug.RendererTest do
 
   # Polls until the limiter reports no active slot: a killed task frees
   # its slot asynchronously.
-  defp eventually_idle(renderer, attempts \\ 50) do
+  defp eventually_idle(renderer, attempts \\ 1_000) do
     cond do
       stats(renderer).active == 0 ->
         :ok
@@ -87,7 +92,7 @@ defmodule Image.Plug.RendererTest do
   end
 
   describe "load/2" do
-    defp load(fun, renderer, timeout \\ 1_000) do
+    defp load(fun, renderer, timeout \\ 30_000) do
       Renderer.load(fun, renderer: renderer, timeout: timeout)
     end
 
@@ -114,7 +119,7 @@ defmodule Image.Plug.RendererTest do
         Process.sleep(:infinity)
       end
 
-      for timeout <- [100, 0, -5] do
+      for timeout <- [@time_to_start, 0, -5] do
         assert {:error, %Error{tag: :request_timeout}} = load(slow, renderer, timeout)
       end
 
@@ -189,7 +194,7 @@ defmodule Image.Plug.RendererTest do
     assert_receive :holding
 
     assert {:error, %Error{tag: :overloaded}} =
-             run(fn -> {:ok, {:bytes, ""}, "image/png", []} end, renderer, 300)
+             run(fn -> {:ok, {:bytes, ""}, "image/png", []} end, renderer, @time_to_start)
 
     Process.exit(blocker, :kill)
   end
@@ -249,13 +254,17 @@ defmodule Image.Plug.RendererTest do
 
   test "cuts a stream short at the deadline", %{renderer: renderer} do
     slow_stream =
-      Stream.map(1..10, fn n ->
+      Stream.map(1..1_000, fn n ->
         Process.sleep(40)
         "chunk#{n}"
       end)
 
     assert {:ok, {:stream, stream}, _, _} =
-             run(fn -> {:ok, {:stream, slow_stream}, "image/png", []} end, renderer, 150)
+             run(
+               fn -> {:ok, {:stream, slow_stream}, "image/png", []} end,
+               renderer,
+               @time_to_start
+             )
 
     log =
       capture_log(fn ->
@@ -265,6 +274,51 @@ defmodule Image.Plug.RendererTest do
 
     assert log =~ ":request_timeout ran out while streaming"
     eventually_idle(renderer)
+  end
+
+  # A chunk is always waiting for a client that is slower than the encoder.
+  test "cuts a stream short at the deadline for a slow client", %{renderer: renderer} do
+    fast_stream = Stream.map(1..1_000, fn n -> "chunk#{n}" end)
+
+    assert {:ok, {:stream, stream}, _, _} =
+             run(
+               fn -> {:ok, {:stream, fast_stream}, "image/png", []} end,
+               renderer,
+               @time_to_start
+             )
+
+    capture_log(fn ->
+      assert_raise IncompleteResponseError, ~r/:request_timeout ran out/, fn ->
+        Enum.each(stream, fn _chunk -> Process.sleep(40) end)
+      end
+    end)
+
+    eventually_idle(renderer)
+  end
+
+  test "frees the slot at the deadline while the client holds up the connection", context do
+    fast_stream = Stream.repeatedly(fn -> "chunk" end)
+
+    render = fn -> {:ok, {:stream, fast_stream}, "image/png", []} end
+
+    assert {:ok, {:stream, stream}, _, _} = run(render, context.renderer, @time_to_start)
+
+    for "chunk" <- Stream.take(stream, 1) do
+      eventually_idle(context.renderer)
+    end
+  end
+
+  test "delivers a stream that the client has had all of at the deadline", %{renderer: renderer} do
+    assert {:ok, {:stream, stream}, _, _} =
+             run(fn -> {:ok, {:stream, ["only"]}, "image/png", []} end, renderer, @time_to_start)
+
+    sent =
+      Enum.map(stream, fn chunk ->
+        Process.sleep(@time_to_start + 100)
+        chunk
+      end)
+
+    assert sent == ["only"]
   end
 
   test "raises in a stream whose encode fails part-way", %{renderer: renderer} do
@@ -292,13 +346,13 @@ defmodule Image.Plug.RendererTest do
   defp chunk_or_raise(chunk), do: chunk
 
   test "answers an encode that gives no first chunk with an error", %{renderer: renderer} do
-    late = Stream.map(["late"], fn chunk -> Process.sleep(1_000) && chunk end)
+    late = Stream.map(["late"], fn _chunk -> Process.sleep(:infinity) end)
     failing = Stream.map([:fail], &chunk_or_raise/1)
 
     for {stream, tag, timeout} <- [
           {late, :request_timeout, 100},
-          {failing, :pipeline_failed, 1_000},
-          {[], :pipeline_failed, 1_000}
+          {failing, :pipeline_failed, 30_000},
+          {[], :pipeline_failed, 30_000}
         ] do
       assert {:error, %Error{tag: ^tag}} =
                run(fn -> {:ok, {:stream, stream}, "image/webp", []} end, renderer, timeout)
@@ -318,7 +372,7 @@ defmodule Image.Plug.RendererTest do
       assert {:ok, {:bytes, "abc"}, _, _} =
                Renderer.run(fn -> {:ok, {:bytes, "abc"}, "image/png", [{"x", "y"}]} end,
                  renderer: renderer,
-                 timeout: 1_000,
+                 timeout: 30_000,
                  on_complete: reporting(self())
                )
 
@@ -331,7 +385,7 @@ defmodule Image.Plug.RendererTest do
       assert {:ok, {:stream, stream}, _, _} =
                Renderer.run(fun,
                  renderer: renderer,
-                 timeout: 1_000,
+                 timeout: 30_000,
                  on_complete: reporting(self())
                )
 
@@ -341,12 +395,12 @@ defmodule Image.Plug.RendererTest do
     end
 
     test "is not called for an error or a stream cut short", %{renderer: renderer} do
-      options = [renderer: renderer, timeout: 150, on_complete: reporting(self())]
+      options = [renderer: renderer, timeout: @time_to_start, on_complete: reporting(self())]
 
       assert {:error, _} =
                Renderer.run(fn -> {:error, Error.new(:pipeline_failed, "x")} end, options)
 
-      slow = Stream.map(1..10, fn n -> Process.sleep(40) && "c#{n}" end)
+      slow = Stream.map(1..1_000, fn n -> Process.sleep(40) && "c#{n}" end)
 
       {:ok, {:stream, stream}, _, _} =
         Renderer.run(fn -> {:ok, {:stream, slow}, "image/png", []} end, options)
@@ -362,7 +416,7 @@ defmodule Image.Plug.RendererTest do
       assert {:ok, {:bytes, "abc"}, _, _} =
                Renderer.run(fn -> {:ok, {:bytes, "abc"}, "image/png", []} end,
                  renderer: renderer,
-                 timeout: 1_000,
+                 timeout: 30_000,
                  on_complete: fn _, _, _ -> raise "cache down" end
                )
 

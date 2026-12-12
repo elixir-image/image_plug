@@ -24,7 +24,8 @@ defmodule Image.Plug.Renderer do
   * a body still streaming is cut short. Its status line has already
     been sent, so the stream raises an
     `Image.Plug.IncompleteResponseError`, with which `Image.Plug` aborts
-    the response.
+    the response. Its slot is freed at once, even while the client holds
+    up the connection.
 
   A render that raises is reported as `:pipeline_failed` instead of
   crashing the connection process, and so is an encode that fails before
@@ -240,7 +241,7 @@ defmodule Image.Plug.Renderer do
     tag = make_ref()
     caller = self()
     on_complete = Keyword.get(options, :on_complete)
-    work = fn -> work(caller, tag, limiter(renderer), fun, on_complete) end
+    work = fn -> work(caller, tag, deadline, limiter(renderer), fun, on_complete) end
 
     with :ok <- time_left(timeout),
          {:ok, task_supervisor} <- running(renderer),
@@ -422,9 +423,24 @@ defmodule Image.Plug.Renderer do
     )
   end
 
+  # A client slower than the encoder always has a chunk waiting, so the time
+  # is looked at before the messages. Only the end of a body that has been
+  # sent in full is still taken after it.
+  defp receive_chunk(%{tag: tag} = task) do
+    if remaining(task.deadline) > 0 do
+      await_chunk(task)
+    else
+      receive do
+        {^tag, :done} -> {:halt, :done}
+      after
+        0 -> out_of_time()
+      end
+    end
+  end
+
   # The chunk is acknowledged before it is handed on, so the task
   # produces the next one while this one is being sent.
-  defp receive_chunk(%{tag: tag, monitor: monitor, pid: pid} = task) do
+  defp await_chunk(%{tag: tag, monitor: monitor, pid: pid} = task) do
     receive do
       {^tag, {:chunk, data}} ->
         send(pid, {tag, :ack})
@@ -433,15 +449,21 @@ defmodule Image.Plug.Renderer do
       {^tag, :done} ->
         {:halt, :done}
 
+      {^tag, :out_of_time} ->
+        out_of_time()
+
       {^tag, {:stream_error, message}} ->
         cut_short(:pipeline_failed, "the render failed while streaming: #{message}")
 
       {:DOWN, ^monitor, :process, _pid, reason} ->
         cut_short(:pipeline_failed, "the render task exited: #{inspect(reason)}")
     after
-      remaining(task.deadline) ->
-        cut_short(:request_timeout, "the :request_timeout ran out while streaming")
+      remaining(task.deadline) -> out_of_time()
     end
+  end
+
+  defp out_of_time do
+    cut_short(:request_timeout, "the :request_timeout ran out while streaming")
   end
 
   # Ending the stream here would end the response as if it were whole.
@@ -500,9 +522,14 @@ defmodule Image.Plug.Renderer do
 
   # ---------- task side ----------
 
-  defp work(caller, tag, limiter, fun, on_complete) do
-    caller_monitor = Process.monitor(caller)
-    task = %{caller: caller, caller_monitor: caller_monitor, tag: tag, on_complete: on_complete}
+  defp work(caller, tag, deadline, limiter, fun, on_complete) do
+    task = %{
+      caller: caller,
+      caller_monitor: Process.monitor(caller),
+      tag: tag,
+      deadline: deadline,
+      on_complete: on_complete
+    }
 
     if wait_for_slot(Limiter.acquire(limiter), task) == :ok do
       send(caller, {tag, :started})
@@ -546,6 +573,9 @@ defmodule Image.Plug.Renderer do
 
       :caller_gone ->
         :ok
+
+      :out_of_time ->
+        send(task.caller, {task.tag, :out_of_time})
 
       {:error, exception} ->
         # Whichever the caller is waiting for; it discards the other.
@@ -593,12 +623,16 @@ defmodule Image.Plug.Renderer do
     kept
   end
 
+  # The caller may be held up by its client in the middle of a send, where it
+  # cannot see that the time is up, so the task gives up its slot by itself.
   defp send_chunk(chunk, kept, %{caller: caller, caller_monitor: caller_monitor, tag: tag} = task) do
     send(caller, {tag, {:chunk, chunk}})
 
     receive do
       {^tag, :ack} -> {:cont, {:done, keep(chunk, kept, task)}}
       {:DOWN, ^caller_monitor, :process, _pid, _reason} -> {:halt, :caller_gone}
+    after
+      remaining(task.deadline) -> {:halt, :out_of_time}
     end
   end
 

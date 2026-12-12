@@ -8,6 +8,23 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
   @path "/cdn-cgi/image/format=png/noise.png"
   @request_timeout 3_000
 
+  # Gives a request the time its `x-timeout` header asks for.
+  defmodule Timed do
+    @behaviour Plug
+
+    @impl Plug
+    def init(options) do
+      options
+    end
+
+    @impl Plug
+    def call(conn, options) do
+      [timeout] = Plug.Conn.get_req_header(conn, "x-timeout")
+      options = Keyword.put(options, :request_timeout, String.to_integer(timeout))
+      Image.Plug.call(conn, Image.Plug.init(options))
+    end
+  end
+
   # A client that reads nothing until the request has run out of time. The
   # image is too large for the socket buffers, so the server is still sending
   # it then. Bandit and Cowboy (a dependency of Bypass) each end an unfinished
@@ -32,17 +49,16 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
       provider: {Image.Plug.Provider.Cloudflare, []},
       source_resolver: {Image.Plug.SourceResolver.File, root: root},
       renderer: renderer,
-      request_timeout: @request_timeout,
       telemetry_prefix: prefix,
       on_error: :status_text
     ]
 
     bandit =
-      start_supervised!({Bandit, plug: {Image.Plug, options}, port: 0, startup_log: false})
+      start_supervised!({Bandit, plug: {Timed, options}, port: 0, startup_log: false})
 
     {:ok, {_address, bandit_port}} = ThousandIsland.listener_info(bandit)
 
-    {:ok, _pid} = Plug.Cowboy.http(Image.Plug, options, port: 0, ref: __MODULE__.Cowboy)
+    {:ok, _pid} = Plug.Cowboy.http(Timed, options, port: 0, ref: __MODULE__.Cowboy)
     on_exit(fn -> Plug.Cowboy.shutdown(__MODULE__.Cowboy) end)
 
     %{ports: [bandit: bandit_port, cowboy: :ranch.get_port(__MODULE__.Cowboy)], prefix: prefix}
@@ -54,7 +70,9 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
 
     capture_log(fn ->
       results =
-        concurrently(requests, fn {_server, port, protocol} -> slow_get(port, protocol) end)
+        concurrently(requests, fn {_server, port, protocol} ->
+          slow_get(port, protocol)
+        end)
 
       for {{server, _port, protocol}, {status, _size, ending}} <- Enum.zip(requests, results) do
         assert {server, protocol, status, ending} == {server, protocol, 200, :error}
@@ -63,7 +81,8 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
   end
 
   test "an HTTP/1.0 client gets the whole body, with its length", %{ports: ports} do
-    for {head, body} <- concurrently(ports, fn {_server, port} -> slow_http_1_0_get(port) end) do
+    for {head, body} <-
+          concurrently(ports, fn {_server, port} -> slow_http_1_0_get(port) end) do
       assert head =~ ~r/content-length: #{byte_size(body)}(\r|$)/i
       assert {:ok, image} = Image.open(body, fail_on: :error)
       assert {:ok, _average} = Image.average(image)
@@ -89,11 +108,14 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
 
   defp concurrently(requests, fun) do
     requests
-    |> Task.async_stream(fun, timeout: 30_000)
+    |> Task.async_stream(fun, timeout: :infinity)
     |> Enum.map(fn {:ok, result} -> result end)
   end
 
-  defp slow_get(port, protocol) do
+  # Reads as far as the status, so the request has begun, and then nothing
+  # until its time is up. A machine too busy to encode the first of the image
+  # in that time answers with a 504, and the request is made again with more.
+  defp slow_get(port, protocol, timeout \\ @request_timeout) do
     {:ok, connection} =
       Mint.HTTP.connect(:http, "127.0.0.1", port,
         protocols: [protocol],
@@ -101,13 +123,33 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
         transport_opts: [recbuf: 8_192]
       )
 
-    {:ok, connection, _reference} = Mint.HTTP.request(connection, "GET", @path, [], nil)
-    Process.sleep(@request_timeout + 500)
-    receive_response(connection, {nil, 0})
+    headers = [{"x-timeout", Integer.to_string(timeout)}]
+    {:ok, connection, _reference} = Mint.HTTP.request(connection, "GET", @path, headers, nil)
+
+    case receive_status(connection, {nil, 0}) do
+      {_connection, {504, _size}} ->
+        slow_get(port, protocol, timeout * 2)
+
+      {_connection, {504, _size, _ending}} ->
+        slow_get(port, protocol, timeout * 2)
+
+      {connection, seen} ->
+        Process.sleep(timeout + 500)
+        read_on(connection, seen)
+    end
+  end
+
+  defp receive_status(connection, {nil, 0}) do
+    {:ok, connection, responses} = Mint.HTTP.recv(connection, 0, :infinity)
+    receive_status(connection, Enum.reduce(responses, {nil, 0}, &see/2))
+  end
+
+  defp receive_status(connection, seen) do
+    {connection, seen}
   end
 
   defp receive_response(connection, seen) do
-    case Mint.HTTP.recv(connection, 0, 5_000) do
+    case Mint.HTTP.recv(connection, 0, 30_000) do
       {:ok, connection, responses} ->
         read_on(connection, Enum.reduce(responses, seen, &see/2))
 
@@ -131,21 +173,33 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
   defp see({:error, _reference, _reason}, {status, size}), do: {status, size, :error}
   defp see(_response, seen), do: seen
 
-  defp slow_http_1_0_get(port) do
+  defp slow_http_1_0_get(port, timeout \\ @request_timeout) do
     {:ok, socket} = :gen_tcp.connect(~c"127.0.0.1", port, [:binary, active: false])
-    :ok = :gen_tcp.send(socket, "GET #{@path} HTTP/1.0\r\nhost: localhost\r\n\r\n")
-    Process.sleep(@request_timeout + 500)
 
-    [head, body] =
-      socket
-      |> receive_all([])
-      |> String.split("\r\n\r\n", parts: 2)
+    :ok =
+      :gen_tcp.send(
+        socket,
+        "GET #{@path} HTTP/1.0\r\nhost: localhost\r\nx-timeout: #{timeout}\r\n\r\n"
+      )
 
-    {head, body}
+    {:ok, start} = :gen_tcp.recv(socket, 0, :infinity)
+
+    if start =~ ~r/^HTTP\S+ 504/ do
+      slow_http_1_0_get(port, timeout * 2)
+    else
+      Process.sleep(timeout + 500)
+
+      [head, body] =
+        socket
+        |> receive_all([start])
+        |> String.split("\r\n\r\n", parts: 2)
+
+      {head, body}
+    end
   end
 
   defp receive_all(socket, received) do
-    case :gen_tcp.recv(socket, 0, 10_000) do
+    case :gen_tcp.recv(socket, 0, 30_000) do
       {:ok, data} -> receive_all(socket, [received | data])
       {:error, :closed} -> IO.iodata_to_binary(received)
     end

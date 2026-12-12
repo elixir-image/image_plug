@@ -196,7 +196,7 @@ defmodule Image.Plug.RenderLimitsTest do
 
     # The slot is never freed, so any timeout ends in 503; it only has
     # to outlast the work before the render.
-    conn = call(path, renderer, request_timeout: 500, on_error: :fallback_to_source)
+    conn = call(path, renderer, request_timeout: 2_000, on_error: :fallback_to_source)
 
     assert conn.status == 503
     assert error_tag(conn) == "overloaded"

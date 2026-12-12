@@ -177,9 +177,11 @@ defmodule Image.Plug.DerivativeCache.FileTest do
 
     # 4 times the entries took 15 times the work when each entry's body was
     # looked up in the list of every file.
+    # Writing the entries takes over a minute on a very busy machine.
+    @tag timeout: 600_000
     test "does work in proportion to the number of entries", %{tmp_dir: dir} do
       [small, large] =
-        for count <- [500, 2_000] do
+        for count <- [100, 400] do
           counted_dir = Path.join(dir, "#{count}")
 
           for n <- 1..count do

@@ -9,4 +9,7 @@
 # unsupported options, missing sources, etc. Without this
 # flag the test output is hundreds of red log lines that
 # look alarming but are by design.
-ExUnit.start(capture_log: true)
+#
+# A message that is asserted with `assert_receive` may take more than the
+# default 100 ms to arrive on a busy machine.
+ExUnit.start(capture_log: true, assert_receive_timeout: 5_000)

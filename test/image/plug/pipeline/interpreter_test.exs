@@ -1783,6 +1783,13 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert_in_delta middle, 128, 12
     end
 
+    test "leaves an image of one colour as it is" do
+      for color <- [[0, 0, 0], [90, 120, 60], [255, 255, 255]] do
+        equalized = equalized(Image.new!(8, 8, color: color))
+        assert Image.get_pixel!(equalized, 4, 4) == color
+      end
+    end
+
     test "leaves a full range, and an alpha band, as they are" do
       full = equalized(dull_ramp())
 
