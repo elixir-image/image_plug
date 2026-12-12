@@ -292,8 +292,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp apply_op(%Ops.Sharpen{}, image, _options), do: {:ok, image}
 
-  defp apply_op(%Ops.Blur{sigma: sigma}, image, _options) when sigma > 0 do
-    case Image.blur(image, sigma: sigma) do
+  defp apply_op(%Ops.Blur{sigma: sigma} = blur, image, _options) when sigma > 0 do
+    case blur_in_light(blur, image) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, op_error("blur", reason)}
     end
@@ -539,6 +539,44 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # ---------- Adjust helpers ----------
+
+  defp blur_in_light(%Ops.Blur{light: :encoded} = blur, image) do
+    blur_to_edges(blur, image)
+  end
+
+  defp blur_in_light(%Ops.Blur{light: :linear} = blur, image) do
+    Image.with_colorspace(image, :scrgb, fn linear -> blur_to_edges(blur, linear) end)
+  end
+
+  defp blur_to_edges(%Ops.Blur{edges: :copy} = blur, image) do
+    Image.blur(image, blur_options(blur))
+  end
+
+  # `Image.blur/2` repeats the edge pixels, so the image is reflected past
+  # its edges by the reach of the mask, blurred and cut back.
+  defp blur_to_edges(%Ops.Blur{edges: :mirror} = blur, image) do
+    width = Image.width(image)
+    height = Image.height(image)
+    margin = ceil(4 * blur.sigma)
+
+    with {:ok, reflected} <-
+           Image.embed(image, width + 2 * margin, height + 2 * margin,
+             x: margin,
+             y: margin,
+             extend_mode: :mirror
+           ),
+         {:ok, blurred} <- Image.blur(reflected, blur_options(blur)) do
+      Image.crop(blurred, margin, margin, width, height)
+    end
+  end
+
+  defp blur_options(%Ops.Blur{mask: :short, sigma: sigma}) do
+    [sigma: sigma]
+  end
+
+  defp blur_options(%Ops.Blur{mask: :full, sigma: sigma}) do
+    [sigma: sigma, min_amplitude: 0.01, precision: :float]
+  end
 
   defp do_adjust(adjust, image) do
     image

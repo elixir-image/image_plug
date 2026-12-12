@@ -784,10 +784,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp apply_effect("blur", "", acc), do: apply_effect("blur", "100", acc)
 
+  # A true gaussian of sigma `n / 100`, up to 2000, and no blur at all for
+  # 0 and 1 (measured on the live CDN, 2026-12-12).
   defp apply_effect("blur", value, acc) do
     with {:ok, n} <- parse_non_neg_integer("e_blur", value) do
-      sigma = min(n, 2000) / 100.0
-      op = %Ops.Blur{sigma: sigma}
+      op = %Ops.Blur{sigma: cloudinary_blur_sigma(n), mask: :full}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
@@ -968,6 +969,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
      Error.new(:unknown_option, "unknown cloudinary effect",
        details: %{key: "e_#{name}", value: value}
      )}
+  end
+
+  defp cloudinary_blur_sigma(n) when n <= 1 do
+    0.0
+  end
+
+  defp cloudinary_blur_sigma(n) do
+    min(n, 2000) / 100
   end
 
   defp adjust_effect(field, value, acc, key) do

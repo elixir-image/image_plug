@@ -1222,6 +1222,80 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Blur" do
+    defp blurred(op, image) do
+      Pipeline.new()
+      |> Pipeline.append(op)
+      |> Interpreter.execute(image)
+    end
+
+    # Black on the left, white on the right.
+    defp step do
+      40
+      |> Image.new!(20, color: :black)
+      |> Image.Draw.rect!(20, 0, 20, 20, color: :white)
+    end
+
+    defp grey_at(image, x, y) do
+      image |> Image.get_pixel!(x, y) |> hd()
+    end
+
+    test "light: :linear averages light, :encoded averages pixel values" do
+      blur = %Ops.Blur{sigma: 3.0, mask: :full}
+      {:ok, encoded} = blurred(blur, step())
+      {:ok, linear} = blurred(%{blur | light: :linear}, step())
+
+      # One half of white, as a value and as light.
+      assert_in_delta (grey_at(encoded, 19, 10) + grey_at(encoded, 20, 10)) / 2, 127.5, 1
+      assert grey_at(linear, 19, 10) < 188 and grey_at(linear, 20, 10) > 188
+      assert Image.colorspace(linear) == :srgb
+    end
+
+    test "mask: :full reaches further than :short" do
+      {:ok, short} = blurred(%Ops.Blur{sigma: 3.0}, step())
+      {:ok, full} = blurred(%Ops.Blur{sigma: 3.0, mask: :full}, step())
+
+      assert grey_at(short, 13, 10) == 0
+      assert grey_at(full, 13, 10) > 0
+    end
+
+    test "edges: :mirror reflects the image, :copy repeats its edge pixels" do
+      # A white column one pixel in from the left edge.
+      image = 40 |> Image.new!(20, color: :black) |> Image.Draw.rect!(1, 0, 1, 20, color: :white)
+      blur = %Ops.Blur{sigma: 2.0, mask: :full}
+      {:ok, copied} = blurred(blur, image)
+      {:ok, mirrored} = blurred(%{blur | edges: :mirror}, image)
+
+      weight = fn distance ->
+        :math.exp(-distance * distance / 8) / (2 * :math.sqrt(2 * :math.pi()))
+      end
+
+      assert_in_delta grey_at(copied, 0, 10), 255 * weight.(1), 2
+      assert_in_delta grey_at(mirrored, 0, 10), 255 * (weight.(1) + weight.(2)), 2
+    end
+
+    test "keeps the size, bands and format, of any image and at any strength" do
+      rgba = Image.new!(30, 20, color: [10, 200, 30, 128], bands: 4)
+      grey = Image.to_colorspace!(step(), :bw)
+      pixel = Image.new!(1, 1, color: [10, 20, 30])
+
+      for image <- [step(), rgba, grey, pixel],
+          sigma <- [0.7, 5.0, 176.0],
+          edges <- [:copy, :mirror],
+          light <- [:encoded, :linear] do
+        blur = %Ops.Blur{sigma: sigma, mask: :full, edges: edges, light: light}
+        assert {:ok, blurred} = blurred(blur, image)
+        assert Image.shape(blurred) == Image.shape(image)
+        assert Image.band_format(blurred) == Image.band_format(image)
+        assert Image.colorspace(blurred) == Image.colorspace(image)
+      end
+
+      blur = %Ops.Blur{sigma: 5.0, mask: :full, edges: :mirror, light: :linear}
+      {:ok, flat} = blurred(blur, rgba)
+      assert Image.get_pixel!(flat, 0, 0) == [10, 200, 30, 128]
+    end
+  end
+
   describe "PixelateFaces" do
     test "no-ops when :image_vision isn't loaded", %{image: image} do
       if Code.ensure_loaded?(Image.FaceDetection) do

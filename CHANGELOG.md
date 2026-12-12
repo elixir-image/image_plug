@@ -30,6 +30,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `blur` and Cloudinary `e_blur` render at the live CDN's strength: imgix was ten times too weak. `Image.Plug.Pipeline.Ops.Blur` gains `:mask`, `:light` and `:edges` for how each CDN blurs.
+
 * **Security**: `Image.Plug.SourceResolver.HTTP` checks `:allowed_hosts` on every redirect, not only the first URL, so an allowed host can no longer send it to an internal one. List every host your sources redirect to.
 
 * A `draw` URL that cannot be fetched, such as one with port 99999, is an `:invalid_option` error handled by `:on_error`; it raised, giving a 500.

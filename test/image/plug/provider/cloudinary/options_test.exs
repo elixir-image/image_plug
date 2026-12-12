@@ -114,12 +114,25 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "effects" do
-    test "e_blur:300 maps to Blur sigma 3.0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: +3.0}]}} = Options.parse("e_blur:300")
+    # Measured on res.cloudinary.com, 2026-12-12: a true gaussian of sigma
+    # n / 100, over encoded values with the edge pixels repeated. 0 and 1
+    # do nothing and anything over 2000 is 2000.
+    test "e_blur:<n> is a full gaussian of sigma n / 100" do
+      for {value, sigma} <- [
+            {0, 0.0},
+            {1, 0.0},
+            {50, 0.5},
+            {300, 3.0},
+            {2000, 20.0},
+            {5000, 20.0}
+          ] do
+        assert {:ok, %Pipeline{ops: [blur]}} = Options.parse("e_blur:#{value}")
+        assert blur == %Ops.Blur{sigma: sigma, mask: :full}
+      end
     end
 
     test "e_blur with no value defaults to 100 → sigma 1.0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: +1.0}]}} = Options.parse("e_blur")
+      assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: 1.0, mask: :full}]}} = Options.parse("e_blur")
     end
 
     test "e_sharpen:50 maps to Sharpen sigma 5.0" do

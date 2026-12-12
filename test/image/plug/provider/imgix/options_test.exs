@@ -80,8 +80,35 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "effects" do
-    test "blur scaled by /100" do
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: +5.0}]}} = Options.parse("blur=500")
+    # Measured on assets.imgix.net, 2026-12-12: a gaussian of sigma n / 10
+    # over linear light, with the image mirrored at its edges.
+    test "blur=<n> is a full gaussian of sigma n / 10 in linear light" do
+      for {value, sigma} <- [{"10", 1.0}, {"10.5", 1.05}, {"500", 50.0}, {"1000", 100.0}] do
+        assert {:ok, %Pipeline{ops: [blur]}} = Options.parse("blur=#{value}")
+        assert %Ops.Blur{mask: :full, light: :linear, edges: :mirror} = blur
+        assert_in_delta blur.sigma, sigma, 0.1
+      end
+    end
+
+    test "blur does nothing up to 6" do
+      for value <- ["0", "1", "6"] do
+        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: +0.0}]}} = Options.parse("blur=#{value}")
+      end
+    end
+
+    # The mask reaches 400 pixels at most, which at sigma 200 spreads as
+    # much as a full gaussian of 176.
+    test "blur over about 1250 allows for the limited reach, and stops at 2000" do
+      for value <- ["2000", "5000", "1e300"] do
+        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: sigma}]}} = Options.parse("blur=#{value}")
+        assert_in_delta sigma, 175.9, 0.1
+      end
+    end
+
+    test "blur refuses what is not a number of 0 or more" do
+      for value <- ["-1", "soft", "", "5px", "1e999"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("blur=#{value}")
+      end
     end
 
     test "sharp scaled by /10" do

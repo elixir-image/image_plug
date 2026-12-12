@@ -412,6 +412,28 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  defp parse_non_neg_number(key, value) when is_binary(value) do
+    case Float.parse(value) do
+      {number, ""} when number >= 0 -> {:ok, number}
+      _ -> {:error, invalid(key, value)}
+    end
+  end
+
+  # imgix blurs by a gaussian of sigma `n / 10` whose mask reaches at most
+  # 400 pixels, and not at all up to 6 (measured on the live CDN,
+  # 2026-12-12). A mask cut off that early, from about 1250, spreads less,
+  # so the sigma with the same spread stands in for it.
+  defp blur_sigma(n) when n <= 6 do
+    0.0
+  end
+
+  defp blur_sigma(n) do
+    sigma = min(n, 2000) / 10
+    reach = 400 / sigma
+    density = :math.exp(-reach * reach / 2) / :math.sqrt(2 * :math.pi())
+    sigma * :math.sqrt(1 - 2 * reach * density / :math.erf(reach / :math.sqrt(2)))
+  end
+
   defp parse_int(key, value) when is_binary(value) do
     case Integer.parse(value) do
       {integer, ""} -> {:ok, integer}
@@ -544,9 +566,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp apply_entry("blur", value, acc, _strict?) do
-    with {:ok, n} <- parse_non_neg_integer("blur", value) do
-      sigma = min(n, 2000) / 100.0
-      op = %Ops.Blur{sigma: sigma}
+    with {:ok, n} <- parse_non_neg_number("blur", value) do
+      op = %Ops.Blur{sigma: blur_sigma(n), mask: :full, light: :linear, edges: :mirror}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
