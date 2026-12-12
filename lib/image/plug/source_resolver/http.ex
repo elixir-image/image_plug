@@ -28,9 +28,10 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   * `:allowed_hosts` (required) — list of hostname strings the
     resolver will fetch from. Hosts not on the list are rejected
-    with `:invalid_option`. Pass `:any` to disable the allow-list
-    (only sensible when this resolver sits behind a host-supplied
-    auth/auditing layer).
+    with `:invalid_option`, and so is a redirect to one, before any
+    request is made to it. List every host an allowed host redirects
+    to. Pass `:any` to disable the allow-list (only sensible when
+    this resolver sits behind a host-supplied auth/auditing layer).
 
   * `:allowed_formats` — the source formats the resolver will decode,
     as a list of `t:Image.Plug.SourceFormat.format/0` atoms, or `:any`.
@@ -59,6 +60,19 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   @behaviour Image.Plug.SourceResolver
 
+  defmodule RefusedURLError do
+    @moduledoc false
+
+    # Carries the error for a refused URL out of the Req request that was
+    # about to fetch it. Req takes only an exception there.
+    defexception [:error]
+
+    @impl Exception
+    def message(%{error: error}) do
+      error.message
+    end
+  end
+
   # Image defines `from_req_stream_with_response/2` only when Req is
   # loaded, and Req is an optional dependency. `ensure_req_loaded/0`
   # checks for it at runtime.
@@ -66,10 +80,18 @@ defmodule Image.Plug.SourceResolver.HTTP do
             [
               {Image, :from_req_stream_with_response, 2},
               {Req, :head, 2},
+              {Req, :new, 1},
+              {Req.Request, :append_request_steps, 2},
+              {Req.Request, :halt, 2},
               {Req.Response, :get_header, 2}
             ]}
 
   @default_timeout 5_000
+
+  @host_name ~r/\A[A-Za-z0-9._~-]+\z/
+
+  # Whitespace and control characters, which `URI.parse/1` lets through.
+  @unsafe_characters ~r/[\s\x00-\x1f\x7f]/
 
   alias Image.Plug.{Error, Source, SourceFormat}
 
@@ -78,7 +100,7 @@ defmodule Image.Plug.SourceResolver.HTTP do
     allowed_formats = Keyword.get(options, :allowed_formats, SourceFormat.default_formats())
 
     with :ok <- ensure_req_loaded(),
-         :ok <- ensure_host_allowed(url, Keyword.fetch!(options, :allowed_hosts)),
+         :ok <- ensure_url_allowed(URI.parse(url), Keyword.fetch!(options, :allowed_hosts)),
          {:ok, image, response} <- open_stream(url, options),
          {:ok, format} <- SourceFormat.loaded(image),
          :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
@@ -99,7 +121,7 @@ defmodule Image.Plug.SourceResolver.HTTP do
   @impl Image.Plug.SourceResolver
   def etag_seed(%Source{kind: :url, ref: url}, options) when is_binary(url) do
     with :ok <- ensure_req_loaded(),
-         :ok <- ensure_host_allowed(url, Keyword.fetch!(options, :allowed_hosts)) do
+         :ok <- ensure_url_allowed(URI.parse(url), Keyword.fetch!(options, :allowed_hosts)) do
       {:ok, seed(url, head(url, options))}
     end
   end
@@ -128,22 +150,70 @@ defmodule Image.Plug.SourceResolver.HTTP do
     end
   end
 
-  defp ensure_host_allowed(_url, :any), do: :ok
+  # A request that checks its URL as its last step. Req runs the steps
+  # again for each redirect it follows, so no hop is fetched unchecked.
+  defp request(url, options) do
+    allowed_hosts = Keyword.fetch!(options, :allowed_hosts)
 
-  defp ensure_host_allowed(url, allowed_hosts) when is_list(allowed_hosts) do
-    case URI.parse(url) do
-      %URI{host: host} when is_binary(host) ->
-        if host in allowed_hosts do
-          :ok
-        else
-          {:error,
-           Error.new(:invalid_option, "source host is not on the allow-list",
-             details: %{host: host, allowed: allowed_hosts}
-           )}
-        end
+    [url: url]
+    |> Req.new()
+    |> Req.Request.append_request_steps(
+      image_plug_allowed_url: fn request -> check_request(request, allowed_hosts) end
+    )
+  end
 
-      _ ->
-        {:error, Error.new(:invalid_option, "could not extract host from URL")}
+  defp check_request(request, allowed_hosts) do
+    case ensure_url_allowed(request.url, allowed_hosts) do
+      :ok -> request
+      {:error, error} -> Req.Request.halt(request, %RefusedURLError{error: error})
+    end
+  end
+
+  defp ensure_url_allowed(%URI{} = uri, allowed_hosts) do
+    with :ok <- ensure_fetchable(uri) do
+      ensure_host_allowed(uri.host, allowed_hosts)
+    end
+  end
+
+  # Req exits the calling process, or raises, for a URL it cannot connect
+  # to, such as one with a port out of range.
+  defp ensure_fetchable(%URI{scheme: scheme, host: host, port: port} = uri)
+       when scheme in ["http", "https"] and is_binary(host) and port in 1..65_535 do
+    if valid_host?(host) and not Regex.match?(@unsafe_characters, URI.to_string(uri)) do
+      :ok
+    else
+      unfetchable(uri)
+    end
+  end
+
+  defp ensure_fetchable(%URI{} = uri) do
+    unfetchable(uri)
+  end
+
+  defp unfetchable(uri) do
+    {:error,
+     Error.new(:invalid_option, "source URL is not a valid http or https URL",
+       details: %{scheme: uri.scheme, host: uri.host, port: uri.port}
+     )}
+  end
+
+  defp valid_host?(host) do
+    Regex.match?(@host_name, host) or
+      match?({:ok, _address}, host |> String.to_charlist() |> :inet.parse_address())
+  end
+
+  defp ensure_host_allowed(_host, :any) do
+    :ok
+  end
+
+  defp ensure_host_allowed(host, allowed_hosts) when is_list(allowed_hosts) do
+    if host in allowed_hosts do
+      :ok
+    else
+      {:error,
+       Error.new(:invalid_option, "source host is not on the allow-list",
+         details: %{host: host, allowed: allowed_hosts}
+       )}
     end
   end
 
@@ -178,19 +248,35 @@ defmodule Image.Plug.SourceResolver.HTTP do
   defp head(url, options) do
     timeout = Keyword.get(options, :timeout, @default_timeout)
 
-    case Req.head(url, receive_timeout: timeout, retry: false) do
-      {:ok, %{status: status} = response} when status in 200..299 -> response
-      {:ok, _response} -> nil
-      {:error, _exception} -> nil
-    end
+    url
+    |> request(options)
+    |> Req.head(receive_timeout: timeout, retry: false)
+    |> successful_response()
+  rescue
+    # Finch raises when no pooled connection frees up in time, and exits
+    # when its pool goes down. This is the boundary with it.
+    _exception -> nil
+  catch
+    :exit, _reason -> nil
+  end
+
+  defp successful_response({:ok, %{status: status} = response}) when status in 200..299 do
+    response
+  end
+
+  defp successful_response(_refused_or_failed) do
+    nil
   end
 
   defp open_stream(url, options) do
     timeout = Keyword.get(options, :timeout, @default_timeout)
 
-    case Image.from_req_stream_with_response(url, timeout: timeout) do
+    case Image.from_req_stream_with_response(request(url, options), timeout: timeout) do
       {:ok, image, response} ->
         {:ok, image, response}
+
+      {:error, %Image.Error{value: %RefusedURLError{error: error}}} ->
+        {:error, error}
 
       {:error, reason} ->
         {:error,

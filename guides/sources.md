@@ -104,7 +104,7 @@ A request to `/img/cdn-cgi/image/width=600/https%3A%2F%2Fassets.example.com%2Fca
 
 ### Configuration
 
-* `:allowed_hosts` (required) — a list of hostname strings the resolver will fetch from. Hosts not on the list are rejected with `:invalid_option`. Pass `:any` to disable the allow-list (only sensible when this resolver sits behind a host-supplied auth/auditing layer).
+* `:allowed_hosts` (required) — a list of hostname strings the resolver will fetch from. Hosts not on the list are rejected with `:invalid_option`, and so is a redirect to one, before any request is made to it: list every host an allowed host redirects to. Pass `:any` to disable the allow-list (only sensible when this resolver sits behind a host-supplied auth/auditing layer).
 
 * `:allowed_formats` — as for the file resolver: the source formats that will be decoded, defaulting to JPEG, PNG, WebP, AVIF, HEIF and GIF. The body streams straight into libvips, so the format is checked against the loader libvips picked, after the header is read and before any pixels are decoded.
 

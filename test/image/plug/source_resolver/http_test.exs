@@ -199,6 +199,141 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
     meta.etag_seed
   end
 
+  # The allowed host is `localhost`; `127.0.0.1` stands for an internal
+  # one that only a redirect can name.
+  describe "a redirect" do
+    setup do
+      %{internal: Bypass.open()}
+    end
+
+    test "to a host that is not allowed is refused without a request to it",
+         %{bypass: bypass, port: port, internal: internal} do
+      redirect(bypass, "GET", "/a.jpg", "http://127.0.0.1:#{internal.port}/b.jpg")
+      redirect(bypass, "HEAD", "/a.jpg", "http://127.0.0.1:#{internal.port}/b.jpg")
+
+      {:ok, source} = Source.url("http://localhost:#{port}/a.jpg")
+
+      assert {:error, %Error{tag: :invalid_option, details: %{host: "127.0.0.1"}}} =
+               HTTP.load(source, allowed_hosts: ["localhost"])
+
+      assert HTTP.etag_seed(source, allowed_hosts: ["localhost"]) ==
+               {:ok, :crypto.hash(:sha256, "http://localhost:#{port}/a.jpg")}
+    end
+
+    test "is refused for every redirect status",
+         %{bypass: bypass, port: port, internal: internal} do
+      for status <- [301, 302, 303, 307, 308] do
+        redirect(bypass, "GET", "/a.jpg", "http://127.0.0.1:#{internal.port}/b.jpg", status)
+        {:ok, source} = Source.url("http://localhost:#{port}/a.jpg")
+
+        assert {:error, %Error{tag: :invalid_option}} =
+                 HTTP.load(source, allowed_hosts: ["localhost"])
+      end
+    end
+
+    test "is refused at a later hop", %{bypass: bypass, port: port, internal: internal} do
+      redirect(bypass, "GET", "/a.jpg", "/b.jpg")
+      redirect(bypass, "GET", "/b.jpg", "//127.0.0.1:#{internal.port}/c.jpg")
+      {:ok, source} = Source.url("http://localhost:#{port}/a.jpg")
+
+      assert {:error, %Error{tag: :invalid_option, details: %{host: "127.0.0.1"}}} =
+               HTTP.load(source, allowed_hosts: ["localhost"])
+    end
+
+    test "to a URL that cannot be fetched is an error", %{bypass: bypass, port: port} do
+      for location <- [
+            "http://localhost:0/b.jpg",
+            "file:///etc/passwd",
+            "ftp://localhost/b.jpg",
+            "http:///b.jpg"
+          ],
+          allowed_hosts <- [["localhost"], :any] do
+        redirect(bypass, "GET", "/a.jpg", location)
+        redirect(bypass, "HEAD", "/a.jpg", location)
+        {:ok, source} = Source.url("http://localhost:#{port}/a.jpg")
+
+        assert {:error, %Error{tag: :invalid_option}} =
+                 HTTP.load(source, allowed_hosts: allowed_hosts)
+
+        assert {:ok, _seed} = HTTP.etag_seed(source, allowed_hosts: allowed_hosts)
+      end
+    end
+
+    test "on the same host is followed", %{bypass: bypass, port: port} do
+      redirect(bypass, "GET", "/a.jpg", "/sample.jpg")
+      redirect(bypass, "HEAD", "/a.jpg", "/sample.jpg")
+      serve(bypass, "GET", [{"etag", ~s("v1")}])
+      url = "http://localhost:#{port}/a.jpg"
+      seed = load_seed(url)
+
+      serve(bypass, "HEAD", [{"etag", ~s("v1")}])
+      {:ok, source} = Source.url(url)
+
+      assert HTTP.etag_seed(source, allowed_hosts: ["localhost"]) == {:ok, seed}
+      refute seed == :crypto.hash(:sha256, url)
+    end
+
+    test "to another allowed host, or to any with :any, is followed",
+         %{bypass: bypass, port: port, internal: other} do
+      for allowed_hosts <- [["localhost", "127.0.0.1"], :any] do
+        redirect(bypass, "GET", "/a.jpg", "http://127.0.0.1:#{other.port}/sample.jpg")
+        serve(other, "GET", [])
+        {:ok, source} = Source.url("http://localhost:#{port}/a.jpg")
+
+        assert {:ok, _image, %{content_type: "image/jpeg"}} =
+                 HTTP.load(source, allowed_hosts: allowed_hosts)
+      end
+    end
+  end
+
+  describe "a URL that cannot be fetched" do
+    test "is an error from load/2 and etag_seed/2" do
+      for url <- [
+            "http://localhost:99999/a.png",
+            "http://localhost:0/a.png",
+            "ftp://localhost/a.png",
+            "http:///a.png",
+            "http://local host/a.png",
+            "http://localhost/a b.png",
+            "http://localhost/a\r\nX: 1"
+          ],
+          allowed_hosts <- [["localhost"], :any] do
+        source = %Source{kind: :url, ref: url}
+
+        assert {:error, %Error{tag: :invalid_option}} =
+                 HTTP.load(source, allowed_hosts: allowed_hosts)
+
+        assert {:error, %Error{tag: :invalid_option}} =
+                 HTTP.etag_seed(source, allowed_hosts: allowed_hosts)
+      end
+    end
+
+    test "is a 400 through the plug when a draw layer names it" do
+      options =
+        Image.Plug.init(
+          provider: {Image.Plug.Provider.Cloudflare, []},
+          on_error: :status_text,
+          source_resolver:
+            {Image.Plug.SourceResolver.Composite,
+             file: [root: Path.dirname(@fixture)], http: [allowed_hosts: ["localhost"]]}
+        )
+
+      draw = "draw=url(http%3A%2F%2Flocalhost%3A99999%2Fa.png)"
+      conn = Plug.Test.conn(:get, "/cdn-cgi/image/width=50,#{draw}/sample.jpg")
+
+      assert Image.Plug.call(conn, options).status == 400
+    end
+  end
+
+  # `Bypass.stub/4`, as a redirect that is refused early is not requested.
+  defp redirect(bypass, method, path, location, status \\ 302) do
+    Bypass.stub(bypass, method, path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_header("location", location)
+      |> Plug.Conn.resp(status, "")
+    end)
+  end
+
   describe ":allowed_formats" do
     @svg ~s(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>)
 

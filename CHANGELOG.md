@@ -30,6 +30,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* **Security**: `Image.Plug.SourceResolver.HTTP` checks `:allowed_hosts` on every redirect, not only the first URL, so an allowed host can no longer send it to an internal one. List every host your sources redirect to.
+
+* A `draw` URL that cannot be fetched, such as one with port 99999, is an `:invalid_option` error handled by `:on_error`; it raised, giving a 500.
+
 * Cloudflare `blur=<n>` renders at the live CDN's strength for small values: `blur=1` was too weak to see. `n` rounds to a whole pixel radius.
 
 * ImageKit blur is read from `bl-<n>`, as ImageKit defines it, at the strength the live CDN renders. `e-blur`, which ImageKit ignores, is now an unknown option.

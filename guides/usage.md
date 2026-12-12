@@ -192,7 +192,7 @@ Streams from `http(s)://` URLs via `Image.from_req_stream_with_response/2`. Requ
 {Image.Plug.SourceResolver.HTTP, allowed_hosts: ["assets.example.com"]}
 ```
 
-* `:allowed_hosts` (required) — list of hostnames, or `:any` to disable the allow-list.
+* `:allowed_hosts` (required) — list of hostnames, or `:any` to disable the allow-list. It applies to every redirect too, so list the hosts an allowed host redirects to.
 
 * `:timeout` — milliseconds between chunks, and for an overlay's `HEAD` (default 5000).
 
@@ -412,7 +412,7 @@ Practical consequence: the same `image_components` markup can target either an `
 
 * **Path traversal**. The `File` resolver rejects `..` segments at two levels (the `Source.path/1` constructor and the resolver's canonical-path check). If you write a custom resolver, replicate this check — never join user-supplied path components into a filesystem path without verifying the result stays under your root.
 
-* **HTTP source allow-list**. The `HTTP` resolver requires an explicit `:allowed_hosts` list. `:any` is supported but only sensible behind your own auth/audit layer. Without an allow-list, a malicious URL can turn your image server into an open proxy that fetches arbitrary internal hostnames.
+* **HTTP source allow-list**. The `HTTP` resolver requires an explicit `:allowed_hosts` list, which every redirect must satisfy too. `:any` is supported but only sensible behind your own auth/audit layer. Without an allow-list, a malicious URL can turn your image server into an open proxy that fetches arbitrary internal hostnames.
 
 * **Source size limits**. The HTTP resolver does not yet impose a body-size cap; it relies on whatever limits the configured `Req` request honours. For untrusted sources, configure `Req` (or proxy through a CDN that caps body size) explicitly.
 
