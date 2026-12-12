@@ -227,6 +227,8 @@ A few things worth knowing before pointing real traffic at this:
 
 * **Origin scaling.** A single `image_plug` node serves an unbounded URL space — each unique transformed URL is a one-time cost, then the CDN takes over. Capacity planning is "how many *unique* transform requests per second do I expect during cold-cache periods", not "how many image requests per second total". The latter number is bounded by your CDN's bandwidth, not your origin's.
 
+* **Scheduler stacks.** libvips runs a chain of operations by recursion, on the stack of a dirty IO scheduler, and a chain that overflows it ends the Erlang VM. `image_plug` keeps its chains to about half of what the default stack takes. If your application also runs long chains of `Image` functions of its own on Linux, start the VM with larger stacks, such as `+sssdio 1024` in `vm.args`, for extra room.
+
 * **Source resolver back-pressure.** If your source resolver streams from S3 (see [`sources.md`](sources.md)), the `image_plug` worker holds an open connection to S3 for the duration of the decode. Sustained high cold-cache rates can saturate S3 connection pools. Consider pre-warming or using a smaller `max_pixels` to bound per-request memory + connection time.
 
 * **Health checks.** Point the CDN's origin health check at a known-cheap URL (e.g. `/cdn-cgi/image/format=auto/_health.png` against a 32×32 PNG) — not at `/`, which is your app and may take a slow path.

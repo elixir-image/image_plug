@@ -62,6 +62,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* `:request_timeout` is enforced on a response to a slow client, which could hold a render slot for as long as it kept reading. The slot is freed when the time runs out.
+
+* A URL with many stages or layers, or a few costly effects on a transparent image, no longer ends the Erlang VM. The image is computed into memory every few steps, or refused with a 413 if it is over `:max_pixels`.
+
 * Cloudflare `brightness` is `v * N`, `contrast` `(v - 127.5) * N + 127.5` and `saturation` a linear mix or an Okhsl boost, as on the live CDN. They were up to 150 levels off.
 
 * Cloudflare `brightness`, `contrast` and `gamma` of `0` change nothing, and one of these or a `saturation` over `255` is a 400, as on the live CDN. A `gamma` of `0` or over 1000 was a 500.

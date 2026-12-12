@@ -10,7 +10,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   """
 
   alias Image.Plug.{Error, Pipeline, SourceFormat}
-  alias Image.Plug.Pipeline.{EncodedAdjust, Ops}
+  alias Image.Plug.Pipeline.{Chain, EncodedAdjust, Ops}
 
   # libvips' largest coordinate, which it uses itself for the side of a
   # thumbnail box that is not constrained.
@@ -53,8 +53,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
     `:pad`, a border, a rotation, or an overlay's size) is refused
     with `:output_too_large` before libvips runs it when its
     projected output is larger. Any other op is refused if its output
-    grew past the limit. Ops that keep or reduce the size are never
-    refused, so a large source can still be served or downscaled.
+    grew past the limit. Ops that keep or reduce the size are not
+    refused, so a large source can still be served or downscaled,
+    unless there are so many that the image would have to be computed
+    into memory between them (see `Image.Plug.Pipeline.Chain`).
     Omit it (the default) for no limit but that of libvips, which is
     10 000 000 pixels a side.
 
@@ -88,12 +90,24 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {overrides, rest} = Enum.split_with(ops, &match?(%Ops.Orientation{}, &1))
 
     with {:ok, upright} <- orient_upright(image, List.last(overrides)) do
-      Enum.reduce_while(rest, {:ok, upright}, fn op, {:ok, acc} ->
-        op
-        |> run_op(acc, options)
-        |> to_reduction()
-      end)
+      rest
+      |> Enum.flat_map(&split_layers/1)
+      |> run_ops(upright, options)
     end
+  end
+
+  defp run_ops(ops, image, options) do
+    Chain.reduce(ops, image, &run_op(&1, &2, options), Keyword.take(options, [:max_pixels]))
+  end
+
+  # A URL may ask for any number of layers, so each is drawn by an op of its
+  # own, for `Chain` to count.
+  defp split_layers(%Ops.Draw{layers: [_, _ | _] = layers}) do
+    Enum.map(layers, &%Ops.Draw{layers: [&1]})
+  end
+
+  defp split_layers(op) do
+    [op]
   end
 
   # The CDNs turn an image upright from its EXIF orientation before
@@ -142,9 +156,6 @@ defmodule Image.Plug.Pipeline.Interpreter do
       {:ok, result}
     end
   end
-
-  defp to_reduction({:ok, _} = success), do: {:cont, success}
-  defp to_reduction({:error, _} = error), do: {:halt, error}
 
   # A Resize with `upscale?: false` (IIIF sizes without `^`) never
   # makes the image larger than its input. A fit-within box (`:contain`
@@ -530,10 +541,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {:error, Error.new(:not_implemented, "draw op has no layers")}
   end
 
-  defp apply_op(%Ops.Draw{layers: layers}, image, options) do
+  # `split_layers/1` has made each layer an op of its own.
+  defp apply_op(%Ops.Draw{layers: [layer]}, image, options) do
     case Keyword.fetch(options, :resolve_layer_source) do
       {:ok, resolver} when is_function(resolver, 1) ->
-        compose_layers(image, layers, resolver, options)
+        render_layer(image, layer, resolver, options)
 
       _ ->
         {:error,
@@ -719,19 +731,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Draw helpers ----------
 
-  defp compose_layers(base_image, layers, resolver, options) do
-    Enum.reduce_while(layers, {:ok, base_image}, fn layer, {:ok, base} ->
-      base
-      |> render_layer(layer, resolver, options)
-      |> to_reduction()
-    end)
-  end
-
   # A layer is skipped on a base smaller than its `:min_base`. Otherwise
   # its lengths are resolved against the base, its own ops are run, and it
-  # is sized (the main
-  # image's fit and gravity rules, with `:pad` padding transparently),
-  # rotated, backed by its `:background`, faded by its `:opacity`, tiled
+  # is sized (the main image's fit and gravity rules, with `:pad` padding
+  # transparently), rotated, backed by its `:background`, faded by its `:opacity`, tiled
   # by its `:repeat`, and composited at its position.
   defp render_layer(
          base,
@@ -747,29 +750,39 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp draw_layer(base, layer, resolver, options) do
-    max_pixels = Keyword.get(options, :max_pixels)
-
     with {:ok, overlay} <- resolve_layer(resolver, layer.source),
          {:ok, overlay} <- run_layer_ops(overlay, layer.ops, options),
-         :ok <- check_projected(layer_dimensions(overlay, layer), max_pixels, layer),
-         {:ok, sized} <- size_layer(overlay, layer),
-         {:ok, rotated} <- maybe_rotate_layer(sized, layer.rotate),
-         {:ok, backed} <- maybe_layer_background(rotated, layer.background),
-         {:ok, faded} <- maybe_layer_opacity(backed, layer.opacity),
-         {:ok, tiled, position} <- tile_layer(base, faded, layer),
+         {:ok, shaped} <- shape_layer(overlay, layer, options),
+         {:ok, tiled, position} <- tile_layer(base, shaped, layer),
          {:ok, composed} <- compose_layer(base, tiled, position) do
       keep_base_bands(composed, base)
     end
   end
 
+  defp shape_layer(overlay, layer, options) do
+    max_pixels = Keyword.get(options, :max_pixels)
+
+    with :ok <- check_projected(layer_dimensions(overlay, layer), max_pixels, layer),
+         {:ok, sized} <- size_layer(overlay, layer),
+         {:ok, rotated} <- maybe_rotate_layer(sized, layer.rotate),
+         {:ok, backed} <- maybe_layer_background(rotated, layer.background) do
+      maybe_layer_opacity(backed, layer.opacity)
+    end
+  end
+
   # The format of the response says nothing of a layer, whose corners stay
-  # transparent whatever it is.
+  # transparent whatever it is. The chain of a layer with ops ends here, so
+  # that only the base's is behind the composed image.
   defp run_layer_ops(overlay, [], _options) do
     {:ok, overlay}
   end
 
   defp run_layer_ops(overlay, ops, options) do
-    execute(%Pipeline{ops: ops}, overlay, Keyword.delete(options, :output_format))
+    pipeline = %Pipeline{ops: ops}
+
+    with {:ok, transformed} <- execute(pipeline, overlay, Keyword.delete(options, :output_format)) do
+      Chain.restart(transformed, Keyword.take(options, [:max_pixels]))
+    end
   end
 
   # The resolver may return an `Image.Plug.Error` or a library error.

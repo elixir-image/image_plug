@@ -8,7 +8,8 @@ defmodule Image.Plug.Pipeline.Ops.Stage do
   separated by `%Stage{}`. `Image.Plug.Pipeline.Normaliser` puts the
   ops of each stage in canonical order on their own and never moves an
   op across a boundary, and the interpreter passes over a boundary
-  without changing the image.
+  without changing the image. A chain may have any number of stages: see
+  `Image.Plug.Pipeline.Chain`.
 
   A pipeline with one stage has no boundary, so the pipelines of
   providers without chained transformations are unchanged by it.
