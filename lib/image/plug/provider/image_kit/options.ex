@@ -292,7 +292,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
     pipeline =
       stages
-      |> Enum.flat_map(&stage_groups(pad_background(order_rotation(&1))))
+      |> Enum.map(&grey_fills(pad_background(order_rotation(&1))))
+      |> Enum.flat_map(&stage_groups/1)
       |> Enum.filter(&match?([_ | _], &1))
       |> Enum.intersperse([%Ops.Stage{}])
       |> Enum.concat()
@@ -317,6 +318,42 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     case find_one(acc.appended, Ops.Background) do
       %Ops.Background{color: color} -> color
       nil -> nil
+    end
+  end
+
+  # ImageKit pads and frames an image after `e-grayscale`, in the luma of the
+  # colour as it is stored, which is darker than the grey of the same colour
+  # in the picture: red is 54 and not 127 (measured on the live CDN, 2026-12-12).
+  defp grey_fills(%{adjust: nil} = acc) do
+    acc
+  end
+
+  defp grey_fills(acc) do
+    appended =
+      Enum.map(acc.appended, fn
+        %Ops.Border{color: color} = border -> %{border | color: luma(color)}
+        op -> op
+      end)
+
+    %{acc | appended: appended, resize: grey_padding(acc.resize)}
+  end
+
+  defp grey_padding(%Ops.Resize{background: color} = resize) when is_binary(color) do
+    %{resize | background: luma(color)}
+  end
+
+  defp grey_padding(resize) do
+    resize
+  end
+
+  defp luma(color) do
+    case Color.new(color) do
+      {:ok, %{r: red, g: green, b: blue, alpha: alpha}} ->
+        grey = two_hex_digits(trunc((0.2126 * red + 0.7152 * green + 0.0722 * blue) * 255))
+        "#" <> grey <> grey <> grey <> two_hex_digits(round((alpha || 1.0) * 255))
+
+      {:error, _reason} ->
+        color
     end
   end
 
@@ -542,9 +579,6 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # requested size, cropping the excess.
   defp ensure_resize(nil), do: %Ops.Resize{fit: :cover}
   defp ensure_resize(%Ops.Resize{} = resize), do: resize
-
-  defp ensure_adjust(nil), do: %Ops.Adjust{}
-  defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
 
   # Degrees as an unsigned integer or decimal: ImageKit writes the sign
   # as an `N` prefix, never `-`.
@@ -1249,8 +1283,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp apply_effect(grayscale, _, acc) when grayscale in ~w(grayscale greyscale) do
-    adjust = ensure_adjust(acc.adjust) |> Map.put(:saturation, 0.0)
-    {:ok, %{acc | adjust: adjust}}
+    {:ok, %{acc | adjust: %Ops.Adjust{method: :encoded, saturation: 0.0}}}
   end
 
   # ImageKit `e-retouch` maps to `Image.enhance/2`. The hosted

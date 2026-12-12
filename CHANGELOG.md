@@ -70,6 +70,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * A URL with many stages or layers, or a few costly effects on a transparent image, no longer ends the Erlang VM. The image is computed into memory every few steps, or refused with a 413 if it is over `:max_pixels`.
 
+* Cloudinary `e_grayscale` and ImageKit `e-grayscale` give the same grey as the live CDNs, and ImageKit's grey includes the border and the padding.
+
+* Cloudinary `b_` fills the corners that `a_` leaves around an opaque image before the effect of the component, as on the live CDN.
+
 * Cloudinary `g_auto`, `g_face` and `g_xy_center` with a size and a crop mode that does not crop, and `c_fill_pad` without `g_auto`, are a 400, as on the live CDN.
 
 * Cloudinary `e_replace_color` shifts the colour and keeps the shading, as on the live CDN, instead of painting one flat colour. With no source colour it replaces a prominent one of the image.

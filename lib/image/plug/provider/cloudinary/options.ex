@@ -19,8 +19,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   * Effects: `b_` (background), `e_blur:`, `e_sharpen:`,
     `e_brightness:`, `e_contrast:`, `e_saturation:`, `e_gamma:`.
 
-  * Geometry: `a_` (rotate by any angle), `e_grayscale` (treated
-    as `Adjust{saturation: 0.0}`), `bo_` (border `bo_<W>px_solid_<color>`),
+  * Geometry: `a_` (rotate by any angle), `e_grayscale`, `bo_` (border `bo_<W>px_solid_<color>`),
     `e_trim[:<tolerance>][:<colour>]`.
 
   * Overlays: `l_<public-id>` (single-layer base form).
@@ -383,7 +382,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       |> Enum.map(fn {stage, scale} ->
         stage
         |> order_rotation()
-        |> pad_background()
+        |> spread_background()
         |> finish_stage(scale)
         |> stage_ops()
       end)
@@ -507,11 +506,26 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     %{resize | dpr: dpr}
   end
 
-  # `b_` also colours the padding of `c_pad`, `c_lpad` and `c_mpad`.
-  # Without it Cloudinary pads with transparency, which the encoder
-  # flattens onto white for a JPEG.
-  defp pad_background(acc) do
-    %{acc | resize: Ops.Resize.put_background(acc.resize, background_color(acc))}
+  # `b_` also colours the padding of `c_pad`, `c_lpad` and `c_mpad`, and the
+  # corners that `a_` leaves around an opaque image, both before the effect of
+  # the component. Without it Cloudinary pads with transparency, which the
+  # encoder flattens onto white for a JPEG.
+  defp spread_background(acc) do
+    color = background_color(acc)
+
+    %{
+      acc
+      | resize: Ops.Resize.put_background(acc.resize, color),
+        appended: Enum.map(acc.appended, &colour_corners(&1, color))
+    }
+  end
+
+  defp colour_corners(%Ops.Rotate{} = rotate, color) when is_binary(color) do
+    %{rotate | opaque_corners: color}
+  end
+
+  defp colour_corners(op, _color) do
+    op
   end
 
   defp background_color(acc) do
@@ -1127,7 +1141,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp apply_effect(grayscale, _, acc) when grayscale in ~w(grayscale greyscale) do
-    {:ok, %{acc | adjust: %Ops.Adjust{saturation: 0.0}}}
+    {:ok, %{acc | adjust: %Ops.Adjust{method: :luma, saturation: 0.0}}}
   end
 
   # Cloudinary `e_replace_color:<to>[:<tolerance>[:<from>]]`. `<from>` is a

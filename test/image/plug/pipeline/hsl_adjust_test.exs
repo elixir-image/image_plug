@@ -49,6 +49,24 @@ defmodule Image.Plug.Pipeline.HslAdjustTest do
     end
   end
 
+  # What `e_grayscale` makes of one colour, measured on res.cloudinary.com,
+  # 2026-12-12.
+  test ":luma has the grey that Cloudinary gives" do
+    for {color, grey} <- [{[255, 0, 0], 54}, {[209, 58, 33], 88}, {[154, 195, 228], 189}] do
+      assert_close(adjusted(color, method: :luma, saturation: 0.0), [grey, grey, grey], 1)
+    end
+  end
+
+  test ":luma mixes the colour with its grey, and leaves the rest to :hsl" do
+    color = [40, 100, 200]
+    assert adjusted(color, method: :luma) == color
+    assert adjusted(color, method: :luma, saturation: 0.5) == [67, 97, 147]
+
+    for strengths <- [[brightness: 1.2], [contrast: 1.5], [gamma: 0.7]] do
+      assert adjusted(color, [method: :luma] ++ strengths) == adjusted(color, strengths)
+    end
+  end
+
   test "changes no colour when every strength is 1.0" do
     for color <- [[0, 0, 0], [255, 255, 255], [10, 100, 200], [255, 0, 0]] do
       assert adjusted(color, []) == color

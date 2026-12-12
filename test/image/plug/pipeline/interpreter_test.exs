@@ -1640,6 +1640,16 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   describe "Rotate corners" do
+    test "opaque_corners colours those of an image without transparency only" do
+      op = %Ops.Rotate{angle: 45, opaque_corners: "red"}
+
+      for {color, corner} <- [{[0, 0, 255], [255, 0, 0, 255]}, {[0, 0, 255, 255], [0, 0, 0, 0]}] do
+        image = Image.new!(40, 40, color: color)
+        assert {:ok, rotated} = Interpreter.execute(%Pipeline{ops: [op]}, image)
+        assert Image.get_pixel!(rotated, 0, 0) == corner
+      end
+    end
+
     test "jpeg_corners colours them only when the output is JPEG" do
       image = Image.new!(40, 40, color: [0, 0, 255])
       op = %Ops.Rotate{angle: 45, jpeg_corners: "white"}

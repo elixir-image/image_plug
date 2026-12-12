@@ -348,8 +348,15 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
-    test "e_grayscale sets adjust.saturation to 0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: +0.0}]}} =
+    test "b_ colours the corners of an opaque image as well" do
+      assert {:ok, %Pipeline{ops: [%Ops.Rotate{opaque_corners: "#ff0000"}, %Ops.Background{}]}} =
+               Options.parse("b_rgb:ff0000,a_20")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Rotate{opaque_corners: nil}]}} = Options.parse("a_20")
+    end
+
+    test "e_grayscale is a grey of the luma" do
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{method: :luma, saturation: +0.0}]}} =
                Options.parse("e_grayscale")
     end
 

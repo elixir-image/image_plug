@@ -21,6 +21,7 @@ defmodule Image.Plug.Pipeline.ColorProfile do
   """
 
   alias Image.ICCProfile
+  alias Vix.Vips.Operation
 
   @doc """
   Brings an image to the colours that a pipeline works in.
@@ -65,6 +66,43 @@ defmodule Image.Plug.Pipeline.ColorProfile do
 
       true ->
         Image.to_colorspace(image, colorspace)
+    end
+  end
+
+  @doc """
+  Takes the values of an image as sRGB, whatever its profile is.
+
+  No pixel changes. An image without a profile is in sRGB already.
+
+  ### Arguments
+
+  * `image` is a `t:Vix.Vips.Image.t/0`.
+
+  ### Returns
+
+  * `{:ok, image}`, with the sRGB profile in place of one the colours depend
+    on, or
+
+  * `{:error, reason}`.
+
+  ### Example
+
+      iex> image = Image.new!(1, 1, color: [200, 50, 20])
+      iex> {:ok, wide} = Image.to_colorspace(image, :p3, [])
+      iex> {:ok, assumed} = Image.Plug.Pipeline.ColorProfile.assume_srgb(wide)
+      iex> {Image.get_pixel!(assumed, 0, 0) == Image.get_pixel!(wide, 0, 0),
+      ...>  Image.ICCProfile.required?(assumed)}
+      {true, false}
+
+  """
+  @spec assume_srgb(Vix.Vips.Image.t()) :: {:ok, Vix.Vips.Image.t()} | {:error, term()}
+  def assume_srgb(%Vix.Vips.Image{} = image) do
+    if ICCProfile.required?(image) do
+      with {:ok, profile} <- Operation.profile_load("srgb") do
+        ICCProfile.put(image, profile)
+      end
+    else
+      {:ok, image}
     end
   end
 end

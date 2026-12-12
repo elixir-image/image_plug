@@ -84,7 +84,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `e-sharpen-<n>` | ✅ | `1..10` is a sigma of `n`, as on the live CDN. `e-sharpen` alone, and any level over `10`, sharpen mildly, as they do there. |
 | `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ✅ | An unsharp mask with all four values, as on the live CDN. A radius of `0` is as far as the Gaussian reaches. Values left out are `1`, `1`, `2` and `0.004`. |
 | `o-<n>` | ✅ | Opacity as a percentage, 0 to 100. `bg-` does not fill behind it. A value over 100 is refused; ImageKit reads it on another scale. |
-| `e-grayscale` / `e-greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
+| `e-grayscale` / `e-greyscale` | ✅ | `Adjust{method: :encoded, saturation: 0.0}`, the same grey as the live CDN, also for the border and the padding. |
 | `e-contrast` | ✅ | Stretches the lightness to the full range, with the darkest and the lightest 1% of the pixels cut off, as on the live CDN. A value after it makes no difference. |
 | `e-shadow` / `e-shadow-bl-<n>_st-<n>_x-<n>_y-<n>_c-<hex>` | ✅ | Wraps `Image.drop_shadow/2`. Each component is optional; defaults: `bl=10` (sigma 5.0), `st=50`, `x=0`, `y=10`, `c=000000`. `x` and `y` run from -100 to 100, with `N5` (or `-5`) for -5. ImageKit's `bl` is doubled by libvips' Gaussian sigma convention (`sigma = bl / 2`). |
 | `e-gradient` | ❌ | Needs a gradient overlay helper — returns `:unsupported_option`. |

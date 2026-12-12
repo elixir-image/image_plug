@@ -225,8 +225,37 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "e-grayscale sets adjust.saturation to 0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: +0.0}]}} =
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{method: :encoded, saturation: +0.0}]}} =
                Options.parse("e-grayscale")
+    end
+
+    # Measured on ik.imagekit.io, 2026-12-12: red is 54, green 182, blue 18
+    # and 8040C0 is 86.
+    test "e-grayscale makes the border and the padding of its stage grey" do
+      for {color, grey} <- [
+            {"FF0000", "#363636FF"},
+            {"green", "#5B5B5BFF"},
+            {"00FF00", "#B6B6B6FF"},
+            {"0000FF", "#121212FF"},
+            {"8040C0", "#565656FF"},
+            {"FF000050", "#36363680"}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^grey}, %Ops.Adjust{}]}} =
+                 Options.parse("b-5_#{color},e-grayscale")
+
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{background: ^grey} | _]}} =
+                 Options.parse("w-9,h-9,cm-pad_resize,bg-#{color},e-grayscale")
+      end
+    end
+
+    test "e-grayscale leaves the colours that it is drawn over to the picture" do
+      assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#FF0000"}, %Ops.Adjust{}]}} =
+               Options.parse("bg-FF0000,e-grayscale")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Border{color: "#FF0000"}, %Ops.Stage{}, %Ops.Adjust{}]}} =
+               Options.parse("b-5_FF0000:e-grayscale")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Border{color: "#FF0000"}]}} = Options.parse("b-5_FF0000")
     end
 
     test "e-contrast stretches the lightness, and a value makes no difference" do

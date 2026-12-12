@@ -8,7 +8,9 @@ defmodule Image.Plug.Pipeline.Ops.Rotate do
   to hold the rotated image and leaves its corners transparent.
   `:jpeg_corners` is the colour they have instead in JPEG output, or
   `nil` for the `:matte` of `Image.Plug.Pipeline.Ops.Format`, which
-  every other transparent pixel takes.
+  every other transparent pixel takes. `:opaque_corners` is the colour the
+  corners of an image without transparency have in any output, as with
+  Cloudinary's `b_`.
 
   With `zoom: true` the rotated image is instead cropped to the largest
   centred rectangle of the original's aspect ratio that it fills, and
@@ -42,9 +44,15 @@ defmodule Image.Plug.Pipeline.Ops.Rotate do
           angle: number(),
           zoom: boolean(),
           before_resize: boolean(),
-          jpeg_corners: nil | String.t()
+          jpeg_corners: nil | String.t(),
+          opaque_corners: nil | String.t()
         }
-  defstruct angle: 0, zoom: false, before_resize: false, jpeg_corners: nil
+
+  defstruct angle: 0,
+            zoom: false,
+            before_resize: false,
+            jpeg_corners: nil,
+            opaque_corners: nil
 
   @doc """
   Normalises an angle in degrees to the range `0` up to (not including)

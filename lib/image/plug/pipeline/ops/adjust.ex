@@ -13,7 +13,8 @@ defmodule Image.Plug.Pipeline.Ops.Adjust do
     CDN, which work on the pixel values as they are stored: `:encoded` is
     Cloudflare's (see `Image.Plug.Pipeline.EncodedAdjust`), `:display_p3`
     is imgix's (see `Image.Plug.Pipeline.DisplayP3Adjust`) and `:hsl` is
-    Cloudinary's (see `Image.Plug.Pipeline.HslAdjust`).
+    Cloudinary's (see `Image.Plug.Pipeline.HslAdjust`). `:luma` is `:hsl`
+    with the saturation of Cloudinary's `e_grayscale`.
 
   """
 
@@ -22,7 +23,7 @@ defmodule Image.Plug.Pipeline.Ops.Adjust do
           contrast: float(),
           gamma: float(),
           saturation: float(),
-          method: :perceptual | :encoded | :display_p3 | :hsl
+          method: :perceptual | :encoded | :display_p3 | :hsl | :luma
         }
 
   defstruct brightness: 1.0,

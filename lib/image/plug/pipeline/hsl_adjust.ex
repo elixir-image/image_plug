@@ -1,7 +1,7 @@
 defmodule Image.Plug.Pipeline.HslAdjust do
   @moduledoc """
-  Applies an `Image.Plug.Pipeline.Ops.Adjust` whose `:method` is `:hsl`, the
-  way Cloudinary does.
+  Applies an `Image.Plug.Pipeline.Ops.Adjust` whose `:method` is `:hsl` or
+  `:luma`, the way Cloudinary does.
 
   All four work on the pixel values as they are stored. Cloudinary applies
   one of them to a component; an op that has several applies them in this
@@ -19,6 +19,10 @@ defmodule Image.Plug.Pipeline.HslAdjust do
 
   * gamma is `v ** (1 / gamma)`, for a gamma of `0.5` to `2.5`.
 
+  With `:luma` the saturation mixes the colour with its luma, which is
+  `0.2126 * red + 0.7152 * green + 0.0722 * blue`. `0.0` is that grey, the one
+  of `e_grayscale`.
+
   The formulas were fitted to the output of the live CDN.
 
   """
@@ -32,6 +36,9 @@ defmodule Image.Plug.Pipeline.HslAdjust do
   @most_contrast 2.0
   @least_gamma 0.5
   @most_gamma 2.5
+
+  # The share of each channel in the luma.
+  @luma [[0.2126, 0.7152, 0.0722]]
 
   # How steep the sigmoid is in the middle, at a contrast of 2.0.
   @steepness 10
@@ -68,9 +75,25 @@ defmodule Image.Plug.Pipeline.HslAdjust do
     end)
   end
 
+  defp adjust_bands(image, %{method: :luma, saturation: saturation} = adjust)
+       when saturation != 1.0 do
+    with {:ok, mixed} <- mix_with_luma(image, saturation) do
+      adjust_bands(mixed, %{adjust | saturation: 1.0})
+    end
+  end
+
   defp adjust_bands(image, adjust) do
     with {:ok, modulated} <- modulate(image, adjust.brightness, adjust.saturation) do
       curve(modulated, adjust.contrast, adjust.gamma)
+    end
+  end
+
+  defp mix_with_luma(image, saturation) do
+    use Image.Math
+
+    with {:ok, matrix} <- Vimage.new_matrix_from_array(3, 1, @luma),
+         {:ok, luma} <- Operation.recomb(image, matrix) do
+      round_to_bytes((image - luma) * saturation + luma)
     end
   end
 

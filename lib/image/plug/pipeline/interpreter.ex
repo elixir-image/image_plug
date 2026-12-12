@@ -247,7 +247,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp apply_op(%Ops.Rotate{angle: angle} = rotate, image, options) do
-    corners = corner_color(rotate, Keyword.get(options, :output_format))
+    corners = corner_color(rotate, image, Keyword.get(options, :output_format))
     rotate(image, angle, {:corners, corners})
   end
 
@@ -715,6 +715,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
     image
     |> HslAdjust.apply(adjust)
     |> adjusted()
+  end
+
+  # A grey has no use for the profile of the colours, and Cloudinary drops it.
+  defp do_adjust(%Ops.Adjust{method: :luma} = adjust, image) do
+    with {:ok, adjusted} <- adjusted(HslAdjust.apply(image, adjust)) do
+      if adjust.saturation == 0.0 do
+        adjusted(ColorProfile.assume_srgb(adjusted))
+      else
+        {:ok, adjusted}
+      end
+    end
   end
 
   defp do_adjust(adjust, image) do
@@ -2236,12 +2247,20 @@ defmodule Image.Plug.Pipeline.Interpreter do
     Image.rotate(image, angle)
   end
 
-  defp corner_color(%Ops.Rotate{jpeg_corners: color}, format)
+  defp corner_color(%Ops.Rotate{jpeg_corners: color}, _image, format)
        when is_binary(color) and format in [:jpeg, :baseline_jpeg] do
     color
   end
 
-  defp corner_color(_rotate, _format) do
+  defp corner_color(%Ops.Rotate{opaque_corners: color}, image, _format) when is_binary(color) do
+    if Image.has_alpha?(image) do
+      :transparent
+    else
+      color
+    end
+  end
+
+  defp corner_color(_rotate, _image, _format) do
     :transparent
   end
 

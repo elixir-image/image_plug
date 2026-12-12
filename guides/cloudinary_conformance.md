@@ -94,7 +94,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `e_saturation:<n>` | ✅ | Multiplies the saturation of the colour in HSL by `1 + n/100`. `e_saturation` alone is `80`. |
 | `e_contrast:<n>` | ✅ | A sigmoid around the middle of each channel, described below. `-100..100`, and a number outside is the nearest end. The `level_<n>;type_<type>` form is not supported. |
 | `e_gamma:<n>` | ✅ | `v ** (1 / (1 + n/100))` for a channel `v` from 0 to 1. `-50..150`, and a number outside is the nearest end. |
-| `e_grayscale` / `e_greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
+| `e_grayscale` / `e_greyscale` | ✅ | `Adjust{method: :luma, saturation: 0.0}`, the same grey as the live CDN. A colour profile is dropped, as there. |
 | `e_sepia` / `e_sepia:<n>` | ✅ | `<n>` is `0..100` strength percentage (default `100`). Wraps `Image.sepia/2`. |
 | `e_vignette` / `e_vignette:<n>` | ✅ | `0..100`, default 20; a number outside is the nearest end. Fades the image to transparency (white in a JPEG) along an ellipse inset by a tenth of each side, with a Gaussian edge of sigma `n / 2`, within about a level of the live CDN from `20` up. Cloudinary also makes what was already transparent show its hidden colour; we keep it transparent. |
 | `e_pixelate` / `e_pixelate:<n>` | ✅ | `<n>` is the block size in pixels, up to `200` and multiplied by `dpr_`, as on the live CDN. `0` and below do nothing. Without a value a block is a tenth of the square root of the image's area, and at least `10`. Wraps `Image.pixelate/2`. |
@@ -111,7 +111,7 @@ The contrast is `(s(v) - s(0)) / (s(1) - s(0))` for a channel `v` from 0 to 1, w
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `a_<n>` | ✅ | Any whole angle, clockwise; a dot separates angles that are added, so `a_22.5` is 27 degrees, as on the live CDN; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG. |
+| `a_<n>` | ✅ | Any whole angle, clockwise; a dot separates angles that are added, so `a_22.5` is 27 degrees, as on the live CDN; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG, or the colour of `b_`. |
 | `a_ignore` | ✅ | Keeps the pixels as stored. Without it the image is turned upright from its EXIF orientation, as Cloudinary does by default. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
 | `bo_<W>px_solid_<color>` | ✅ | Uniform-width border in the colours of `b_`, or `transparent`, added around the image after its effects and scaled by `dpr_`, as on the live CDN. A translucent colour keeps its opacity, and the border follows the corners of `r_`, at the live radius. Cloudinary leaves a faint translucent line between the border and a rounded corner; we do not. Per-side border not supported in Cloudinary's grammar. A fraction in `<W>` is dropped, and an odd pixel from a decimal `dpr_` goes to the left and top. |

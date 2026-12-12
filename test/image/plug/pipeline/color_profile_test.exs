@@ -43,6 +43,18 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
     end
   end
 
+  describe "e_grayscale of Cloudinary" do
+    # As the live CDN does: the grey of the stored values, without a profile.
+    test "takes the stored values and drops the profile" do
+      op = %Ops.Adjust{method: :luma, saturation: 0.0}
+      pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: :keep}}
+      assert {:ok, grey} = Interpreter.execute(pipeline, wide(@red))
+
+      refute ICCProfile.required?(grey)
+      assert_close(Image.get_pixel!(grey, 0, 0), [87, 87, 87], 1)
+    end
+  end
+
   describe "prepare/2" do
     test "converts an image with a profile of its own to sRGB" do
       image = wide(@red)
