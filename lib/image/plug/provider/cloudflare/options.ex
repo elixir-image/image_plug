@@ -107,6 +107,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # `background=rgb(255,0,0)`.
   @entry_regex ~r/(?:[^,(]++|\([^()]*+\)|\()++/
 
+  # The largest brightness, contrast, gamma or saturation.
+  @strongest 255.0
+
   @metadata_atoms %{
     "copyright" => :copyright,
     "keep" => :keep,
@@ -386,7 +389,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     do: {:error, invalid("background", value)}
 
   defp apply_entry("blur", value, acc, _strict?) do
-    with {:ok, float} <- parse_non_neg_float("blur", value) do
+    with {:ok, float} <- parse_effect("blur", value, 0.0) do
       sigma = blur_to_sigma(float)
       op = %Ops.Blur{sigma: sigma}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
@@ -394,38 +397,26 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp apply_entry("sharpen", value, acc, _strict?) do
-    with {:ok, float} <- parse_non_neg_float("sharpen", value) do
+    with {:ok, float} <- parse_effect("sharpen", value, 0.0) do
       op = %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: min(float, 10.0)}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 
   defp apply_entry("brightness", value, acc, _strict?) do
-    with {:ok, float} <- parse_non_neg_float("brightness", value) do
-      adjust = ensure_adjust(acc.adjust) |> Map.put(:brightness, float)
-      {:ok, %{acc | adjust: adjust}}
-    end
+    put_strength(acc, :brightness, value, "brightness")
   end
 
   defp apply_entry("contrast", value, acc, _strict?) do
-    with {:ok, float} <- parse_non_neg_float("contrast", value) do
-      adjust = ensure_adjust(acc.adjust) |> Map.put(:contrast, float)
-      {:ok, %{acc | adjust: adjust}}
-    end
+    put_strength(acc, :contrast, value, "contrast")
   end
 
   defp apply_entry("gamma", value, acc, _strict?) do
-    with {:ok, float} <- parse_non_neg_float("gamma", value) do
-      adjust = ensure_adjust(acc.adjust) |> Map.put(:gamma, float)
-      {:ok, %{acc | adjust: adjust}}
-    end
+    put_strength(acc, :gamma, value, "gamma")
   end
 
   defp apply_entry("saturation", value, acc, _strict?) do
-    with {:ok, float} <- parse_non_neg_float("saturation", value) do
-      adjust = ensure_adjust(acc.adjust) |> Map.put(:saturation, float)
-      {:ok, %{acc | adjust: adjust}}
-    end
+    put_strength(acc, :saturation, value, "saturation")
   end
 
   # Geometry family --------------------------------------------------
@@ -514,9 +505,15 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     {:error, invalid(key, value)}
   end
 
-  # Cloudflare keeps `dpr` between 1 and 3.
+  # Cloudflare keeps `dpr` between 1 and 3. No number is 1.
+  defp parse_density("") do
+    {:ok, 1}
+  end
+
   defp parse_density(value) when is_binary(value) do
-    case Number.parse(value) do
+    number = plain_number(value)
+
+    case Number.parse(number) do
       {:ok, number} -> {:ok, number |> max(1) |> min(3)}
       :error -> {:error, invalid("dpr", value)}
     end
@@ -545,13 +542,23 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp parse_non_neg_integer(key, value), do: {:error, invalid(key, value)}
 
   defp parse_non_neg_float(key, value) when is_binary(value) do
-    case Number.parse_float(value) do
+    number = plain_number(value)
+
+    case Number.parse_float(number) do
       {float, ""} when float >= 0.0 -> {:ok, float}
       _ -> {:error, invalid(key, value)}
     end
   end
 
   defp parse_non_neg_float(key, value), do: {:error, invalid(key, value)}
+
+  # Cloudflare takes spaces around a number, and one that starts or ends
+  # with its decimal point.
+  defp plain_number(value) do
+    trimmed = String.trim(value)
+    started = Regex.replace(~r/\A(\+?)\.(?=\d)/, trimmed, "\\g{1}0.")
+    Regex.replace(~r/(\d)\.\z/, started, "\\g{1}")
+  end
 
   # Cloudflare's default `fit` is `scale-down`: within the requested
   # size, never enlarged.
@@ -561,8 +568,49 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp ensure_resize(%Ops.Resize{} = resize), do: resize
 
-  defp ensure_adjust(nil), do: %Ops.Adjust{}
-  defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
+  defp put_strength(acc, field, value, key) do
+    with {:ok, strength} <- parse_strength(field, key, value) do
+      adjust = acc.adjust || %Ops.Adjust{method: :encoded}
+      {:ok, %{acc | adjust: Map.put(adjust, field, strength)}}
+    end
+  end
+
+  # Cloudflare takes a multiplier up to 255. A 0 changes nothing, except
+  # for the saturation.
+  defp parse_strength(field, key, value) do
+    with {:ok, float} <- parse_effect(key, value, 1.0) do
+      strength(field, key, value, float)
+    end
+  end
+
+  # An effect with no number, or with `NaN`, changes nothing on Cloudflare.
+  defp parse_effect(key, value, unchanged) when is_binary(value) do
+    if String.trim(value) in ["", "NaN"] do
+      {:ok, unchanged}
+    else
+      parse_non_neg_float(key, value)
+    end
+  end
+
+  defp parse_effect(key, value, _unchanged) do
+    {:error, invalid(key, value)}
+  end
+
+  defp strength(_field, key, value, float) when float > @strongest do
+    {:error, invalid(key, value)}
+  end
+
+  defp strength(:saturation, _key, _value, float) do
+    {:ok, float}
+  end
+
+  defp strength(_field, _key, _value, float) when float == 0.0 do
+    {:ok, 1.0}
+  end
+
+  defp strength(_field, _key, _value, float) do
+    {:ok, float}
+  end
 
   defp replace_or_append(appended, %module{} = op) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do

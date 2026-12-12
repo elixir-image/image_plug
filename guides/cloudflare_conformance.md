@@ -67,10 +67,14 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 | `background` | ✅ | Hex (`#rgb`/`#rrggbb`), CSS name, or `rgb()`, `rgba()`, `hsl()` and `hsla()` with commas, escaped (`%2C`) or not. As an extension, the other CSS forms Cloudflare refuses, such as `#rrggbbaa` and `rgb(255 0 0)`, work too. Fills transparency, and the padding of `fit=pad`, which is white without it. |
 | `blur` | ✅ | `0..250`, rounded to a whole radius as Cloudflare does. Cloudflare blurs with a triangular kernel of radius `N`; a Gaussian of the same spread, sigma `sqrt(N(N + 2)) / 2`, stands in for it and differs by under 1.2 levels in 255 from the live CDN. Larger values clamp to 250. |
 | `sharpen` | ✅ | `0..10`, decimals allowed: that many times the difference between a pixel and the average of the 3×3 pixels around it, as on the live CDN. |
-| `brightness` | ✅ | Multiplier; 1.0 is a no-op. |
-| `contrast` | ✅ | Multiplier. |
-| `gamma` | ✅ | Multiplier. Routed via `Vix.Vips.Operation.gamma/2` since the `Image` library doesn't expose a top-level helper. |
-| `saturation` | ✅ | Multiplier. |
+| `brightness` | ✅ | `0..255`. Multiplies the stored value `v` (0 to 255): `v * brightness`. `0` changes nothing, as on Cloudflare, so use `0.001` for black. |
+| `contrast` | ✅ | `0..255`. `(v - 127.5) * contrast + 127.5`. `0` changes nothing, so use `0.001` for grey. |
+| `gamma` | ✅ | `0..255`. `255 * (v / 255) ** (1 / gamma)`, so more than `1` is lighter. `0` changes nothing. |
+| `saturation` | ✅ | `0..255`. Below `1` a mix, in linear light, with the grey of the same luminance; `0` is that grey. Above `1` a boost of the Okhsl saturation, described below. |
+
+`gamma` applies first, then `brightness`, `contrast` and `saturation`, whatever their order in the URL. A value is clipped after the contrast, not between the brightness and the contrast. A value over `255` is a 400, and an empty one changes nothing.
+
+A `saturation` over `1` turns the Okhsl saturation `s` of a pixel into `1 - (1 - s) ** (2 * saturation - 1)`. Over `2.5` the exponent stays at `4` and `(saturation - 2.5) * 2 / 3` is added, up to `1`. The lightness and the hue are kept. These formulas were measured on the live CDN in December 2026 and come within 0.4 of a level in 255 of it on average. Cloudflare also tints pure greys over `2.5`, from its own rounding errors; here they stay grey. Images with transparency were not measured.
 
 ### Geometry
 

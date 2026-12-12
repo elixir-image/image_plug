@@ -10,7 +10,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   """
 
   alias Image.Plug.{Error, Pipeline, SourceFormat}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.{EncodedAdjust, Ops}
 
   # libvips' largest coordinate, which it uses itself for the side of a
   # thumbnail box that is not constrained.
@@ -644,6 +644,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp blur_options(%Ops.Blur{mask: :full, sigma: sigma}) do
     [sigma: sigma, min_amplitude: 0.01, precision: :float]
+  end
+
+  defp do_adjust(%Ops.Adjust{method: :encoded} = adjust, image) do
+    case EncodedAdjust.apply(image, adjust) do
+      {:ok, _adjusted} = success -> success
+      {:error, reason} -> {:error, op_error("adjust", reason)}
+    end
   end
 
   defp do_adjust(adjust, image) do

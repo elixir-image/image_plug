@@ -42,6 +42,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.Pipeline.Ops.Equalize` stretches the lightness of an image to the full range.
 
+* `Image.Plug.Pipeline.Ops.Adjust` gains `:method`. `:encoded` applies the strengths to the stored values, as Cloudflare does.
+
 ### Changed
 
 * The middle of a centred crop with an odd margin rounds up, as on ImageKit and Cloudflare, so the crop can move by a pixel.
@@ -59,6 +61,12 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* Cloudflare `brightness` is `v * N`, `contrast` `(v - 127.5) * N + 127.5` and `saturation` a linear mix or an Okhsl boost, as on the live CDN. They were up to 150 levels off.
+
+* Cloudflare `brightness`, `contrast` and `gamma` of `0` change nothing, and one of these or a `saturation` over `255` is a 400, as on the live CDN. A `gamma` of `0` or over 1000 was a 500.
+
+* Cloudflare effects and `dpr` take an empty value, spaces around the number and a bare decimal point, such as `brightness=.9`, as on the live CDN.
 
 * ImageKit's `e-contrast` stretches the lightness from its 1% and 99% points to the full range, as on the live CDN, instead of raising the contrast by 1.1.
 

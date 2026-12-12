@@ -204,12 +204,23 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     end
 
     test "may be a decimal, and is kept between 1 and 3" do
-      for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.5", 1}, {"0", 1}, {"3.5", 3}, {"9", 3}] do
+      for {value, dpr} <- [
+            {"1.5", 1.5},
+            {"2.0", 2},
+            {"0.5", 1},
+            {"0", 1},
+            {"3.5", 3},
+            {"9", 3},
+            {"2.", 2},
+            {" 2", 2},
+            {".5", 1},
+            {"", 1}
+          ] do
         assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}], output: %Ops.Format{dpr: ^dpr}}} =
                  Options.parse("width=100,dpr=" <> value)
       end
 
-      for value <- ["", "abc", "1e1", "1.5.5"] do
+      for value <- ["abc", "1e1", "1.5.5"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("width=100,dpr=" <> value)
       end
     end
@@ -437,6 +448,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
               %Pipeline{
                 ops: [
                   %Ops.Adjust{
+                    method: :encoded,
                     brightness: +1.2,
                     contrast: +0.9,
                     gamma: +1.1,
@@ -445,6 +457,56 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
                 ]
               }} =
                Options.parse("brightness=1.2,contrast=0.9,gamma=1.1,saturation=0.5")
+    end
+
+    # Measured on developers.cloudflare.com, 2026-12-12.
+    test "a brightness, contrast or gamma of 0 changes nothing" do
+      for option <- ["brightness", "contrast", "gamma"], value <- ["0", "0.0", "", "NaN", "1"] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("#{option}=#{value}")
+        assert op == %Ops.Adjust{method: :encoded}
+      end
+    end
+
+    test "a saturation of 0 is the grey image" do
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: saturation}]}} =
+               Options.parse("saturation=0")
+
+      assert saturation == 0.0
+
+      for value <- ["", "NaN", "1"] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("saturation=" <> value)
+        assert op == %Ops.Adjust{method: :encoded}
+      end
+    end
+
+    test "brightness, contrast, gamma and saturation go up to 255" do
+      for option <- ["brightness", "contrast", "gamma", "saturation"] do
+        assert {:ok, %Pipeline{ops: [%Ops.Adjust{}]}} = Options.parse("#{option}=255")
+
+        for value <- ["255.1", "1000", "1e300", "Infinity"] do
+          assert {:error, %Error{tag: :invalid_option}} = Options.parse("#{option}=#{value}")
+        end
+      end
+    end
+
+    test "an effect takes a number with spaces around it, or with a bare decimal point" do
+      for {value, number} <- [
+            {".5", 0.5},
+            {"+.5", 0.5},
+            {"2.", 2.0},
+            {" 1.5", 1.5},
+            {"1.5 ", 1.5}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Adjust{brightness: ^number}]}} =
+                 Options.parse("brightness=" <> value)
+
+        assert {:ok, %Pipeline{ops: [%Ops.Sharpen{amount: ^number}]}} =
+                 Options.parse("sharpen=" <> value)
+      end
+
+      for option <- ["blur", "sharpen"], value <- ["", "NaN"] do
+        assert Options.parse("#{option}=#{value}") == Options.parse("#{option}=0")
+      end
     end
   end
 
@@ -549,7 +611,8 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
   describe "decimal options" do
     test "a decimal option refuses a negative number and one with text after it" do
-      for option <- ["brightness", "contrast", "gamma", "saturation"], value <- ["-1", "1x"] do
+      for option <- ["brightness", "contrast", "gamma", "saturation"],
+          value <- ["-1", "1x", ".", "0x10", "1.5.5"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("#{option}=#{value}")
       end
     end

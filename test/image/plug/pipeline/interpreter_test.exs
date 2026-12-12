@@ -167,6 +167,21 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     assert {:ok, _adjusted} = Interpreter.execute(pipeline, image)
   end
 
+  test "Adjust has the strengths of Cloudflare for a Cloudflare URL" do
+    for {options, expected} <- [
+          {"brightness=1.5", [15, 150, 255]},
+          {"contrast=1.5", [0, 86, 236]},
+          {"gamma=2", [50, 160, 226]},
+          {"contrast=0.5,brightness=1.5,gamma=2", [102, 184, 233]},
+          {"brightness=0,contrast=0,gamma=0", [10, 100, 200]}
+        ] do
+      {:ok, parsed} = Image.Plug.Provider.Cloudflare.Options.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, adjusted} = Interpreter.execute(pipeline, Image.new!(4, 4, color: [10, 100, 200]))
+      assert Image.get_pixel!(adjusted, 1, 1) == expected
+    end
+  end
+
   test "Sharpen and Blur run cleanly", %{image: image} do
     pipeline =
       Pipeline.new()
