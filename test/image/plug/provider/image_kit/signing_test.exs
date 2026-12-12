@@ -48,8 +48,49 @@ defmodule Image.Plug.Provider.ImageKit.SigningTest do
       assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(changed, ["k"], now: 0)
     end
 
+    # Digits that are not one after another, or not 10 of them.
+    for value <- ["190000000", "01900000000", "+190000000", "1900000000%0A", "1900000000\n"] do
+      changed = String.replace(url, "ik-t=1900000000", "ik-t=" <> value)
+      assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(changed, ["k"], now: 0)
+    end
+
     # Leaving the expiry out does not make the URL one that never expires.
     without = String.replace(url, "ik-t=1900000000&", "")
     assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(without, ["k"], now: 0)
+  end
+
+  # What is signed is the URL followed directly by the expiry, so the same
+  # signature covers `…w-20` with the expiry `51900000000`.
+  test "a digit cannot be moved between the URL and its expiry" do
+    for expiry <- [1000, 190_000_000, 1_900_000_000, 9_999_999_999, 51_900_000_000, -5],
+        path <- ["/demo/cat.jpg?tr=w-2051234567890", "/demo/1234567890", "/demo/cat.jpg?tr=w-205"] do
+      signed = Signing.sign(path, ["k"], expires_at: expiry)
+      [_, written, signature] = Regex.run(~r/[?&]ik-t=(\d+)&ik-s=(\w+)$/, signed)
+      assert String.length(written) == 10
+      assert Signing.verify(signed, ["k"], now: 0) == :ok
+
+      text = path <> written
+
+      for length <- 1..20, length != 10 do
+        {url, moved} = String.split_at(text, -length)
+        forged = append(url, "ik-t=#{moved}&ik-s=#{signature}")
+        assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(forged, ["k"], now: 0)
+      end
+    end
+  end
+
+  defp append(url, query) do
+    if String.contains?(url, "?") do
+      url <> "&" <> query
+    else
+      url <> "?" <> query
+    end
+  end
+
+  test "a time that does not have 10 digits is still refused once past" do
+    url = Signing.sign("/demo/cat.jpg", ["k"], expires_at: 1000)
+    assert url =~ "ik-t=0000001000&"
+    assert Signing.verify(url, ["k"], now: 1000) == :ok
+    assert {:error, %Error{tag: :signature_expired}} = Signing.verify(url, ["k"], now: 1001)
   end
 end

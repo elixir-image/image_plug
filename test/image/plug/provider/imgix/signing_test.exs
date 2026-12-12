@@ -40,4 +40,18 @@ defmodule Image.Plug.Provider.Imgix.SigningTest do
     never = Signing.sign("/cat.jpg?expires=never", ["k"])
     assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(never, ["k"])
   end
+
+  # The MD5 digest of a token and a URL can be carried on over the padding of
+  # the digest by someone who does not know the token.
+  test "parameters cannot be added to a signed URL without the token" do
+    padding = <<0x80, 0::size(25)-unit(8), 240::little-64>>
+    forged = "/cat.jpg?w=100" <> padding <> "&w=4000"
+    signature = "461e24d6cdf5aaf93d36f612d3f7ecb0"
+
+    assert :crypto.hash(:md5, "secret-token-16c" <> forged) ==
+             Base.decode16!(signature, case: :lower)
+
+    assert {:error, %Error{tag: :invalid_signature}} =
+             Signing.verify(forged <> "&s=" <> signature, ["secret-token-16c"])
+  end
 end

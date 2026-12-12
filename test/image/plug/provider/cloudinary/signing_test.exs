@@ -17,6 +17,15 @@ defmodule Image.Plug.Provider.Cloudinary.SigningTest do
     "/demo/image/upload/s--kAeQxeWHA_Ut-VoOVcxJm0AMHG35e0I---/c_fit,h_200,w_300/v1234/a/cat.jpg"
   ]
 
+  # The same from the Python SDK 1.48, which escapes more characters than the
+  # Node SDK does. The Ruby SDK escapes as it does.
+  @python_sdk_urls [
+    "/demo/image/upload/s--kmL9Z6PnRPrhxLthCnwZbxAzc630Eztj--/c_fit,h_200,w_300/cat%20%281%29.jpg",
+    "/demo/image/upload/s--UmAKro3pimWc5AUSI8azoMkAiz8rQxSK--/c_fit,h_200,w_300/it%27s%21%2A.jpg",
+    "/demo/image/upload/s--fcJn_kb1-TV5sysfVU2HAtUVP5sQ0BKA--/c_fit,h_200,w_300/a%7Eb.jpg",
+    "/demo/image/upload/s--fw2l1WUrNLyJ5znDfM6RCOZwDrjvNBOb--/c_fit,h_200,w_300/%C3%A9/b%20c%2Bd.jpg"
+  ]
+
   doctest Signing
 
   test "signs and verifies as Cloudinary's SDK does" do
@@ -25,6 +34,23 @@ defmodule Image.Plug.Provider.Cloudinary.SigningTest do
       assert Signing.sign(unsigned, ["b"]) == url
       assert Signing.verify(url, ["b"], required?: true) == :ok
       assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(url, ["other"])
+    end
+  end
+
+  test "verifies what the Python SDK signs, and only for the image it signed" do
+    for url <- @python_sdk_urls do
+      assert Signing.verify(url, ["b"], required?: true) == :ok
+      assert Signing.verify(String.replace(url, "w_300/", "w_300/v12/"), ["b"]) == :ok
+
+      for changed <- [
+            String.replace(url, "w_300", "w_3000"),
+            String.replace(url, ".jpg", ".png"),
+            String.replace(url, "w_300/", "w_300/x/"),
+            String.replace(url, "%2", "%252")
+          ],
+          changed != url do
+        assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(changed, ["b"])
+      end
     end
   end
 

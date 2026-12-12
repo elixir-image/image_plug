@@ -117,7 +117,8 @@ defmodule Image.Plug.Provider.Imgix.Signing do
         :ok
 
       {provided, path_without_sig} ->
-        with :ok <- check_expiry(path_without_sig, now) do
+        with :ok <- check_characters(path_without_sig),
+             :ok <- check_expiry(path_without_sig, now) do
           check_signature(path_without_sig, provided, keys)
         end
     end
@@ -161,6 +162,17 @@ defmodule Image.Plug.Provider.Imgix.Signing do
 
   defp rebuild(path, []), do: path
   defp rebuild(path, params), do: "#{path}?#{Enum.join(params, "&")}"
+
+  # An MD5 digest can be carried on without the token, which would allow
+  # parameters to be added to a signed URL. What is added then follows the
+  # padding of the digest, which always has a zero byte. No URL has one.
+  defp check_characters(path_without_sig) do
+    if String.contains?(path_without_sig, <<0>>) do
+      {:error, Error.new(:invalid_signature, "request has a character no URL can have")}
+    else
+      :ok
+    end
+  end
 
   defp check_expiry(path_without_sig, now) do
     case extract_expiry(path_without_sig) do

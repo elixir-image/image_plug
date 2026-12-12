@@ -10,6 +10,10 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
   expire is signed with the expiry `9999999999`, as ImageKit's own SDKs
   do, and has no `ik-t`.
 
+  An expiry is always 10 digits here. Nothing separates it from the URL in
+  what is signed, so with any other length a digit could be moved from the
+  end of a signed URL to the front of its expiry, which would extend it.
+
   URLs signed by ImageKit's own SDKs verify here with the same key, and
   URLs signed here verify on ImageKit.
 
@@ -20,8 +24,10 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
   @signature_param "ik-s"
   @expiry_param "ik-t"
 
-  # The expiry ImageKit assumes for a signed URL with no `ik-t`.
+  # The expiry ImageKit assumes for a signed URL with no `ik-t`, which is also
+  # the last one with 10 digits.
   @no_expiry 9_999_999_999
+  @expiry_length 10
 
   @doc """
   Signs a request path with the first key in `keys`.
@@ -39,7 +45,8 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
 
   * `:expires_at` — a `DateTime` or unix seconds. Adds an
     `ik-t=<unix>` parameter; the verifier refuses the URL after that
-    time.
+    time. It is written with 10 digits: an earlier time has leading
+    zeros, and one after `9999999999` is that.
 
   * `:endpoint` — the path of the URL endpoint, which is not signed,
     such as `"/demo"` for `https://ik.imagekit.io/demo`, or `""` for a
@@ -135,12 +142,22 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
     end
   end
 
-  defp expiry(%DateTime{} = expires_at) do
-    DateTime.to_unix(expires_at)
+  defp expiry(nil) do
+    nil
   end
 
-  defp expiry(expires_at) when is_integer(expires_at) or is_nil(expires_at) do
+  defp expiry(%DateTime{} = expires_at) do
     expires_at
+    |> DateTime.to_unix()
+    |> expiry()
+  end
+
+  defp expiry(expires_at) when is_integer(expires_at) do
+    expires_at
+    |> max(0)
+    |> min(@no_expiry)
+    |> Integer.to_string()
+    |> String.pad_leading(@expiry_length, "0")
   end
 
   defp append_expiry(path, nil) do
@@ -223,19 +240,22 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
   end
 
   defp check_expiry(expiry, now) do
-    case Integer.parse(expiry) do
-      {seconds, ""} when seconds >= now ->
-        {:ok, expiry}
-
-      {seconds, ""} ->
-        {:error,
-         Error.new(:signature_expired, "signed URL has expired",
-           details: %{expired_at: seconds, now: now}
-         )}
-
-      _other ->
-        {:error, Error.new(:invalid_signature, "could not parse `ik-t` parameter")}
+    if Regex.match?(~r/\A[0-9]{#{@expiry_length}}\z/, expiry) do
+      check_not_expired(expiry, String.to_integer(expiry), now)
+    else
+      {:error, Error.new(:invalid_signature, "`ik-t` is not #{@expiry_length} digits")}
     end
+  end
+
+  defp check_not_expired(expiry, seconds, now) when seconds >= now do
+    {:ok, expiry}
+  end
+
+  defp check_not_expired(_expiry, seconds, now) do
+    {:error,
+     Error.new(:signature_expired, "signed URL has expired",
+       details: %{expired_at: seconds, now: now}
+     )}
   end
 
   defp check_signature(to_sign, expiry, provided, keys) do

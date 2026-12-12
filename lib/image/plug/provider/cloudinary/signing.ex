@@ -11,7 +11,10 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
 
   A version (`v1234`) before the source is not signed, and neither is a
   query. The source is signed escaped as the SDKs escape it, so
-  `cat@2x.png` is signed as `cat%402x.png`, however the URL writes it.
+  `cat@2x.png` is signed as `cat%402x.png`. The SDKs do not agree on
+  brackets and a few other characters: `sign/3` writes them as the Node
+  SDK does, and `verify/3` accepts a signature over the source as the
+  URL writes it, as every SDK signs it, or as the Node SDK would.
 
   URLs signed by Cloudinary's own SDKs verify here with the same secret,
   and URLs signed here verify on Cloudinary. The SDKs' default signature,
@@ -135,7 +138,7 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
       {"s--" <> signature, signed_segments} ->
         signature
         |> String.replace_suffix("--", "")
-        |> check_signature(to_sign(signed_segments), keys)
+        |> check_signature(signed_texts(signed_segments), keys)
     end
   end
 
@@ -196,22 +199,28 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
     end
   end
 
-  # The transformation as written and the source escaped, without the version.
-  defp to_sign(segments) do
+  # The transformation as written, with the source as written and as `escape/1`
+  # writes it, without the version. Both name the image that is served.
+  defp signed_texts(segments) do
     {transformation, _version, source} = URL.split_segments(segments)
-    Enum.join(transformation ++ Enum.map(source, &escape/1), "/")
+
+    [source, Enum.map(source, &escape/1)]
+    |> Enum.uniq()
+    |> Enum.map(&Enum.join(transformation ++ &1, "/"))
   end
 
   # As `encodeURIComponent/1` of the decoded source with `:` kept, which is
-  # what the SDKs write and sign.
+  # what the Node SDK writes and signs.
   defp escape(segment) do
     segment
     |> URI.decode()
     |> URI.encode(&(URI.char_unreserved?(&1) or &1 in ~c"!*'():/"))
   end
 
-  defp check_signature(provided, to_sign, keys) do
-    if Enum.any?(keys, &Plug.Crypto.secure_compare(provided, compute_signature(to_sign, &1))) do
+  defp check_signature(provided, texts, keys) do
+    signatures = for key <- keys, text <- texts, do: compute_signature(text, key)
+
+    if Enum.any?(signatures, &Plug.Crypto.secure_compare(provided, &1)) do
       :ok
     else
       {:error, Error.new(:invalid_signature, "request signature does not match")}
