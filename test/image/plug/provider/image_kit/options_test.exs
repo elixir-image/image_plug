@@ -306,6 +306,26 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                 ops: [%Ops.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}]
               }} = Options.parse("b-5_000000")
     end
+
+    test "b- takes a name, or hex digits with the opacity as a percentage" do
+      for {value, color} <- [{"red", "red"}, {"ff000050", "#ff000080"}],
+          separator <- ["_", "-"] do
+        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^color}]}} =
+                 Options.parse("b-5" <> separator <> value)
+      end
+    end
+
+    test "b- is not scaled by dpr-, as on ImageKit" do
+      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w-100,dpr-2,b-10_red")
+      assert %Ops.Border{top: 10} = Enum.find(ops, &is_struct(&1, Ops.Border))
+    end
+
+    test "a colour that is not one is an invalid option, under its own key" do
+      for {options, key} <- [{"b-5_notacolour", "b"}, {"b-5_f00", "b"}, {"bg-notacolour", "bg"}] do
+        assert {:error, %Error{tag: :invalid_option, details: %{key: ^key}}} =
+                 Options.parse(options)
+      end
+    end
   end
 
   describe "overlays" do
@@ -392,7 +412,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   describe "round-trip canonical ordering" do
     test "rotate -> resize -> background -> border -> adjust -> sharpen -> blur" do
       {:ok, pipeline} =
-        Options.parse("bl-2,e-sharpen-20,e-contrast,b-2_fff,bg-000000,w-200,cm-extract,rt-90")
+        Options.parse("bl-2,e-sharpen-20,e-contrast,b-2_ffffff,bg-000000,w-200,cm-extract,rt-90")
 
       kinds = Enum.map(pipeline.ops, & &1.__struct__)
 

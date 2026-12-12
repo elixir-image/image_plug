@@ -138,6 +138,38 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
       assert resize_index < sharpen_index
     end
 
+    test "a Border runs before the effects, after them, or last" do
+      for {order, expected} <- [
+            before_effects: [Ops.Border, Ops.Blur, Ops.Draw, Ops.Rounded],
+            after_effects: [Ops.Blur, Ops.Border, Ops.Draw, Ops.Rounded],
+            last: [Ops.Blur, Ops.Draw, Ops.Rounded, Ops.Border]
+          ] do
+        pipeline =
+          pipeline_of([
+            %Ops.Rounded{radius: 5},
+            %Ops.Draw{layers: [%Ops.Draw.Layer{source: nil}]},
+            %Ops.Border{color: "red", top: 1, order: order},
+            %Ops.Blur{sigma: 2.0}
+          ])
+
+        assert {:ok, normalised} = Normaliser.normalise(pipeline)
+        assert Enum.map(normalised.ops, & &1.__struct__) == expected
+      end
+    end
+
+    test "a Background with order: :last runs after everything, the border included" do
+      pipeline =
+        pipeline_of([
+          %Ops.Background{color: "red", order: :last},
+          %Ops.Border{color: "red", top: 1, order: :last},
+          %Ops.Opacity{factor: 0.5}
+        ])
+
+      assert {:ok, normalised} = Normaliser.normalise(pipeline)
+
+      assert [%Ops.Opacity{}, %Ops.Border{}, %Ops.Background{}] = normalised.ops
+    end
+
     test "trim runs before resize so the resize sees only meaningful pixels" do
       pipeline =
         Pipeline.new()

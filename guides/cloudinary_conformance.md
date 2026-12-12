@@ -81,7 +81,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. Fills transparency, and the padding of `c_pad`, `c_lpad` and `c_mpad`, which is transparent without it (white in a JPEG), as Cloudinary does. `b_auto` is not supported. |
+| `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. Fills transparency, and the padding of `c_pad`, `c_lpad` and `c_mpad`, which is transparent without it (white in a JPEG), as Cloudinary does. Except with a padded resize it is filled in last, so it shows behind rounded corners, an opacity and a translucent border. `b_auto` is not supported. |
 | `e_blur:<n>` | ✅ | A Gaussian blur of sigma `n / 100`, in pixels of the resized image, as on the live CDN. `0` and `1` do nothing, anything over `2000` is `2000`, and `e_blur` alone is `100`. |
 | `e_sharpen:<n>` | ✅ | An unsharp mask with a Gaussian of sigma `n / 100`, as on the live CDN. `0` does nothing and anything over `2000` is `2000`. `e_sharpen` alone is its own mask, of sigma `1.5`, not the documented `100`. |
 | `e_brightness:<n>` / `e_contrast:<n>` / `e_saturation:<n>` / `e_gamma:<n>` | ✅ | -100..100 mapped to multiplier `1.0 + N/100`. |
@@ -103,9 +103,9 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG. |
 | `a_ignore` | ✅ | Keeps the pixels as stored. Without it the image is turned upright from its EXIF orientation, as Cloudinary does by default. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
-| `bo_<W>px_solid_<color>` | ✅ | Uniform-width border. Per-side border not supported in Cloudinary's grammar. |
+| `bo_<W>px_solid_<color>` | ✅ | Uniform-width border in the colours of `b_`, or `transparent`, added around the image after its effects and scaled by `dpr_`, as on the live CDN. A translucent colour keeps its opacity, and the border follows the corners of `r_`, whose outer radius is within about two pixels of the live one. Per-side border not supported in Cloudinary's grammar. |
 | `e_trim[:<tolerance>][:<colour>]` | ✅ | Trims edges within `tolerance` percent (0–100, default 10) of the corner colour, or of a named or hex colour, on each channel. Calibrated against live Cloudinary. Transparent edges are trimmed. In a chained URL the trim runs before the resize, wherever it is written. |
-| `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels; `r_max` produces a fully circular / pill-shaped result (radius = half the shorter dimension). Wraps `Image.rounded/2` (SVG-mask based). |
+| `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels, scaled by `dpr_`; `r_max` produces a fully circular / pill-shaped result (radius = half the shorter dimension). Wraps `Image.rounded/2` (SVG-mask based). |
 | `o_<n>` (opacity) | ✅ | `n` is `0..100` opacity percentage. Wraps `Image.multiply_alpha/2`; adds an opaque alpha band when missing. |
 
 ### Overlays
@@ -134,7 +134,7 @@ Every source, and every overlay, is turned upright from its EXIF orientation bef
 
 ### Chained transforms
 
-Cloudinary chains transforms with `/`: `c_crop,w_400,h_400/c_scale,w_200`. Each stage is applied to the result of the one before, so that URL crops a 400×400 region and then scales it to 200×200, and `e_sharpen/w_200/e_sharpen` sharpens at both resolutions. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Ops.Stage`, and orders the ops of each stage on their own. The output settings (`f_`, `q_`, `fl_`, `dpr_`) belong to the whole delivery, whichever stage carries them. The results were checked against the live CDN for chained crops, scales, pads and rotations.
+Cloudinary chains transforms with `/`: `c_crop,w_400,h_400/c_scale,w_200`. Each stage is applied to the result of the one before, so that URL crops a 400×400 region and then scales it to 200×200, and `e_sharpen/w_200/e_sharpen` sharpens at both resolutions. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Ops.Stage`, and orders the ops of each stage on their own. The output settings (`f_`, `q_`, `fl_`, `dpr_`) belong to the whole delivery, whichever stage carries them, except that `dpr_` also scales the stage it is in; without its own, a stage is scaled only if it is the last with a size, or comes after that. The results were checked against the live CDN for chained crops, scales, pads and rotations.
 
 ### Canonical-string for signing
 

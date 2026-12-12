@@ -30,6 +30,14 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* A colour that is not one is an `:invalid_option` error (400) in every provider; borders, backgrounds and replaced colours gave a 500, as did every named border colour on Cloudinary, imgix and ImageKit.
+
+* Borders match the live CDNs: imgix draws inside the image, `dpr` scales those of imgix and Cloudinary, and translucent colours keep their opacity. `Image.Plug.Pipeline.Ops.Border` gains `:placement`, `:order` and `:radius`.
+
+* Cloudinary `b_` shows behind rounded corners, opacity and translucent borders, and `dpr_` scales `r_` and the stages Cloudinary scales, not only its own. `Image.Plug.Pipeline.Ops.Background` gains `:order`.
+
+* A colour border or background on a greyscale image is in colour; it was grey.
+
 * Cloudflare `sharpen`, Cloudinary `e_sharpen`, imgix `sharp` and ImageKit `e-sharpen` render at the live CDN's strength, and ImageKit `e-usm` uses all four of its values. `Image.Plug.Pipeline.Ops.Sharpen` gains `:method` and the fields of an unsharp mask.
 
 * Blurring or sharpening a transparent image no longer shows the colour hidden by transparent pixels at its edges, as on the live CDNs. The fix is in `Image.blur/2` and `Image.sharpen/2`.

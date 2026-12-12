@@ -319,9 +319,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # ---------- Background ----------
 
   defp apply_op(%Ops.Background{color: color}, image, _options) do
-    case Image.flatten(image, background: color) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("background", reason)}
+    with {:ok, image} <- background_base(image, color) do
+      case Image.flatten(image, background: color) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("background", reason)}
+      end
     end
   end
 
@@ -1062,17 +1064,100 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Border helpers ----------
 
-  defp do_border(%Ops.Border{} = border, image) do
+  defp do_border(%Ops.Border{placement: :outside, radius: nil} = border, image) do
     width = Image.width(image) + border.left + border.right
     height = Image.height(image) + border.top + border.bottom
+    options = [x: border.left, y: border.top, background: border.color]
 
-    case Image.embed(image, width, height,
-           x: border.left,
-           y: border.top,
-           background: border.color
-         ) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("border", reason)}
+    with {:ok, base} <- pad_base(image, border.color) do
+      case Image.embed(base, width, height, options) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("border", reason)}
+      end
+    end
+  end
+
+  defp do_border(%Ops.Border{placement: :outside} = border, image) do
+    with {:ok, base} <- pad_base(image, border.color),
+         {:ok, base} <- ensure_layer_alpha(base) do
+      case border_around_corners(border, base) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("border", reason)}
+      end
+    end
+  end
+
+  defp do_border(%Ops.Border{placement: :inside} = border, image) do
+    width = Image.width(image) - border.left - border.right
+    height = Image.height(image) - border.top - border.bottom
+
+    with {:ok, image} <- in_color(image, border.color),
+         {:ok, with_alpha} <- ensure_layer_alpha(image),
+         {:ok, opacity} <- color_opacity(with_alpha, border.color) do
+      case border_inside(image, opacity, border, {width, height}) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("border", reason)}
+      end
+    end
+  end
+
+  # A border around rounded corners is a rounded rectangle in its colour with
+  # the shape of the image cut out of it. The two share the edge between them,
+  # so their coverage of each pixel adds up.
+  defp border_around_corners(border, image) do
+    width = Image.width(image) + border.left + border.right
+    height = Image.height(image) + border.top + border.bottom
+    radius = corner_radius(border.radius, image)
+    at = [x: border.left, y: border.top]
+
+    with {:ok, placed} <- Image.embed(image, width, height, [{:background, :transparent} | at]),
+         {:ok, color} <- Image.new(placed, color: border.color),
+         {:ok, outer} <- Image.rounded(color, radius: radius + border.top),
+         {:ok, shape} <- Image.new(image, color: :white),
+         {:ok, shape} <- Image.rounded(shape, radius: radius),
+         {:ok, ring} <- Image.compose(outer, shape, [{:blend_mode, :dest_out} | at]) do
+      Image.compose(placed, ring, x: 0, y: 0, blend_mode: :add)
+    end
+  end
+
+  defp corner_radius(:max, image) do
+    div(min(Image.width(image), Image.height(image)), 2)
+  end
+
+  defp corner_radius(radius, image) do
+    min(radius, corner_radius(:max, image))
+  end
+
+  # A border that meets itself covers the whole image.
+  defp border_inside(image, opacity, border, {width, height}) when width < 1 or height < 1 do
+    cover(image, border.color, opacity)
+  end
+
+  defp border_inside(image, opacity, border, {width, height}) do
+    with {:ok, covered} <- cover(image, border.color, opacity),
+         {:ok, outside} <- Image.new(Image.width(image), Image.height(image), bands: 1, color: 0),
+         {:ok, interior} <-
+           Image.Draw.rect(outside, border.left, border.top, width, height, color: 255) do
+      Image.if_then_else(interior, image, covered)
+    end
+  end
+
+  # The image seen through a colour of `opacity`, blended as light.
+  defp cover(image, color, opacity) do
+    if Image.has_alpha?(image) do
+      cover_transparent(image, color)
+    else
+      Image.with_colorspace(image, :scrgb, fn linear ->
+        with {:ok, seen} <- Image.add_alpha(linear, 1.0 - opacity) do
+          Image.flatten(seen, background: color)
+        end
+      end)
+    end
+  end
+
+  defp cover_transparent(image, color) do
+    with {:ok, layer} <- Image.new(image, color: color) do
+      Image.compose(image, layer)
     end
   end
 
@@ -1437,9 +1522,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # The image to pad: given an alpha band when the padding colour has
   # transparency, which `Image.embed/4` keeps only on an image with one.
   defp pad_base(image, color) do
-    with {:ok, with_alpha} <- ensure_layer_alpha(image),
-         {:ok, pixel} <- pad_pixel(with_alpha, color) do
-      if Image.has_alpha?(image) or List.last(pixel) == 255 do
+    with {:ok, image} <- in_color(image, color),
+         {:ok, with_alpha} <- ensure_layer_alpha(image),
+         {:ok, opacity} <- color_opacity(with_alpha, color) do
+      if Image.has_alpha?(image) or opacity == 1 do
         {:ok, image}
       else
         {:ok, with_alpha}
@@ -1447,10 +1533,43 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp pad_pixel(image, color) do
-    case Image.Pixel.to_pixel(image, color) do
-      {:ok, _pixel} = success -> success
-      {:error, reason} -> {:error, op_error("pad colour", reason)}
+  # The opacity of a colour, from 0 to 1. Full opacity is 255 in an 8-bit
+  # image, but 65535 or 1.0 in others.
+  defp color_opacity(image_with_alpha, color) do
+    case Image.Pixel.to_pixel(image_with_alpha, color) do
+      {:ok, pixel} ->
+        {:ok, List.last(pixel) / Image.Pixel.alpha_for!(image_with_alpha, :opaque)}
+
+      {:error, reason} ->
+        {:error, op_error("colour", reason)}
+    end
+  end
+
+  # Only a transparent image shows its background.
+  defp background_base(image, color) do
+    if Image.has_alpha?(image) do
+      in_color(image, color)
+    else
+      {:ok, image}
+    end
+  end
+
+  # A greyscale image has to be in colour before it can take one.
+  defp in_color(image, color) do
+    if Image.colorspace(image) in [:bw, :grey16] and not grey?(color) do
+      case Image.to_colorspace(image, :srgb) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("colour", reason)}
+      end
+    else
+      {:ok, image}
+    end
+  end
+
+  defp grey?(color) do
+    case Color.new(color) do
+      {:ok, %Color.SRGB{r: same, g: same, b: same}} -> true
+      _other -> false
     end
   end
 
@@ -1469,6 +1588,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
        when not is_nil(width) or not is_nil(height) do
     target = resolve_dimensions(resize, image)
     resized_dimensions(resize, {Image.width(image), Image.height(image)}, target)
+  end
+
+  defp projected_dimensions(%Ops.Border{placement: :inside}, _image) do
+    :unchanged
   end
 
   defp projected_dimensions(%Ops.Border{} = border, image) do

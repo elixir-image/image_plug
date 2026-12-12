@@ -7,10 +7,14 @@ defmodule Image.Plug.Pipeline.Ops.Background do
   `#rgb`, `#rrggbb`, `#rrggbbaa`, CSS colour names, and `rgb()` /
   `rgba()` functional notation.
 
+  * `:order` is when the colour is filled in: `:before_effects`, or `:last`,
+    behind everything the other operations left transparent, such as rounded
+    corners and a translucent border.
+
   """
 
-  @type t :: %__MODULE__{color: String.t()}
+  @type t :: %__MODULE__{color: String.t(), order: :before_effects | :last}
 
   @enforce_keys [:color]
-  defstruct [:color]
+  defstruct [:color, order: :before_effects]
 end

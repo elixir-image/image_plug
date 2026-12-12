@@ -388,24 +388,31 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # ImageKit colours are a name, `RRGGBB`, or `RRGGBBnn` where `nn` is
   # the opacity as a decimal percentage, `00` to `99`.
-  defp image_kit_color("#" <> value) do
-    image_kit_color(value)
+  defp image_kit_color(key, "#" <> value) do
+    image_kit_color(key, value)
   end
 
-  defp image_kit_color(<<rgb::binary-size(6), percent::binary-size(2)>> = value) do
+  defp image_kit_color(key, <<rgb::binary-size(6), percent::binary-size(2)>> = value) do
     if hex?(rgb) and String.match?(percent, ~r/\A[0-9]{2}\z/) do
       alpha = round(String.to_integer(percent) * 255 / 100)
       {:ok, "#" <> rgb <> two_hex_digits(alpha)}
     else
-      {:error, invalid("bg", value)}
+      {:error, invalid(key, value)}
     end
   end
 
-  defp image_kit_color(value) do
+  defp image_kit_color(key, value) do
     cond do
       byte_size(value) == 6 and hex?(value) -> {:ok, "#" <> value}
-      String.match?(value, ~r/\A[a-zA-Z]+\z/) and not hex?(value) -> {:ok, value}
-      true -> {:error, invalid("bg", value)}
+      String.match?(value, ~r/\A[a-zA-Z]+\z/) and not hex?(value) -> named_color(key, value)
+      true -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp named_color(key, value) do
+    case Color.new(value) do
+      {:ok, _color} -> {:ok, value}
+      {:error, _reason} -> {:error, invalid(key, value)}
     end
   end
 
@@ -789,7 +796,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # Effects ----------------------------------------------------------
 
   defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
-    with {:ok, color} <- image_kit_color(value) do
+    with {:ok, color} <- image_kit_color("bg", value) do
       {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
     end
   end
@@ -848,9 +855,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
     case parts do
       [width_str, color] ->
-        with {:ok, width} <- parse_non_neg_integer("b", width_str) do
+        with {:ok, width} <- parse_non_neg_integer("b", width_str),
+             {:ok, color} <- image_kit_color("b", color) do
           op = %Ops.Border{
-            color: if(String.starts_with?(color, "#"), do: color, else: "#" <> color),
+            color: color,
             top: width,
             right: width,
             bottom: width,

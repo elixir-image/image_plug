@@ -1408,6 +1408,101 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Border" do
+    defp border(image, fields) do
+      op = struct!(%Ops.Border{color: "red", top: 10, right: 10, bottom: 10, left: 10}, fields)
+      assert {:ok, bordered} = Pipeline.new() |> Pipeline.append(op) |> Interpreter.execute(image)
+      bordered
+    end
+
+    defp blue(width, height) do
+      Image.new!(width, height, color: [0, 0, 255])
+    end
+
+    test "outside, it enlarges the image" do
+      bordered = border(blue(40, 30), [])
+
+      assert Image.shape(bordered) == {60, 50, 3}
+      assert Image.get_pixel!(bordered, 9, 25) == [255, 0, 0]
+      assert Image.get_pixel!(bordered, 10, 25) == [0, 0, 255]
+    end
+
+    test "outside, a translucent colour keeps its opacity around an opaque image" do
+      bordered = border(blue(40, 30), color: "#ff000080")
+
+      assert Image.get_pixel!(bordered, 2, 2) == [255, 0, 0, 128]
+      assert Image.get_pixel!(bordered, 20, 20) == [0, 0, 255, 255]
+    end
+
+    test "inside, it covers the edges and the image keeps its size" do
+      bordered = border(blue(40, 30), placement: :inside)
+
+      assert Image.shape(bordered) == {40, 30, 3}
+      assert Image.get_pixel!(bordered, 9, 15) == [255, 0, 0]
+      assert Image.get_pixel!(bordered, 10, 15) == [0, 0, 255]
+      assert Image.get_pixel!(bordered, 29, 19) == [0, 0, 255]
+      assert Image.get_pixel!(bordered, 30, 19) == [255, 0, 0]
+    end
+
+    # Live imgix renders `border=10,80ff0000` over blue as [188, 0, 187].
+    test "inside, a translucent colour is blended over the image as light" do
+      bordered = border(blue(40, 30), placement: :inside, color: "#ff000080")
+
+      for {actual, expected} <- Enum.zip(Image.get_pixel!(bordered, 2, 2), [188, 0, 187]) do
+        assert_in_delta actual, expected, 1
+      end
+
+      assert Image.get_pixel!(bordered, 20, 15) == [0, 0, 255]
+    end
+
+    test "inside, one that meets itself covers the whole image" do
+      bordered = border(blue(40, 18), placement: :inside)
+
+      assert Image.shape(bordered) == {40, 18, 3}
+      assert Image.get_pixel!(bordered, 20, 9) == [255, 0, 0]
+    end
+
+    test "colours a greyscale or 16-bit image" do
+      for colorspace <- [:bw, :grey16, :rgb16], placement <- [:outside, :inside] do
+        image = Image.to_colorspace!(blue(40, 30), colorspace)
+
+        pixel =
+          image
+          |> border(placement: placement)
+          |> Image.to_colorspace!(:srgb)
+          |> Image.get_pixel!(2, 2)
+
+        assert [255, 0, 0] = Enum.take(pixel, 3)
+      end
+    end
+
+    test "around rounded corners, it follows them and leaves no gap" do
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Rounded{radius: 20})
+        |> Pipeline.append(%Ops.Border{
+          color: "red",
+          top: 10,
+          right: 10,
+          bottom: 10,
+          left: 10,
+          radius: 20
+        })
+
+      assert {:ok, bordered} = Interpreter.execute(pipeline, blue(100, 80))
+      assert Image.shape(bordered) == {120, 100, 4}
+      assert Image.get_pixel!(bordered, 2, 2) |> List.last() == 0
+
+      # Along the diagonal: border, then image, and opaque all the way.
+      assert Image.get_pixel!(bordered, 13, 13) == [255, 0, 0, 255]
+      assert Image.get_pixel!(bordered, 20, 20) == [0, 0, 255, 255]
+
+      for offset <- 11..40 do
+        assert Image.get_pixel!(bordered, offset, offset) |> List.last() >= 254
+      end
+    end
+  end
+
   describe ":max_pixels" do
     # sample.jpg is 640x480 (307_200 pixels).
     @limit [max_pixels: 400_000]

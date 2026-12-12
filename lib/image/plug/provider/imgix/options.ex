@@ -215,7 +215,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
       find_one(acc.appended, Ops.Flip),
       acc.resize,
       find_one(acc.appended, Ops.Background),
-      find_one(acc.appended, Ops.Border),
+      scaled_border(acc),
       acc.adjust,
       find_one(acc.appended, Ops.Enhance),
       find_one(acc.appended, Ops.Colorspace),
@@ -234,6 +234,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
+  end
+
+  # `dpr` scales a border with the image.
+  defp scaled_border(acc) do
+    case find_one(acc.appended, Ops.Border) do
+      %Ops.Border{} = border -> Ops.Border.scale(border, acc.output.dpr)
+      nil -> nil
+    end
   end
 
   defp find_one(appended, module) do
@@ -286,15 +294,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   # imgix colours are a keyword or hex, `RGB`, `ARGB`, `RRGGBB` or
   # `AARRGGBB`: the alpha comes first, where `Image` takes it last.
-  defp imgix_color("#" <> value) do
-    imgix_color(value)
+  defp imgix_color(key, "#" <> value) do
+    imgix_color(key, value)
   end
 
-  defp imgix_color(value) do
-    if hex?(value) do
-      hex_color(value)
-    else
-      value
+  defp imgix_color(key, value) do
+    color = if(hex?(value), do: hex_color(value), else: value)
+
+    case Color.new(color) do
+      {:ok, _color} -> {:ok, color}
+      {:error, _reason} -> {:error, invalid(key, value)}
     end
   end
 
@@ -545,8 +554,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # Effects ----------------------------------------------------------
 
   defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
-    color = imgix_color(value)
-    {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+    with {:ok, color} <- imgix_color("bg", value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+    end
   end
 
   defp apply_entry("fill", "solid", acc, _strict?) do
@@ -562,7 +572,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp apply_entry("fill-color", value, acc, _strict?) when is_binary(value) and value != "" do
-    {:ok, %{acc | fill_color: imgix_color(value)}}
+    with {:ok, color} <- imgix_color("fill-color", value) do
+      {:ok, %{acc | fill_color: color}}
+    end
   end
 
   defp apply_entry("blur", value, acc, _strict?) do
@@ -651,13 +663,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry("border", value, acc, _strict?) do
     case String.split(value, ",", parts: 2) do
       [width_str, color] ->
-        with {:ok, width} <- parse_non_neg_integer("border", width_str) do
+        with {:ok, width} <- parse_non_neg_integer("border", width_str),
+             {:ok, color} <- imgix_color("border", color) do
           op = %Ops.Border{
-            color: if(String.starts_with?(color, "#"), do: color, else: "#" <> color),
+            color: color,
             top: width,
             right: width,
             bottom: width,
-            left: width
+            left: width,
+            placement: :inside,
+            order: :after_effects
           }
 
           {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}

@@ -340,8 +340,10 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # Effects family ---------------------------------------------------
 
   defp apply_entry("background", value, acc, _strict?) when is_binary(value) and value != "" do
-    op = %Ops.Background{color: value}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    with {:ok, color} <- valid_color("background", value) do
+      op = %Ops.Background{color: color}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    end
   end
 
   defp apply_entry("background", value, _acc, _strict?),
@@ -621,8 +623,14 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
       |> Enum.map(&split_kv/1)
       |> Map.new()
 
-    color = Map.get(parts, "color", "#000000")
+    with {:ok, color} <- valid_color("border", Map.get(parts, "color", "#000000")) do
+      border_of(parts, color)
+    end
+  end
 
+  defp parse_border(value), do: {:error, invalid("border", value)}
+
+  defp border_of(parts, color) do
     case Map.get(parts, "width") do
       nil ->
         with {:ok, top} <- border_side(parts, "top"),
@@ -639,7 +647,12 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp parse_border(value), do: {:error, invalid("border", value)}
+  defp valid_color(key, color) do
+    case Color.new(color) do
+      {:ok, _color} -> {:ok, color}
+      {:error, _reason} -> {:error, invalid(key, color)}
+    end
+  end
 
   defp border_side(parts, side) do
     case Map.get(parts, side) do

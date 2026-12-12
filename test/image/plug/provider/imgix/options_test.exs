@@ -221,6 +221,26 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                 ops: [%Ops.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}]
               }} = Options.parse("border=5,000000")
     end
+
+    test "border takes a name or hex with the alpha first, inside the image" do
+      for {value, color} <- [{"red", "red"}, {"8f00", "#ff000088"}, {"80ff0000", "#ff000080"}] do
+        assert {:ok,
+                %Pipeline{
+                  ops: [%Ops.Border{color: ^color, placement: :inside, order: :after_effects}]
+                }} = Options.parse("border=5," <> value)
+      end
+    end
+
+    test "dpr scales a border" do
+      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w=100&dpr=2&border=10,red")
+      assert %Ops.Border{top: 20, left: 20} = Enum.find(ops, &is_struct(&1, Ops.Border))
+    end
+
+    test "a colour that is not one is an invalid option" do
+      for options <- ["border=5,notacolour", "bg=12345", "w=10&h=10&fit=fill&fill-color=nope"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+      end
+    end
   end
 
   describe "overlays" do

@@ -338,6 +338,87 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("bo_3px_solid_rgb:ff0000")
     end
 
+    test "colours are names, hex digits, or rgb: and hex digits" do
+      for {value, color} <- [
+            {"red", "red"},
+            {"transparent", "transparent"},
+            {"f00", "#f00"},
+            {"rgb:ff000080", "#ff000080"}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^color, order: :last}]}} =
+                 Options.parse("bo_3px_solid_" <> value)
+
+        assert {:ok, %Pipeline{ops: [%Ops.Background{color: ^color, order: :last}]}} =
+                 Options.parse("b_" <> value)
+
+        assert {:ok, %Pipeline{ops: [%Ops.ReplaceColor{to: ^color, from: ^color}]}} =
+                 Options.parse("e_replace_color:#{value}:10:#{value}")
+      end
+    end
+
+    test "a colour that is not one is an invalid option" do
+      for value <- ["notacolour", "rgb:red", "12345"],
+          options <- [
+            "bo_3px_solid_" <> value,
+            "b_" <> value,
+            "e_replace_color:#{value}:10:red",
+            "e_replace_color:red:10:#{value}"
+          ] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+      end
+    end
+
+    # Each case matches the size of the live CDN's rendering.
+    test "a stage is scaled by its own dpr_, and from the last sized one by the delivery's" do
+      for {options, dprs, borders} <- [
+            {"w_100,bo_10px_solid_red/w_600/dpr_2", [1, 2], [10]},
+            {"dpr_2/w_100,bo_10px_solid_red/w_600", [1, 2], [10]},
+            {"w_100,bo_10px_solid_red,dpr_2/w_600", [2, 2], [20]},
+            {"w_100,bo_10px_solid_red,dpr_2/w_600,dpr_3", [2, 3], [20]},
+            {"w_100,bo_10px_solid_red,dpr_2/w_600,dpr_1", [2, 1], [20]},
+            {"w_100,dpr_2/bo_10px_solid_red/w_600", [2, 2], [10]},
+            {"w_100/bo_10px_solid_red,dpr_2/w_600", [1, 2], [20]},
+            {"w_300/w_100/dpr_2", [1, 2], []},
+            {"bo_10px_solid_red/dpr_2", [], [20]}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+
+        assert {options, dprs} ==
+                 {options,
+                  for(%Ops.Resize{width: width, dpr: dpr} when is_integer(width) <- ops, do: dpr)}
+
+        assert {options, borders} == {options, for(%Ops.Border{top: top} <- ops, do: top)}
+      end
+    end
+
+    test "dpr_ scales the resize, border and corners of the last sized stage" do
+      for options <- [
+            "w_100,bo_10px_solid_red,r_20,dpr_2",
+            "w_100,bo_10px_solid_red,r_20/dpr_2",
+            "dpr_2/w_100,bo_10px_solid_red,r_20"
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert %Ops.Resize{dpr: 2} = Enum.find(ops, &match?(%Ops.Resize{width: 100}, &1))
+        assert %Ops.Rounded{radius: 40} = Enum.find(ops, &is_struct(&1, Ops.Rounded))
+
+        assert %Ops.Border{top: 20, left: 20, radius: 40} =
+                 Enum.find(ops, &is_struct(&1, Ops.Border))
+      end
+    end
+
+    test "b_ is filled in last, but only colours the padding of a padded resize" do
+      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_100,c_fill,b_red")
+      assert %Ops.Background{order: :last} = Enum.find(ops, &is_struct(&1, Ops.Background))
+
+      for fit <- ["pad", "lpad", "mpad"] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_100,h_100,c_#{fit},b_red")
+        assert %Ops.Resize{background: "red"} = Enum.find(ops, &is_struct(&1, Ops.Resize))
+
+        assert %Ops.Background{order: :before_effects} =
+                 Enum.find(ops, &is_struct(&1, Ops.Background))
+      end
+    end
+
     test "fl_force_strip etc. are silently accepted" do
       assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_force_strip")
       assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_progressive")

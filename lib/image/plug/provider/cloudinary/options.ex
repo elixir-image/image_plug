@@ -108,22 +108,26 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     "redeye" => "cloudinary `e_redeye` is not implemented"
   }
 
-  # Cloudinary CSS colour name forms accept underscores between
-  # multi-word names (e.g. `misty_rose`) and lowercase hex without a
-  # leading `#`. We pass both through verbatim — the Image library's
-  # `Image.replace_color/2` accepts hex strings (`"#abcdef"`), CSS
-  # names (string or atom), 0..255 integers, and RGB lists.
-  defp normalise_replace_color_value("rgb:" <> hex), do: "#" <> hex
-
-  defp normalise_replace_color_value(value) when is_binary(value) do
-    if hex_color?(value) do
-      "#" <> value
+  # A colour is `rgb:` and hex digits, as Cloudinary writes it, hex digits
+  # alone, with or without `#`, or a CSS name.
+  defp cloudinary_color(key, "rgb:" <> hex = value) do
+    if hex_color?(hex) do
+      {:ok, "#" <> hex}
     else
-      value
+      {:error, invalid(key, value)}
     end
   end
 
-  defp hex_color?(value) when byte_size(value) in [3, 6, 8] do
+  defp cloudinary_color(key, value) do
+    color = if(hex_color?(value), do: "#" <> value, else: value)
+
+    case Color.new(color) do
+      {:ok, _color} -> {:ok, color}
+      {:error, _reason} -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp hex_color?(value) when byte_size(value) in [3, 4, 6, 8] do
     String.match?(value, ~r/^[0-9a-fA-F]+$/)
   end
 
@@ -250,6 +254,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
          resize: nil,
          adjust: nil,
          output: output,
+         dpr: nil,
          draw_layer: nil,
          appended: [],
          focal_point: %{x: nil, y: nil},
@@ -285,13 +290,103 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
     pipeline =
       stages
-      |> Enum.map(&stage_ops(pad_background(order_rotation(&1))))
+      |> Enum.zip(stage_scales(stages, output.dpr))
+      |> Enum.map(fn {stage, scale} ->
+        stage
+        |> order_rotation()
+        |> pad_background()
+        |> finish_stage(scale)
+        |> stage_ops()
+      end)
       |> Enum.filter(&match?([_ | _], &1))
       |> Enum.intersperse([%Ops.Stage{}])
       |> Enum.concat()
       |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
 
     {:ok, pipeline}
+  end
+
+  # The pixel density of each stage, as Cloudinary applies it: a stage has its
+  # own `dpr_`, or the delivery's from the last stage with a size on.
+  defp stage_scales(stages, delivery_dpr) do
+    indexed = Enum.with_index(stages)
+
+    last_sized =
+      Enum.reduce(indexed, 0, fn {stage, index}, last ->
+        if(sized?(stage), do: index, else: last)
+      end)
+
+    Enum.map(indexed, fn {stage, index} ->
+      stage_scale(stage, index >= last_sized, delivery_dpr)
+    end)
+  end
+
+  defp stage_scale(%{dpr: dpr}, _delivered?, _delivery_dpr) when is_integer(dpr) do
+    dpr
+  end
+
+  defp stage_scale(_stage, true, delivery_dpr) do
+    delivery_dpr
+  end
+
+  defp stage_scale(_stage, false, _delivery_dpr) do
+    1
+  end
+
+  defp sized?(%{resize: %Ops.Resize{width: width, height: height}}) do
+    not (is_nil(width) and is_nil(height))
+  end
+
+  defp sized?(_stage) do
+    false
+  end
+
+  # The density scales the resize, the corners and the border.
+  defp finish_stage(acc, dpr) do
+    radius = corner_radius(acc, dpr)
+    appended = Enum.map(acc.appended, &finish_op(&1, acc.resize, radius, dpr))
+
+    %{acc | appended: appended, resize: scale_resize(acc.resize, dpr)}
+  end
+
+  defp finish_op(%Ops.Rounded{} = rounded, _resize, radius, _dpr) do
+    %{rounded | radius: radius}
+  end
+
+  # A border follows the corners that `r_` rounds.
+  defp finish_op(%Ops.Border{} = border, _resize, radius, dpr) do
+    %{Ops.Border.scale(border, dpr) | radius: radius}
+  end
+
+  # A padded resize uses `b_` for its padding. Otherwise it fills whatever is
+  # still transparent at the end of the stage.
+  defp finish_op(%Ops.Background{} = background, %Ops.Resize{background: padding}, _radius, _dpr)
+       when is_binary(padding) do
+    background
+  end
+
+  defp finish_op(%Ops.Background{} = background, _resize, _radius, _dpr) do
+    %{background | order: :last}
+  end
+
+  defp finish_op(op, _resize, _radius, _dpr) do
+    op
+  end
+
+  defp corner_radius(acc, dpr) do
+    case find_one(acc.appended, Ops.Rounded) do
+      %Ops.Rounded{radius: radius} when is_integer(radius) -> round(radius * dpr)
+      %Ops.Rounded{radius: :max} -> :max
+      nil -> nil
+    end
+  end
+
+  defp scale_resize(nil, _dpr) do
+    nil
+  end
+
+  defp scale_resize(%Ops.Resize{} = resize, dpr) do
+    %{resize | dpr: dpr}
   end
 
   # `b_` also colours the padding of `c_pad`, `c_lpad` and `c_mpad`.
@@ -528,7 +623,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     with {:ok, integer} <- parse_pos_integer("dpr", value) do
       capped = min(integer, 3)
       resize = ensure_resize(acc.resize) |> Map.put(:dpr, capped)
-      {:ok, %{acc | resize: resize, output: %{acc.output | dpr: capped}}}
+      {:ok, %{acc | resize: resize, dpr: capped, output: %{acc.output | dpr: capped}}}
     end
   end
 
@@ -622,8 +717,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp apply_entry("b", value, acc, _strict?) when is_binary(value) and value != "" do
-    color = normalise_color(value)
-    {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+    with {:ok, color} <- cloudinary_color("b", value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+    end
   end
 
   defp apply_entry("e", value, acc, _strict?) when is_binary(value) do
@@ -657,13 +753,15 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       [width_str, "solid", color] ->
         width_str = String.trim_trailing(width_str, "px")
 
-        with {:ok, width} <- parse_non_neg_integer("bo", width_str) do
+        with {:ok, width} <- parse_non_neg_integer("bo", width_str),
+             {:ok, color} <- cloudinary_color("bo", color) do
           op = %Ops.Border{
-            color: normalise_border_color(color),
+            color: color,
             top: width,
             right: width,
             bottom: width,
-            left: width
+            left: width,
+            order: :last
           }
 
           {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
@@ -850,12 +948,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         _ -> {value, "50", nil}
       end
 
-    with {:ok, threshold} <- parse_non_neg_integer("e_replace_color", tolerance) do
-      op = %Ops.ReplaceColor{
-        to: normalise_replace_color_value(to),
-        from: if(is_nil(from), do: :auto, else: normalise_replace_color_value(from)),
-        threshold: threshold
-      }
+    with {:ok, threshold} <- parse_non_neg_integer("e_replace_color", tolerance),
+         {:ok, to} <- cloudinary_color("e_replace_color", to),
+         {:ok, from} <- replaced_color(from) do
+      op = %Ops.ReplaceColor{to: to, from: from, threshold: threshold}
 
       appended =
         case Enum.find_index(acc.appended, fn existing ->
@@ -1056,9 +1152,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     div(percent * 255, 100)
   end
 
-  defp normalise_color("rgb:" <> hex), do: "#" <> hex
-  defp normalise_color(other), do: other
+  defp replaced_color(nil) do
+    {:ok, :auto}
+  end
 
-  defp normalise_border_color("rgb:" <> hex), do: "#" <> hex
-  defp normalise_border_color(other), do: "#" <> other
+  defp replaced_color(value) do
+    cloudinary_color("e_replace_color", value)
+  end
 end

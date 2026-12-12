@@ -262,6 +262,16 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
                 ops: [%Ops.Border{color: "#000000", top: 1, right: 2, bottom: 3, left: 4}]
               }} = Options.parse("border=top=1;right=2;bottom=3;left=4")
     end
+
+    test "a colour that is not one is an invalid option" do
+      for options <- [
+            "border=color=notacolour;width=4",
+            "background=notacolour",
+            "background=#12"
+          ] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+      end
+    end
   end
 
   describe "effects" do

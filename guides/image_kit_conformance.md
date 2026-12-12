@@ -95,7 +95,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | Key | Status | Notes |
 | --- | --- | --- |
 | `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. Within a stage the image is rotated before it is resized, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
-| `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border. Per-side border not supported in ImageKit's grammar. |
+| `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border in the colours of `bg-`, added around the image before its effects, which change it too, and not scaled by `dpr-`, as on the live CDN. A translucent colour keeps its opacity. Other colour forms are refused; ImageKit draws them black. Per-side border not supported in ImageKit's grammar. |
 | `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
 | `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented. |
 

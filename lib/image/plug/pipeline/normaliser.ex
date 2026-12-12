@@ -30,7 +30,8 @@ defmodule Image.Plug.Pipeline.Normaliser do
      only the meaningful pixels.
 
   2. `%Background{}` — flatten alpha against the chosen background
-     before any colour-shifting op runs.
+     before any colour-shifting op runs. With `order: :last` it runs
+     instead after every other op, as Cloudinary does.
 
   3. `%Resize{}` — runs as early as possible so libvips can
      shrink-on-load.
@@ -40,6 +41,9 @@ defmodule Image.Plug.Pipeline.Normaliser do
      first, which is the order Cloudflare documents.
 
   5. `%Border{}` — embedded after resize because it grows the canvas.
+     With `order: :after_effects` it runs instead just before `%Draw{}`,
+     as imgix does, and with `order: :last` after every other op, as
+     Cloudinary does.
 
   6. `%Adjust{}` — Sharp's "modulate" stage. Runs after geometry
      so the new pixels participate in tone shifts.
@@ -308,6 +312,18 @@ defmodule Image.Plug.Pipeline.Normaliser do
 
   defp order_key(%Ops.Rotate{before_resize: true}) do
     27
+  end
+
+  defp order_key(%Ops.Border{order: :after_effects}) do
+    95
+  end
+
+  defp order_key(%Ops.Border{order: :last}) do
+    240
+  end
+
+  defp order_key(%Ops.Background{order: :last}) do
+    250
   end
 
   defp order_key(op) do
