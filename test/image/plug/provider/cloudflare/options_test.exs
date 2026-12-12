@@ -270,9 +270,24 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
                Options.parse("background=#fff")
     end
 
-    test "blur N maps to a libvips sigma" do
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: sigma}]}} = Options.parse("blur=20")
-      assert sigma == 10.0
+    # Measured on developers.cloudflare.com, 2026-12-12: N is rounded to
+    # a whole radius of a triangular kernel, and N / 2 is far too weak
+    # for a small N.
+    test "blur N maps to the sigma with the spread of Cloudflare's kernel" do
+      for {value, radius} <- [
+            {0.1, 0},
+            {0.5, 1},
+            {1, 1},
+            {1.4, 1},
+            {1.5, 2},
+            {20, 20},
+            {250, 250},
+            {300, 250}
+          ] do
+        expected = :math.sqrt(radius * (radius + 2)) / 2
+        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: sigma}]}} = Options.parse("blur=#{value}")
+        assert_in_delta sigma, expected, 1.0e-9
+      end
     end
 
     test "sharpen N maps to a libvips sigma" do

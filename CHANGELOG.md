@@ -30,6 +30,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudflare `blur=<n>` renders at the live CDN's strength for small values: `blur=1` was too weak to see. `n` rounds to a whole pixel radius.
+
 * ImageKit blur is read from `bl-<n>`, as ImageKit defines it, at the strength the live CDN renders. `e-blur`, which ImageKit ignores, is now an unknown option.
 
 * imgix `fit=clamp` fills the box by repeating the image's edge pixels, through a new `:pad_extend` resize fit; it was treated as `fit=clip`.

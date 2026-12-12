@@ -571,12 +571,18 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  # `blur=N` where N is 0..250 maps to a libvips sigma. Cloudflare's
-  # exact mapping is not documented; we use the same proportional
-  # mapping the Sharp project uses (sigma = N / 2) clipped to [0, 100].
-  defp blur_to_sigma(value) when value <= 0, do: 0.0
-  defp blur_to_sigma(value) when value > 250, do: 125.0
-  defp blur_to_sigma(value), do: value / 2.0
+  # `blur=N`, N in 0..250, is a triangular kernel of radius N, with N
+  # rounded to a whole pixel (measured on the live CDN, 2026-12-12).
+  # `Image.blur/2` has the same spread at sigma sqrt(N(N + 2)) / 2,
+  # which is close to N / 2 except for a small N.
+  defp blur_to_sigma(value) do
+    radius =
+      value
+      |> min(250)
+      |> round()
+
+    :math.sqrt(radius * (radius + 2)) / 2
+  end
 
   # `sharpen=N` where N is 0..10 maps to a libvips sigma. We use the
   # documented Cloudflare-friendly mapping sigma = N (sharpen=1 is the
