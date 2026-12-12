@@ -15,7 +15,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   * Output: `q`, `f`.
 
-  * Effects: `bg` (background), `e-blur`, `e-sharpen`, `e-contrast`,
+  * Effects: `bg` (background), `bl` (blur), `e-sharpen`, `e-contrast`,
     `e-grayscale`, `e-usm` (unsharp mask).
 
   * Geometry: `rt` (rotate by any angle; `rt-N<n>` is counter-clockwise), `b` (border
@@ -716,6 +716,15 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # `bl-<n>` is a blur of sigma `n`, in pixels of the resized image.
+  # ImageKit renders 0 as 1 and anything over 100 as 100.
+  defp apply_entry("bl", value, acc, _strict?) do
+    with {:ok, radius} <- parse_non_neg_integer("bl", value) do
+      op = %Ops.Blur{sigma: min(max(radius, 1), 100) / 1}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    end
+  end
+
   defp apply_entry("e", value, acc, _strict?) when is_binary(value) do
     case String.split(value, "-", parts: 2) do
       [name] -> apply_effect(name, "", acc)
@@ -845,16 +854,6 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
       :error ->
         {:error, invalid(key, value)}
-    end
-  end
-
-  defp apply_effect("blur", "", acc), do: apply_effect("blur", "100", acc)
-
-  defp apply_effect("blur", value, acc) do
-    with {:ok, n} <- parse_non_neg_integer("e-blur", value) do
-      sigma = min(n, 2000) / 100.0
-      op = %Ops.Blur{sigma: sigma}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 

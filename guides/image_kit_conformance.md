@@ -78,7 +78,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | Key | Status | Notes |
 | --- | --- | --- |
 | `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which is white without it. |
-| `e-blur-<n>` | ✅ | 0..2000; mapped to libvips sigma via `sigma = N / 100`. |
+| `bl-<n>` | ✅ | A Gaussian blur of sigma `n`, in pixels of the resized image. `0` renders as `1` and anything over `100` as `100`, as on the live CDN, whose output it matches. |
 | `e-sharpen-<n>` | ✅ | 0..100; `sigma = N / 10`. |
 | `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ⚠️ | Approximated by mapping the `<sigma>` component to libvips `Sharpen` sigma; the radius/amount/threshold tweaks are not modelled. |
 | `e-grayscale` / `e-greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
@@ -146,7 +146,7 @@ ImageKit's `e-contrast` is a single boolean toggle (auto-contrast on the input).
 | URL forms | Full | Path-prefix, query-string, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
 | Output format (`f-`, `q-`, `dpr-`) | High | `lo-`/`pr-`/`cp-` deferred. |
-| Effects (`bg-`/`e-blur`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects work; shadow / gradient / AI-driven calls deferred. |
+| Effects (`bg-`/`bl-`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects work; shadow / gradient / AI-driven calls deferred. |
 | Geometry (`rt-`/`b-`) | Medium | `rt-` takes any angle but not `auto`; `r-` (rounded corners) not implemented. |
 | Overlays (`oi-`) | Partial | Base layer form only. |
 | Signed URLs | Full | Wire-format-compatible with ImageKit's hosted service. |

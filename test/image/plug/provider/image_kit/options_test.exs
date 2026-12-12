@@ -157,8 +157,30 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   end
 
   describe "effects" do
-    test "e-blur-300 maps to Blur sigma 3.0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: +3.0}]}} = Options.parse("e-blur-300")
+    # Measured on ImageKit's demo `default-image.jpg`, 2026-12-12: `bl-N`
+    # is `Image.blur/2` at sigma N, `bl-0` renders as `bl-1` and anything
+    # over 100 as `bl-100`.
+    test "bl-<n> maps to Blur sigma n, held to 1..100" do
+      for {value, sigma} <- [
+            {0, 1.0},
+            {1, 1.0},
+            {6, 6.0},
+            {100, 100.0},
+            {101, 100.0},
+            {500, 100.0}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: ^sigma}]}} = Options.parse("bl-#{value}")
+      end
+    end
+
+    test "bl refuses a value that is not a whole number" do
+      for option <- ["bl", "bl-", "bl-1.5", "bl--5", "bl-abc"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(option)
+      end
+    end
+
+    test "e-blur is not an ImageKit effect" do
+      assert {:error, %Error{tag: :unknown_option}} = Options.parse("e-blur-300")
     end
 
     test "e-sharpen-50 maps to Sharpen sigma 5.0" do
@@ -337,9 +359,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   describe "round-trip canonical ordering" do
     test "rotate -> resize -> background -> border -> adjust -> sharpen -> blur" do
       {:ok, pipeline} =
-        Options.parse(
-          "e-blur-200,e-sharpen-20,e-contrast,b-2_fff,bg-000000,w-200,cm-extract,rt-90"
-        )
+        Options.parse("bl-2,e-sharpen-20,e-contrast,b-2_fff,bg-000000,w-200,cm-extract,rt-90")
 
       kinds = Enum.map(pipeline.ops, & &1.__struct__)
 
