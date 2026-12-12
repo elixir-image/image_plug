@@ -40,6 +40,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:ops`, a pipeline run on the layer, and `{:inside, across, down}` positions. `Ops.Rounded` gains `:circle`, and `Ops.Resize` gains `:clear_padding?`.
 
+* `Image.Plug.Pipeline.Ops.Equalize` stretches the lightness of an image to the full range.
+
 ### Changed
 
 * The middle of a centred crop with an odd margin rounds up, as on ImageKit and Cloudflare, so the crop can move by a pixel.
@@ -57,6 +59,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* ImageKit's `e-contrast` stretches the lightness from its 1% and 99% points to the full range, as on the live CDN, instead of raising the contrast by 1.1.
 
 * A `:cover` or `:crop` resize by one side scales by that side and cuts nothing off. It scaled to the rounded other side, up to 10 levels off ImageKit on a small image.
 

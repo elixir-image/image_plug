@@ -255,7 +255,6 @@ defmodule Image.Plug.Provider.ImageKit.Options do
        %{
          resize: nil,
          adjust: nil,
-         contrast: nil,
          unsharp_mask: nil,
          output: output,
          draw_layer: nil,
@@ -416,11 +415,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
         acc.draw_layer
       ])
 
-    {acc, contrast} = place_contrast(acc, middle)
-
     last =
       compact([
-        contrast,
+        find_one(acc.appended, Ops.Equalize),
         acc.unsharp_mask,
         find_one(acc.appended, Ops.Rounded),
         corner_fill(acc),
@@ -466,15 +463,6 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  # With nothing between them, contrast and grayscale are one adjustment.
-  defp place_contrast(acc, []) do
-    {%{acc | adjust: contrast(acc, acc.adjust)}, nil}
-  end
-
-  defp place_contrast(acc, [_ | _]) do
-    {acc, contrast(acc, nil)}
-  end
-
   # `bg-` colours the corners that `r-` cuts off as well.
   defp corner_fill(acc) do
     if is_nil(find_one(acc.appended, Ops.Rounded)) do
@@ -482,14 +470,6 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     else
       find_one(acc.appended, Ops.Background)
     end
-  end
-
-  defp contrast(%{contrast: nil}, adjust) do
-    adjust
-  end
-
-  defp contrast(%{contrast: contrast}, adjust) do
-    %{ensure_adjust(adjust) | contrast: contrast}
   end
 
   defp stage_start(acc) do
@@ -1256,12 +1236,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # A stretch of the lightness, whatever follows it, as on the live CDN
+  # (measured 2026-12-12).
   defp apply_effect("contrast", _value, acc) do
-    # ImageKit's `e-contrast` is a single boolean toggle (auto-contrast
-    # on the input). Approximate by setting Adjust contrast to 1.1
-    # (a mild boost). Not exact; documented as ⚠️ in the conformance
-    # guide.
-    {:ok, %{acc | contrast: 1.1}}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Equalize{})}}
   end
 
   defp apply_effect(grayscale, _, acc) when grayscale in ~w(grayscale greyscale) do

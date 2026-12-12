@@ -141,6 +141,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
     # it just after Adjust so user-explicit adjustments still
     # apply on top.
     {Ops.Enhance, 71},
+    {Ops.Equalize, 71},
     {Ops.Colorspace, 72},
     # Profile-driven colourspace conversion runs alongside the
     # named-mode Colorspace op (`:srgb` etc).
@@ -179,6 +180,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
     Ops.Border,
     Ops.Adjust,
     Ops.Enhance,
+    Ops.Equalize,
     Ops.Colorspace,
     Ops.IccTransform,
     Ops.Sepia,

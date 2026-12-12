@@ -1735,6 +1735,62 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Equalize" do
+    defp equalized(image) do
+      pipeline = Pipeline.append(Pipeline.new(), %Ops.Equalize{})
+      {:ok, equalized} = Interpreter.execute(pipeline, image)
+      equalized
+    end
+
+    # Grey from 64 on the left to 191 on the right.
+    defp dull_ramp do
+      {:ok, ramp} = Vix.Vips.Operation.grey(256, 16)
+      {:ok, ramp} = Vix.Vips.Operation.linear(ramp, [127.0], [64.0])
+      {:ok, ramp} = Vix.Vips.Operation.cast(ramp, :VIPS_FORMAT_UCHAR)
+      {:ok, ramp} = Vix.Vips.Operation.bandjoin([ramp, ramp, ramp])
+      {:ok, ramp} = Vix.Vips.Operation.copy(ramp, interpretation: :VIPS_INTERPRETATION_sRGB)
+      ramp
+    end
+
+    test "takes a narrow range of lightness to black and white" do
+      equalized = equalized(dull_ramp())
+
+      assert Image.shape(equalized) == {256, 16, 3}
+
+      # The ends of the range are whole steps of lightness, out of about 50
+      # here, so each can be a step, 5 levels, short.
+      [dark, _, _] = Image.get_pixel!(equalized, 0, 8)
+      [light, _, _] = Image.get_pixel!(equalized, 255, 8)
+      assert_in_delta dark, 0, 5
+      assert_in_delta light, 255, 5
+
+      [middle, _, _] = Image.get_pixel!(equalized, 128, 8)
+      assert_in_delta middle, 128, 12
+    end
+
+    test "leaves a full range, and an alpha band, as they are" do
+      full = equalized(dull_ramp())
+
+      for x <- [0, 60, 128, 200, 255] do
+        [before, _, _] = Image.get_pixel!(full, x, 8)
+        [later, _, _] = Image.get_pixel!(equalized(full), x, 8)
+        assert_in_delta later, before, 3
+      end
+
+      half_clear = Image.add_alpha!(dull_ramp(), 128)
+      assert [dark, _, _, 128] = Image.get_pixel!(equalized(half_clear), 0, 8)
+      assert_in_delta dark, 0, 5
+    end
+
+    # The image is read twice: for the range, and to stretch it.
+    test "reads an image from a file" do
+      equalized = @landscape |> Image.open!() |> equalized()
+
+      assert {:ok, binary} = Image.write(equalized, :memory, suffix: ".jpg")
+      assert Image.shape(Image.from_binary!(binary)) == Image.shape(Image.open!(@landscape))
+    end
+  end
+
   describe "Vignette" do
     defp vignette_alpha(strength, points, image \\ Image.new!(200, 200, color: [0, 0, 255])) do
       pipeline = Pipeline.append(Pipeline.new(), %Ops.Vignette{strength: strength})

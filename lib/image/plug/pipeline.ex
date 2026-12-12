@@ -28,6 +28,7 @@ defmodule Image.Plug.Pipeline do
           | Ops.Draw.t()
           | Ops.DropShadow.t()
           | Ops.Enhance.t()
+          | Ops.Equalize.t()
           | Ops.Fade.t()
           | Ops.Flip.t()
           | Ops.IccTransform.t()

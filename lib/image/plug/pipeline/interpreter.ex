@@ -391,6 +391,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # ---------- Equalize ----------
+
+  defp apply_op(%Ops.Equalize{}, image, _options) do
+    case Image.equalize(image, :luminance) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("equalize", reason)}
+    end
+  end
+
   # ---------- Vignette ----------
 
   defp apply_op(%Ops.Vignette{strength: strength}, image, _options) do

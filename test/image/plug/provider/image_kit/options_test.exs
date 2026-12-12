@@ -229,9 +229,11 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Options.parse("e-grayscale")
     end
 
-    test "e-contrast bumps Adjust.contrast to 1.1" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{contrast: +1.1}]}} =
-               Options.parse("e-contrast")
+    test "e-contrast stretches the lightness, and a value makes no difference" do
+      for options <- ["e-contrast", "e-contrast-5", "e-contrast-abc"] do
+        assert {^options, {:ok, %Pipeline{ops: [%Ops.Equalize{}]}}} =
+                 {options, Options.parse(options)}
+      end
     end
 
     test "e-usm reads its radius, sigma, amount and threshold, each with a default" do
@@ -449,10 +451,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "different effects all apply, and so do stages" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: +0.0, contrast: contrast}]}} =
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: +0.0}, %Ops.Equalize{}]}} =
                Options.parse("e-grayscale,e-contrast")
-
-      assert contrast > 1.0
 
       assert {:ok, %Pipeline{ops: [%Ops.Blur{}, %Ops.Stage{}, %Ops.Blur{}]}} =
                Options.parse("bl-5:bl-20")
@@ -530,12 +530,12 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
         assert {^options,
                 [
-                  %Ops.Adjust{saturation: +0.0, contrast: 1.0},
+                  %Ops.Adjust{saturation: +0.0},
                   %Ops.Blur{},
                   %Ops.Sharpen{method: :lightness},
                   %Ops.Draw{},
                   %Ops.Stage{},
-                  %Ops.Adjust{saturation: 1.0, contrast: 1.1},
+                  %Ops.Equalize{},
                   %Ops.Sharpen{method: :unsharp_mask}
                 ]} = {options, ops}
       end
@@ -543,8 +543,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
     test "nothing is split when there is nothing to follow" do
       for {options, kinds} <- [
-            {"e-contrast,e-grayscale", [Ops.Adjust]},
-            {"e-usm-2-2-0.8-0.024,e-contrast", [Ops.Adjust, Ops.Sharpen]},
+            {"e-contrast,e-grayscale", [Ops.Adjust, Ops.Equalize]},
+            {"e-usm-2-2-0.8-0.024,e-contrast", [Ops.Equalize, Ops.Sharpen]},
             {"e-sharpen-5,bl-3", [Ops.Blur, Ops.Sharpen]}
           ] do
         assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
@@ -708,7 +708,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Ops.Blur,
                Ops.Sharpen,
                Ops.Stage,
-               Ops.Adjust
+               Ops.Equalize
              ]
     end
   end

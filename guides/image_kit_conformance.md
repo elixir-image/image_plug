@@ -84,7 +84,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ✅ | An unsharp mask with all four values, as on the live CDN. A radius of `0` is as far as the Gaussian reaches. Values left out are `1`, `1`, `2` and `0.004`. |
 | `o-<n>` | ✅ | Opacity as a percentage, 0 to 100. `bg-` does not fill behind it. A value over 100 is refused; ImageKit reads it on another scale. |
 | `e-grayscale` / `e-greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
-| `e-contrast` | ⚠️ | ImageKit's auto-contrast toggle; we approximate as `Adjust{contrast: 1.1}` (a mild bump). Real visual difference on low-contrast inputs. |
+| `e-contrast` | ✅ | Stretches the lightness to the full range, with the darkest and the lightest 1% of the pixels cut off, as on the live CDN. A value after it makes no difference. |
 | `e-shadow` / `e-shadow-bl-<n>_st-<n>_x-<n>_y-<n>_c-<hex>` | ✅ | Wraps `Image.drop_shadow/2`. Each component is optional; defaults: `bl=10` (sigma 5.0), `st=50`, `x=0`, `y=10`, `c=000000`. `x` and `y` run from -100 to 100, with `N5` (or `-5`) for -5. ImageKit's `bl` is doubled by libvips' Gaussian sigma convention (`sigma = bl / 2`). |
 | `e-gradient` | ❌ | Needs a gradient overlay helper — returns `:unsupported_option`. |
 | `e-removedotbg` / `e-bgremove` | ⚠️ | `Image.Background.remove/2` ships in the optional [`:image_vision`](https://hex.pm/packages/image_vision) library (BiRefNet-lite). Not yet wired into an `image_plug` IR op — pending an `Ops.RemoveBackground{}` op behind a `Code.ensure_loaded?/1` guard. |
@@ -165,10 +165,6 @@ ImageKit accepts both `tr:w-200/sample.jpg` and `sample.jpg?tr=w-200`. The provi
 ### Canonical-string for signing
 
 The signature is the lowercase hex HMAC-SHA1, keyed with the private key, of the URL after the mount and endpoint, without its leading slash and without `ik-t` and `ik-s`, followed directly by the expiry. A URL with no `ik-t` is signed with the expiry `9999999999`. It is tested against the signed URLs of ImageKit's SDK.
-
-### `e-contrast` is approximated
-
-ImageKit's `e-contrast` is a single boolean toggle (auto-contrast on the input). The Image library doesn't expose a content-aware contrast knob, so we approximate as `Adjust{contrast: 1.1}` — a fixed mild bump. Visible on low-contrast inputs; close-enough on the rest.
 
 ## Conformance summary
 
