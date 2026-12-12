@@ -30,6 +30,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Blurring a transparent image no longer darkens its edges with the colour hidden by transparent pixels, as on Cloudinary, imgix and ImageKit. The fix is in `Image.blur/2`.
+
 * imgix `blur` and Cloudinary `e_blur` render at the live CDN's strength: imgix was ten times too weak. `Image.Plug.Pipeline.Ops.Blur` gains `:mask`, `:light` and `:edges` for how each CDN blurs.
 
 * **Security**: `Image.Plug.SourceResolver.HTTP` checks `:allowed_hosts` on every redirect, not only the first URL, so an allowed host can no longer send it to an internal one. List every host your sources redirect to.
