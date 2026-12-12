@@ -72,7 +72,8 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. It is also what a URL with no `f-` gets, as with ImageKit's automatic format conversion, which is on unless the account turns it off. |
 | `lo-true` / `lo-false` (lossless) | ✅ | Sets `Format.lossy`; threaded to libvips for WebP / AVIF (lossless wire format) and PNG (palette quantisation). |
 | `pr-true` / `pr-false` (progressive) | ✅ | Sets `Format.progressive`; threaded to libvips on JPEG / PNG. |
-| `cp-<n>` (chroma subsampling) | ✅ | `cp-0` = `:auto` (libvips default); `cp-1` = `:on` (4:2:0); `cp-2` / `cp-3` = `:off` (4:4:4 full chroma). Threaded to libvips on JPEG / AVIF. |
+| `cp-true` / `cp-false` | ✅ | The response is in sRGB without a colour profile either way. See [Colour profiles](#colour-profiles). |
+| `cp-<n>` (chroma subsampling) | ⚠️ | An extension, not an ImageKit parameter. `cp-0` = `:auto` (libvips default); `cp-1` = `:on` (4:2:0); `cp-2` / `cp-3` = `:off` (4:4:4 full chroma). Threaded to libvips on JPEG / AVIF. |
 
 ### Effects
 
@@ -125,6 +126,10 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `z-<n>` (zoom) | ⚠️ | Acts on the largest detected face when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded. `0.0` keeps loose context, `1.0` tight-crops to the face bounding box. Without `:image_vision`, the option is parsed but does not affect the output (the regular thumbnail / `fo-` gravity flow still runs). |
 
 ## Behavioural differences
+
+### Colour profiles
+
+A source with an ICC colour profile of its own, such as a Display P3 photo from a phone or an Adobe RGB one from a camera, is converted to sRGB, and the response has no profile. ImageKit documents the same as its default. `cp-true`, which there adds an sRGB profile to the response, changes nothing here, as an image without a profile is shown as sRGB. A CMYK source is converted to sRGB too.
 
 ### EXIF orientation
 

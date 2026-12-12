@@ -42,7 +42,9 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.Pipeline.Ops.Equalize` stretches the lightness of an image to the full range.
 
-* `Image.Plug.Pipeline.Ops.Adjust` gains `:method`. `:encoded` applies the strengths to the stored values, as Cloudflare does.
+* `Image.Plug.Pipeline.Ops.Adjust` gains `:method`. `:encoded`, `:display_p3` and `:hsl` apply the strengths as Cloudflare, imgix and Cloudinary do.
+
+* `Image.Plug.Pipeline.Ops.Format` gains `:color_profile`, `:srgb` or `:keep`. Cloudinary `fl_strip_profile` and ImageKit `cp-true` and `cp-false` are accepted.
 
 ### Changed
 
@@ -65,6 +67,12 @@ All notable changes to this project will be documented in this file. See [Keep a
 * `:request_timeout` is enforced on a response to a slow client, which could hold a render slot for as long as it kept reading. The slot is freed when the time runs out.
 
 * A URL with many stages or layers, or a few costly effects on a transparent image, no longer ends the Erlang VM. The image is computed into memory every few steps, or refused with a 413 if it is over `:max_pixels`.
+
+* A source with a colour profile of its own, such as a Display P3 phone photo, has the right colours. imgix and Cloudinary keep its profile, and Cloudflare, ImageKit and IIIF convert it to sRGB. A CMYK source is served in sRGB.
+
+* imgix `bri` adds `N`% of the full range, `con` and `sat` scale about mid-grey and the grey, and `gam` is the power `3 ** log2(1 + N/100)`, all in Display P3, as on the live CDN. `gam` ran the wrong way.
+
+* Cloudinary `e_contrast` is a sigmoid, `e_brightness` and `e_saturation` scale the HSL lightness and saturation, and `e_gamma` is `v ** (1 / (1 + N/100))`, with the limits and defaults of the live CDN.
 
 * Cloudflare `brightness` is `v * N`, `contrast` `(v - 127.5) * N + 127.5` and `saturation` a linear mix or an Okhsl boost, as on the live CDN. They were up to 150 levels off.
 

@@ -182,6 +182,25 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  test "Adjust has the strengths of imgix for an imgix URL, and of Cloudinary for its own" do
+    for {options, parser, color, expected} <- [
+          {"bri=20", Image.Plug.Provider.Imgix.Options, [107, 80, 49], [158, 131, 101]},
+          {"gam=20", Image.Plug.Provider.Imgix.Options, [179, 217, 237], [158, 205, 231]},
+          {"bri=0&con=0&sat=0&gam=0", Image.Plug.Provider.Imgix.Options, [1, 2, 3], [1, 2, 3]},
+          {"e_contrast:60", Image.Plug.Provider.Cloudinary.Options, [209, 58, 33], [232, 33, 14]},
+          {"e_gamma:60,e_contrast:60", Image.Plug.Provider.Cloudinary.Options, [209, 58, 33],
+           [232, 33, 14]}
+        ] do
+      {:ok, parsed} = parser.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, adjusted} = Interpreter.execute(pipeline, Image.new!(4, 4, color: color))
+
+      for {channel, wanted} <- Enum.zip(Image.get_pixel!(adjusted, 1, 1), expected) do
+        assert_in_delta channel, wanted, 1
+      end
+    end
+  end
+
   test "Sharpen and Blur run cleanly", %{image: image} do
     pipeline =
       Pipeline.new()

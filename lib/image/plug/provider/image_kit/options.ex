@@ -980,7 +980,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_entry("pr", value, _acc, _strict?), do: {:error, invalid("pr", value)}
 
-  # ImageKit `cp-<n>` — chroma subsampling. `1` (4:1:1 / 4:2:0)
+  # Whether the response has a colour profile. It is in sRGB either way, which
+  # needs none.
+  defp apply_entry("cp", value, acc, _strict?) when value in ["true", "false"] do
+    {:ok, acc}
+  end
+
+  # `cp-<n>` is an extension — chroma subsampling. `1` (4:1:1 / 4:2:0)
   # is the typical low-bandwidth setting; `0` selects libvips'
   # auto behaviour. Values `2`/`3` (4:2:2 / 4:4:4) collapse to
   # `:off` (force full chroma).

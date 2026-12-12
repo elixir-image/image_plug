@@ -253,12 +253,44 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
     test "e_brightness/contrast/saturation/gamma adjustments" do
       for {options, adjust} <- [
-            {"e_brightness:20", %Ops.Adjust{brightness: 1.2}},
-            {"e_contrast:10", %Ops.Adjust{contrast: 1.1}},
-            {"e_saturation:-50", %Ops.Adjust{saturation: 0.5}},
-            {"e_gamma:-10", %Ops.Adjust{gamma: 0.9}}
+            {"e_brightness:20", %Ops.Adjust{method: :hsl, brightness: 1.2}},
+            {"e_contrast:10", %Ops.Adjust{method: :hsl, contrast: 1.1}},
+            {"e_saturation:-50", %Ops.Adjust{method: :hsl, saturation: 0.5}},
+            {"e_gamma:-10", %Ops.Adjust{method: :hsl, gamma: 0.9}}
           ] do
         assert {:ok, %Pipeline{ops: [^adjust]}} = Options.parse(options)
+      end
+    end
+
+    # Measured on res.cloudinary.com, 2026-12-12.
+    test "the adjustments have the levels, the limits and the defaults of the live CDN" do
+      for {options, same} <- [
+            {"e_brightness", "e_brightness:80"},
+            {"e_saturation", "e_saturation:80"},
+            {"e_contrast", "e_contrast:0"},
+            {"e_gamma", "e_gamma:0"},
+            {"e_contrast:300", "e_contrast:100"},
+            {"e_contrast:-300", "e_contrast:-100"},
+            {"e_gamma:151", "e_gamma:150"},
+            {"e_gamma:-51", "e_gamma:-50"}
+          ] do
+        assert {:ok, pipeline} = Options.parse(options)
+        assert Options.parse(same) == {:ok, pipeline}
+      end
+
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{brightness: 4.0}]}} =
+               Options.parse("e_brightness:300")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: -0.5}]}} =
+               Options.parse("e_saturation:-150")
+
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{brightness: brightness}]}} =
+               Options.parse("e_brightness:-99")
+
+      assert_in_delta brightness, 0.01, 1.0e-9
+
+      for options <- ["e_brightness:-100", "e_brightness:1.5", "e_contrast:abc", "e_gamma:x"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
       end
     end
 
@@ -521,6 +553,13 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     test "fl_force_strip etc. are silently accepted" do
       assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_force_strip")
       assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_progressive")
+    end
+
+    test "a source keeps its colour profile, unless fl_strip_profile" do
+      assert {:ok, %Pipeline{output: %{color_profile: :keep}}} = Options.parse("w_100")
+
+      assert {:ok, %Pipeline{output: %{color_profile: :srgb}}} =
+               Options.parse("w_100,fl_strip_profile")
     end
   end
 

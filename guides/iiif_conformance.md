@@ -57,7 +57,7 @@ Rotation applies to the image turned upright from its EXIF orientation: every so
 
 | Form | `image_plug` | Notes |
 | --- | --- | --- |
-| `default` | ✅ | No quality-related op. |
+| `default` | ✅ | No quality-related op. A source with a colour profile of its own, or in CMYK, is converted to sRGB. |
 | `color` | ✅ | Treated identically to `default` (the spec allows this). |
 | `gray` | ✅ | `Ops.Adjust{saturation: 0.0}`. |
 | `bitonal` | ✅ | `Ops.Posterize{levels: 2}`. |

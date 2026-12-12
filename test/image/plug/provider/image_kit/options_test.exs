@@ -418,6 +418,14 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       assert {:ok, %Pipeline{output: %{progressive: true}}} = Options.parse("pr-true")
     end
 
+    test "cp-true and cp-false are accepted, and the response is in sRGB" do
+      for value <- ["cp-true", "cp-false"] do
+        assert {:ok, %Pipeline{ops: [], output: %{color_profile: :srgb}}} = Options.parse(value)
+      end
+
+      assert {:error, _reason} = Options.parse("cp-yes")
+    end
+
     test "cp-1 sets chroma_subsampling = :on (4:2:0)" do
       assert {:ok, %Pipeline{output: %{chroma_subsampling: :on}}} = Options.parse("cp-1")
     end

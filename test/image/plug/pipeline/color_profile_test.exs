@@ -1,0 +1,220 @@
+defmodule Image.Plug.Pipeline.ColorProfileTest do
+  use ExUnit.Case, async: true
+
+  alias Image.ICCProfile
+  alias Image.Plug.Pipeline
+  alias Image.Plug.Pipeline.{ColorProfile, Interpreter, Ops}
+  alias Vix.Vips.Image, as: Vimage
+  alias Vix.Vips.Operation
+
+  doctest ColorProfile
+
+  @red [200, 50, 20]
+  @landscape Path.expand("../../../fixtures/images/landscape.jpg", __DIR__)
+  # The same colour in Display P3.
+  @red_in_p3 [184, 63, 36]
+
+  defp wide(color) do
+    {:ok, image} =
+      20
+      |> Image.new!(20, color: color)
+      |> Image.to_colorspace(:p3, [])
+
+    image
+  end
+
+  defp with_field(image, profile) do
+    {:ok, tagged} = ICCProfile.put(image, profile)
+    tagged
+  end
+
+  defp without_field(image) do
+    {:ok, untagged} = ICCProfile.remove(image)
+    untagged
+  end
+
+  defp field(image) do
+    ICCProfile.embedded(image)
+  end
+
+  defp assert_close(actual, expected, tolerance) do
+    for {channel, wanted} <- Enum.zip(actual, expected) do
+      assert_in_delta channel, wanted, tolerance, "#{inspect(actual)} is not #{inspect(expected)}"
+    end
+  end
+
+  describe "prepare/2" do
+    test "converts an image with a profile of its own to sRGB" do
+      image = wide(@red)
+      assert_close(Image.get_pixel!(image, 0, 0), @red_in_p3, 1)
+
+      assert {:ok, srgb} = ColorProfile.prepare(image, :srgb)
+      assert_close(Image.get_pixel!(srgb, 0, 0), @red, 1)
+      refute ICCProfile.required?(srgb)
+    end
+
+    test "leaves an RGB image as it is when it is to keep its profile" do
+      image = wide(@red)
+      assert {:ok, ^image} = ColorProfile.prepare(image, :keep)
+    end
+
+    test "keeps the transparency, and 16 bits a channel" do
+      assert {:ok, srgb} = ColorProfile.prepare(wide(@red ++ [77]), :srgb)
+      assert [_red, _green, _blue, 77] = Image.get_pixel!(srgb, 0, 0)
+
+      {:ok, deep} = Operation.colourspace(wide(@red), :VIPS_INTERPRETATION_RGB16)
+      assert {:ok, srgb} = ColorProfile.prepare(deep, :srgb)
+      assert Vimage.format(srgb) == :VIPS_FORMAT_USHORT
+      assert_close(Enum.map(Image.get_pixel!(srgb, 0, 0), &(&1 / 256)), @red, 2)
+    end
+
+    test "leaves an image whose profile is sRGB or cannot be read as it is" do
+      {:ok, srgb_profile} = ICCProfile.embedded(Image.open!(@landscape))
+
+      for profile <- [srgb_profile, "nonsense"], mode <- [:srgb, :keep] do
+        tagged = with_field(Image.new!(2, 2, color: @red), profile)
+        assert {:ok, ^tagged} = ColorProfile.prepare(tagged, mode)
+      end
+    end
+
+    test "converts CMYK to sRGB, with a profile or without" do
+      {:ok, cmyk} =
+        4
+        |> Image.new!(4, color: @red)
+        |> Image.to_colorspace(:cmyk)
+
+      for image <- [cmyk, without_field(cmyk)], mode <- [:srgb, :keep] do
+        assert {:ok, prepared} = ColorProfile.prepare(image, mode)
+        assert Vimage.interpretation(prepared) == :VIPS_INTERPRETATION_sRGB
+        assert Image.bands(prepared) == 3
+        refute ICCProfile.required?(prepared)
+        assert_close(Image.get_pixel!(prepared, 0, 0), @red, 40)
+      end
+    end
+
+    test "keeps a grey image grey" do
+      {:ok, grey} =
+        4
+        |> Image.new!(4, color: [100, 100, 100])
+        |> Image.to_colorspace(:bw)
+
+      for mode <- [:srgb, :keep] do
+        assert {:ok, prepared} = ColorProfile.prepare(grey, mode)
+        assert Image.bands(prepared) == 1
+        assert Image.get_pixel!(prepared, 0, 0) == [100]
+      end
+    end
+  end
+
+  describe "a pipeline that keeps the profile" do
+    @ops [
+      %Ops.Resize{width: 10},
+      %Ops.Resize{width: 12, height: 10, fit: :pad, background: "#ff0000"},
+      %Ops.Resize{width: 12, height: 10, fit: :cover},
+      %Ops.Crop{x: 0, y: 0, width: 10, height: 10},
+      %Ops.Rotate{angle: 90},
+      %Ops.Rotate{angle: 7},
+      %Ops.Flip{direction: :both},
+      %Ops.Trim{mode: :explicit, top: 1, right: 1, bottom: 1, left: 1},
+      %Ops.Background{color: "#00ff00"},
+      %Ops.Border{color: "#ff0000", top: 1, right: 1, bottom: 1, left: 1},
+      %Ops.Adjust{brightness: 1.1, contrast: 1.1, gamma: 1.1, saturation: 1.1},
+      %Ops.Adjust{method: :encoded, brightness: 1.1, saturation: 1.5},
+      %Ops.Adjust{method: :display_p3, brightness: 1.1, saturation: 1.5},
+      %Ops.Adjust{method: :hsl, brightness: 1.1, contrast: 1.5},
+      %Ops.Sharpen{sigma: 1.0},
+      %Ops.Sharpen{method: :unsharp_mask, sigma: 1.0, amount: 1.0, light: :linear},
+      %Ops.Blur{sigma: 1.0},
+      %Ops.Blur{sigma: 1.0, light: :linear, edges: :mirror, mask: :full},
+      %Ops.Enhance{},
+      %Ops.Equalize{},
+      %Ops.Sepia{strength: 0.5},
+      %Ops.Tint{color: [200, 50, 20]},
+      %Ops.ReplaceColor{to: "#00ff00", from: :auto},
+      %Ops.Posterize{levels: 5},
+      %Ops.Pixelate{scale: 0.2},
+      %Ops.Vignette{strength: 0.5},
+      %Ops.Fade{edges: [:top], length: 0.1},
+      %Ops.Rounded{radius: 3},
+      %Ops.DropShadow{sigma: 1.0, dx: 0, dy: 1},
+      %Ops.Opacity{factor: 0.5},
+      %Ops.Draw{layers: [%Ops.Draw.Layer{source: :layer, width: 5}]}
+    ]
+
+    test "keeps it through every op" do
+      resolve = fn :layer -> {:ok, Image.new!(5, 5, color: @red)} end
+
+      for image <- [wide(@red), wide(@red ++ [200])], op <- @ops do
+        pipeline = Pipeline.new(output: %Ops.Format{color_profile: :keep})
+
+        assert {:ok, result} =
+                 pipeline
+                 |> Pipeline.append(op)
+                 |> Interpreter.execute(image, resolve_layer_source: resolve)
+
+        assert field(result) == field(image), inspect(op)
+      end
+    end
+
+    # As on imgix and Cloudinary, measured 2026-12-12.
+    test "writes a colour of the URL as it is" do
+      border = %{top: 2, right: 2, bottom: 2, left: 2}
+
+      for {op, {x, y}} <- [
+            {struct!(%Ops.Border{color: "#c83214"}, border), {0, 0}},
+            {struct!(%Ops.Border{color: "#c83214", order: :last}, border), {0, 0}},
+            {%Ops.Resize{width: 40, height: 20, fit: :pad, background: "#c83214"}, {0, 0}},
+            {%Ops.ReplaceColor{from: "#ffffff", to: "#c83214"}, {5, 5}}
+          ] do
+        pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: :keep}}
+        assert {:ok, result} = Interpreter.execute(pipeline, wide(:white))
+        assert @red == Enum.take(Image.get_pixel!(result, x, y), 3), inspect(op)
+      end
+
+      pipeline = %Pipeline{
+        ops: [%Ops.Background{color: "#c83214"}],
+        output: %Ops.Format{color_profile: :keep}
+      }
+
+      assert {:ok, result} = Interpreter.execute(pipeline, wide([255, 255, 255, 0]))
+      assert @red == Enum.take(Image.get_pixel!(result, 5, 5), 3)
+    end
+
+    test "draws a layer in its own colours, one with ops too" do
+      resolve = fn :layer -> {:ok, Image.new!(5, 5, color: @red)} end
+
+      for ops <- [[], [%Ops.Flip{direction: :horizontal}]],
+          {mode, expected} <- [keep: @red_in_p3, srgb: @red] do
+        layer = %Ops.Draw.Layer{source: :layer, ops: ops, position: {:offset, %{left: 0, top: 0}}}
+
+        pipeline = %Pipeline{
+          ops: [%Ops.Draw{layers: [layer]}],
+          output: %Ops.Format{color_profile: mode}
+        }
+
+        assert {:ok, result} =
+                 Interpreter.execute(pipeline, wide(:white), resolve_layer_source: resolve)
+
+        assert_close(Image.get_pixel!(result, 1, 1), expected, 1)
+        assert_close(Image.get_pixel!(result, 15, 15), [255, 255, 255], 1)
+      end
+    end
+
+    test "ends at a conversion to another colour space" do
+      for {target, bands} <- [srgb: 3, bw: 1] do
+        pipeline = %Pipeline{
+          ops: [%Ops.Colorspace{target: target}],
+          output: %Ops.Format{color_profile: :keep}
+        }
+
+        assert {:ok, result} = Interpreter.execute(pipeline, wide(@red))
+        assert Image.bands(result) == bands
+        refute ICCProfile.required?(result)
+
+        if target == :srgb do
+          assert_close(Image.get_pixel!(result, 0, 0), @red, 1)
+        end
+      end
+    end
+  end
+end

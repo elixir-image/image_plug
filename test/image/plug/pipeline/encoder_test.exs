@@ -307,6 +307,23 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       end
     end
 
+    test "each keeps a colour profile that is not sRGB, and a GIF is in sRGB" do
+      {:ok, wide} = Image.to_colorspace(Image.new!(16, 16, color: [200, 50, 20]), :p3, [])
+      {:ok, profile} = Image.ICCProfile.embedded(wide)
+
+      for metadata <- [:copyright, :none, :keep] do
+        for type <- [:jpeg, :baseline_jpeg, :png, :webp, :avif] do
+          encoded = encode_bytes(wide, type, metadata)
+          assert Image.ICCProfile.embedded(encoded) == {:ok, profile}, "#{type} #{metadata}"
+        end
+
+        encoded = encode_bytes(wide, :gif, metadata)
+        assert {:error, _no_profile} = Image.ICCProfile.embedded(encoded)
+        assert [red, _green, _blue | _alpha] = Image.get_pixel!(encoded, 5, 5)
+        assert_in_delta red, 200, 4
+      end
+    end
+
     test ":keep keeps GPS" do
       encoded = encode_bytes(Image.open!(@gps_fixture), :jpeg, :keep)
 

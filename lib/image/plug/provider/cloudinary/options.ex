@@ -263,7 +263,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp reduce_entries(entries, strict?) do
     entries
     |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
-    |> reduce_stages(%Ops.Format{type: :source}, [], strict?)
+    |> reduce_stages(%Ops.Format{type: :source, color_profile: :keep}, [], strict?)
   end
 
   defp reduce_stages([], output, stages, _strict?) do
@@ -576,9 +576,6 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp ensure_resize(%Ops.Resize{} = resize), do: resize
-
-  defp ensure_adjust(nil), do: %Ops.Adjust{}
-  defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
 
   # Cloudinary takes whole degrees of either sign. A dot separates rotations
   # made one after another, so `a_22.5` turns by 22 and then 5 degrees.
@@ -905,6 +902,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, acc}
   end
 
+  # Converts to sRGB, as on the live CDN (measured 2026-12-12).
+  defp apply_entry("fl", "strip_profile", acc, _strict?) do
+    {:ok, %{acc | output: %{acc.output | color_profile: :srgb}}}
+  end
+
   defp apply_entry("fl", "preserve_transparency", acc, _strict?), do: {:ok, acc}
 
   defp apply_entry("fl", "progressive", acc, _strict?) do
@@ -1051,20 +1053,46 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  defp apply_effect("brightness", value, acc),
-    do: adjust_effect(:brightness, value, acc, "e_brightness")
+  # The level of each without a number, and its ends, are those of the live
+  # CDN (measured 2026-12-12).
+  defp apply_effect(effect, "", acc) when effect in ~w(brightness saturation) do
+    apply_effect(effect, "80", acc)
+  end
 
-  defp apply_effect("contrast", value, acc),
-    do: adjust_effect(:contrast, value, acc, "e_contrast")
+  defp apply_effect(effect, "", acc) when effect in ~w(contrast gamma) do
+    apply_effect(effect, "0", acc)
+  end
 
-  defp apply_effect("saturation", value, acc),
-    do: adjust_effect(:saturation, value, acc, "e_saturation")
+  defp apply_effect("brightness", value, acc) do
+    with {:ok, level} <- parse_int("e_brightness", value) do
+      if level > -100 do
+        adjust_effect(:brightness, level, acc)
+      else
+        {:error, invalid("e_brightness", value)}
+      end
+    end
+  end
 
-  defp apply_effect("gamma", value, acc), do: adjust_effect(:gamma, value, acc, "e_gamma")
+  defp apply_effect("contrast", value, acc) do
+    with {:ok, level} <- parse_int("e_contrast", value) do
+      adjust_effect(:contrast, between(level, -100, 100), acc)
+    end
+  end
+
+  defp apply_effect("saturation", value, acc) do
+    with {:ok, level} <- parse_int("e_saturation", value) do
+      adjust_effect(:saturation, level, acc)
+    end
+  end
+
+  defp apply_effect("gamma", value, acc) do
+    with {:ok, level} <- parse_int("e_gamma", value) do
+      adjust_effect(:gamma, between(level, -50, 150), acc)
+    end
+  end
 
   defp apply_effect(grayscale, _, acc) when grayscale in ~w(grayscale greyscale) do
-    adjust = ensure_adjust(acc.adjust) |> Map.put(:saturation, 0.0)
-    {:ok, %{acc | adjust: adjust}}
+    {:ok, %{acc | adjust: %Ops.Adjust{saturation: 0.0}}}
   end
 
   # Cloudinary `e_replace_color:<to>[:<tolerance>[:<from>]]`. Default
@@ -1219,16 +1247,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     min(n, 2000) / 100
   end
 
-  defp adjust_effect(field, value, acc, key) do
-    with {:ok, integer} <- parse_int(key, value) do
-      if integer in -100..100 do
-        multiplier = 1.0 + integer / 100.0
-        adjust = ensure_adjust(acc.adjust) |> Map.put(field, multiplier)
-        {:ok, %{acc | adjust: adjust}}
-      else
-        {:error, invalid(key, value)}
-      end
-    end
+  defp adjust_effect(field, level, acc) do
+    {:ok, %{acc | adjust: Map.put(%Ops.Adjust{method: :hsl}, field, 1 + level / 100)}}
+  end
+
+  defp between(level, least, most) do
+    level
+    |> max(least)
+    |> min(most)
   end
 
   # `b_<color>` accepts `rgb:RRGGBB`, `rgb:RRGGBBAA`, `<colorname>`,

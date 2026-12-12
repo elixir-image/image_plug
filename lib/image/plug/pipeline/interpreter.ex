@@ -10,7 +10,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   """
 
   alias Image.Plug.{Error, Pipeline, SourceFormat}
-  alias Image.Plug.Pipeline.{Chain, EncodedAdjust, Ops}
+  alias Image.Plug.Pipeline.{Chain, ColorProfile, DisplayP3Adjust, EncodedAdjust, HslAdjust, Ops}
 
   # libvips' largest coordinate, which it uses itself for the side of a
   # thumbnail box that is not constrained.
@@ -86,14 +86,30 @@ defmodule Image.Plug.Pipeline.Interpreter do
           {:ok, Vix.Vips.Image.t()} | {:error, Error.t()}
   def execute(pipeline, image, options \\ [])
 
-  def execute(%Pipeline{ops: ops}, %Vix.Vips.Image{} = image, options) when is_list(options) do
+  def execute(%Pipeline{ops: ops, output: output}, %Vix.Vips.Image{} = image, options)
+      when is_list(options) do
     {overrides, rest} = Enum.split_with(ops, &match?(%Ops.Orientation{}, &1))
 
-    with {:ok, upright} <- orient_upright(image, List.last(overrides)) do
+    with {:ok, upright} <- orient_upright(image, List.last(overrides)),
+         {:ok, prepared} <- prepare_profile(upright, output.color_profile) do
       rest
       |> Enum.flat_map(&split_layers/1)
-      |> run_ops(upright, options)
+      |> run_ops(prepared, options)
     end
+  end
+
+  defp prepare_profile(image, mode) do
+    image
+    |> ColorProfile.prepare(mode)
+    |> color_converted("color profile")
+  end
+
+  defp color_converted({:ok, _image} = success, _operation) do
+    success
+  end
+
+  defp color_converted({:error, reason}, operation) do
+    {:error, op_error(operation, reason)}
   end
 
   defp run_ops(ops, image, options) do
@@ -360,11 +376,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Colorspace ----------
 
-  defp apply_op(%Ops.Colorspace{target: target}, image, _options) do
-    case Image.to_colorspace(image, target) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("colorspace", reason)}
+  # The profile of CMYK would add a megabyte to the response.
+  defp apply_op(%Ops.Colorspace{target: :cmyk}, image, _options) do
+    with {:ok, converted} <- color_converted(Image.to_colorspace(image, :cmyk), "colorspace") do
+      color_converted(Image.ICCProfile.remove(converted), "colorspace")
     end
+  end
+
+  defp apply_op(%Ops.Colorspace{target: target}, image, _options) do
+    color_converted(Image.to_colorspace(image, target), "colorspace")
   end
 
   # ---------- IccTransform ----------
@@ -659,10 +679,21 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp do_adjust(%Ops.Adjust{method: :encoded} = adjust, image) do
-    case EncodedAdjust.apply(image, adjust) do
-      {:ok, _adjusted} = success -> success
-      {:error, reason} -> {:error, op_error("adjust", reason)}
-    end
+    image
+    |> EncodedAdjust.apply(adjust)
+    |> adjusted()
+  end
+
+  defp do_adjust(%Ops.Adjust{method: :display_p3} = adjust, image) do
+    image
+    |> DisplayP3Adjust.apply(adjust)
+    |> adjusted()
+  end
+
+  defp do_adjust(%Ops.Adjust{method: :hsl} = adjust, image) do
+    image
+    |> HslAdjust.apply(adjust)
+    |> adjusted()
   end
 
   defp do_adjust(adjust, image) do
@@ -671,6 +702,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     |> apply_then(&apply_contrast(&1, adjust.contrast))
     |> apply_then(&apply_saturation(&1, adjust.saturation))
     |> apply_then(&apply_gamma(&1, adjust.gamma))
+  end
+
+  defp adjusted({:ok, _image} = success) do
+    success
+  end
+
+  defp adjusted({:error, reason}) do
+    {:error, op_error("adjust", reason)}
   end
 
   defp apply_then({:ok, image}, fun), do: fun.(image)
@@ -751,6 +790,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp draw_layer(base, layer, resolver, options) do
     with {:ok, overlay} <- resolve_layer(resolver, layer.source),
+         {:ok, overlay} <- prepare_profile(overlay, :keep),
          {:ok, overlay} <- run_layer_ops(overlay, layer.ops, options),
          {:ok, shaped} <- shape_layer(overlay, layer, options),
          {:ok, tiled, position} <- tile_layer(base, shaped, layer),
@@ -778,7 +818,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp run_layer_ops(overlay, ops, options) do
-    pipeline = %Pipeline{ops: ops}
+    pipeline = %Pipeline{ops: ops, output: %Ops.Format{color_profile: :keep}}
 
     with {:ok, transformed} <- execute(pipeline, overlay, Keyword.delete(options, :output_format)) do
       Chain.restart(transformed, Keyword.take(options, [:max_pixels]))

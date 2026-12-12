@@ -9,9 +9,11 @@ defmodule Image.Plug.Pipeline.Ops.Adjust do
 
   * `:method` is what they multiply. With `:perceptual` the brightness is
     of the lightness and the saturation of the chroma, both in LCh, and
-    the contrast is of the linear light. With `:encoded` they are the
-    strengths of Cloudflare, which work on the pixel values as they are
-    stored: see `Image.Plug.Pipeline.EncodedAdjust`.
+    the contrast is of the linear light. The others are the strengths of a
+    CDN, which work on the pixel values as they are stored: `:encoded` is
+    Cloudflare's (see `Image.Plug.Pipeline.EncodedAdjust`), `:display_p3`
+    is imgix's (see `Image.Plug.Pipeline.DisplayP3Adjust`) and `:hsl` is
+    Cloudinary's (see `Image.Plug.Pipeline.HslAdjust`).
 
   """
 
@@ -20,7 +22,7 @@ defmodule Image.Plug.Pipeline.Ops.Adjust do
           contrast: float(),
           gamma: float(),
           saturation: float(),
-          method: :perceptual | :encoded
+          method: :perceptual | :encoded | :display_p3 | :hsl
         }
 
   defstruct brightness: 1.0,

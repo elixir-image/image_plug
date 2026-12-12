@@ -74,6 +74,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` | ✅ | |
 | `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. Without an `f_`, the image keeps the source's format, whatever the `Accept` header names. Cloudinary serves the original file when there are no transforms; we encode it again, which removes its metadata. |
 | `f_jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
+| `fl_strip_profile` | ✅ | Converts to sRGB by the colour profile of the source, and removes it. |
 | `fl_force_strip` / `fl_preserve_transparency` | ⚠️ | Recognised and silently accepted (force-strip is implicit when `metadata=:none`; preserve-transparency is implicit on RGBA pipelines). |
 | `fl_progressive` | ✅ | Sets `Format.progressive = true`; threaded through to libvips on JPEG / PNG output. |
 | `fl_lossy` | ✅ | Sets `Format.lossy = true`; threaded through to libvips on WebP (lossless = false), AVIF (lossless = false), and PNG (palette quantisation). |
@@ -85,7 +86,10 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. Fills transparency, and the padding of `c_pad`, `c_lpad` and `c_mpad`, which is transparent without it (white in a JPEG), as Cloudinary does. Except with a padded resize it is filled in last, so it shows behind rounded corners, an opacity and a translucent border. `b_auto` is not supported. |
 | `e_blur:<n>` | ✅ | A Gaussian blur of sigma `n / 100`, in pixels of the resized image, as on the live CDN. `0` and `1` do nothing, anything over `2000` is `2000`, and `e_blur` alone is `100`. |
 | `e_sharpen:<n>` | ✅ | An unsharp mask with a Gaussian of sigma `n / 100`, as on the live CDN. `0` does nothing and anything over `2000` is `2000`. `e_sharpen` alone is its own mask, of sigma `1.5`, not the documented `100`. |
-| `e_brightness:<n>` / `e_contrast:<n>` / `e_saturation:<n>` / `e_gamma:<n>` | ✅ | -100..100 mapped to multiplier `1.0 + N/100`. |
+| `e_brightness:<n>` | ✅ | Multiplies the lightness of the colour in HSL by `1 + n/100`. `-99` is the least and `e_brightness` alone is `80`. |
+| `e_saturation:<n>` | ✅ | Multiplies the saturation of the colour in HSL by `1 + n/100`. `e_saturation` alone is `80`. |
+| `e_contrast:<n>` | ✅ | A sigmoid around the middle of each channel, described below. `-100..100`, and a number outside is the nearest end. The `level_<n>;type_<type>` form is not supported. |
+| `e_gamma:<n>` | ✅ | `v ** (1 / (1 + n/100))` for a channel `v` from 0 to 1. `-50..150`, and a number outside is the nearest end. |
 | `e_grayscale` / `e_greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
 | `e_sepia` / `e_sepia:<n>` | ✅ | `<n>` is `0..100` strength percentage (default `100`). Wraps `Image.sepia/2`. |
 | `e_vignette` / `e_vignette:<n>` | ✅ | `0..100`, default 20; a number outside is the nearest end. Fades the image to transparency (white in a JPEG) along an ellipse inset by a tenth of each side, with a Gaussian edge of sigma `n / 2`, within about a level of the live CDN from `20` up. Cloudinary also makes what was already transparent show its hidden colour; we keep it transparent. |
@@ -96,6 +100,8 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `e_fade` / `e_fade:<n>` | ✅ | `<n>` is the fade length as a `0..100` percentage of the bottom edge (default `20`). Wraps `Image.fade/2` with `edges: [:bottom]`. Cloudinary's directional flavours (`e_fade_top` etc.) aren't modelled. |
 | `e_improve` / `e_auto_brightness` / `e_auto_color` / `e_auto_contrast` | ⚠️ | All four map to `Image.enhance/2`, a sensible-defaults stack of luminance equalisation + saturation boost + mild sharpen. Cloudinary's hosted versions are ML-driven; output is visually similar but not byte-identical. |
 | `e_redeye` | ❌ | Returns `:unsupported_option`. |
+
+The contrast is `(s(v) - s(0)) / (s(1) - s(0))` for a channel `v` from 0 to 1, where `s(v) = 1 / (1 + exp(n / 10 * (0.5 - v)))`. Below `0` it is the inverse of the curve for `-n`. All four work on the values as they are stored, as on the live CDN. See `Image.Plug.Pipeline.HslAdjust`.
 
 ### Geometry
 
@@ -121,13 +127,17 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `cs_srgb` / `cs_tinysrgb` / `cs_cmyk` / `cs_no_cmyk` | ✅ | Wraps `Image.to_colorspace/2`. `cs_tinysrgb` and `cs_no_cmyk` both map to `:srgb` (Cloudinary's tinification is a product layer, not a libvips colorspace). |
+| `cs_srgb` / `cs_tinysrgb` / `cs_cmyk` / `cs_no_cmyk` | ✅ | Converts by the colour profile of the source, if it has one, and removes it. `cs_tinysrgb` and `cs_no_cmyk` both map to `:srgb` (Cloudinary's tinification is a product layer, not a libvips colorspace). |
 | `cs_<other>` (Adobe RGB, custom ICC profiles) | ⚠️ | `Image.to_colorspace/3` (ICC-driven) shipped in `:image` 0.67 and the IR has `Ops.IccTransform{}` wired through the interpreter. URL parsers deliberately don't synthesise this op — custom ICC paths shouldn't be URL-controllable. Compose `IccTransform` programmatically when needed. |
 | `t_<name>` | ❌ | Named (server-side alias) transformations are not modelled by the IR. Returns `:unsupported_option`. |
 | `if_<predicate>` | ❌ | Conditional transforms not implemented. |
 | `vc_<codec>` / `ac_<codec>` / `br_<rate>` | ❌ | Video-only options. Returns `:unsupported_option`. |
 
 ## Behavioural differences
+
+### Colour profiles
+
+A source with an ICC colour profile of its own, such as a Display P3 photo from a phone or an Adobe RGB one from a camera, stays in its own colours, and its profile is written with it even when the rest of the metadata is removed. The live CDN does the same. A colour in the URL is written as it is, in the colours of the source. `cs_srgb`, `cs_tinysrgb` and `fl_strip_profile` convert to sRGB and remove the profile. A CMYK source is converted to sRGB. An overlay is converted to the colours of the image it is drawn on, where Cloudinary writes its values unconverted, so that its colours change.
 
 ### EXIF orientation
 

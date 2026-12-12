@@ -175,8 +175,12 @@ defmodule Image.Plug.Pipeline.Chain do
     0.5
   end
 
-  defp cost(%Ops.Adjust{method: :encoded}, _image) do
+  defp cost(%Ops.Adjust{method: method}, _image) when method in [:encoded, :hsl] do
     0.17
+  end
+
+  defp cost(%Ops.Adjust{method: :display_p3}, _image) do
+    0.2
   end
 
   defp cost(%Ops.Adjust{}, _image) do

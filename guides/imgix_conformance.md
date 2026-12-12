@@ -76,10 +76,15 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `fill=solid` / `fill-color` | ✅ | `fill-color` pads `fit=fill` and `fit=fillmax`, ahead of `bg`; `fill=solid` with no colour pads with transparency. With no colour at all imgix does not pad: `fill` acts as `clip` and `fillmax` as `max`. `fill=blur` and `fill=gen` are not supported. |
 | `blur` | ✅ | A Gaussian blur of sigma `n / 10`, in pixels of the resized image, over linear light and with the image mirrored at its edges, as on the live CDN. Decimals are read, up to `6` does nothing, and anything over `2000` is `2000`. |
 | `sharp` | ✅ | An unsharp mask of sigma `1.7` and amount `n / 50`, over linear light, as on the live CDN. Decimals are read, and values over `100` sharpen further, as they do there. |
-| `bri` / `con` / `sat` / `gam` | ✅ | -100..100 mapped to multiplier `1.0 + N/100`. |
+| `bri` | ✅ | Adds `N` percent of the full range to each channel, after the contrast. |
+| `con` | ✅ | Multiplies the distance of each channel from the middle by `1 + N/100`. |
+| `sat` | ✅ | Multiplies the distance of each channel from the grey `0.2126 R + 0.7152 G + 0.0722 B` by `1 + N/100`. |
+| `gam` | ✅ | Raises each channel, as light, to the power `3 ** log2(1 + N/100)`, so above `0` is darker. |
 | `sepia` | ✅ | `0..100` strength percentage mapped to `Image.sepia/2`'s `0.0..1.0` blend factor. |
 | `monochrome=<hex>` | ✅ | Tinted monochrome via `Image.tint/2` — luminance-projected RGB scaled by the hex tint colour. |
 | `px` (pixelate) | ✅ | Block size in pixels, to a decimal, multiplied by `dpr`. A size over `100` is `100`, and `1` or less does nothing. Wraps `Image.pixelate/2`, which fills the image with blocks of equal size, each the average of its pixels: imgix makes exact blocks, cuts off the last at the right and bottom, and gives each the colour at its centre. |
+
+`gam` applies first, then `sat`, `con` and `bri`, whatever their order in the URL, on the values of the image in the Display P3 colour space, as on the live CDN. Decimals are read, and a number outside `-100..100` goes on along the same line, as it does there. See `Image.Plug.Pipeline.DisplayP3Adjust`.
 
 ### Geometry
 
@@ -108,7 +113,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `cs=srgb` / `cs=cmyk` / `cs=rgb` / `cs=strip` | ✅ | Wraps `Image.to_colorspace/2`. `strip` is treated as a sRGB conversion (drops embedded ICC profiles by re-interpreting). |
+| `cs=srgb` / `cs=cmyk` / `cs=rgb` / `cs=strip` | ✅ | Wraps `Image.to_colorspace/2`. Converts by the colour profile of the source, if it has one, and removes it. `strip` is the same as `srgb`. |
 | `cs=adobergb1998` | ❌ | Adobe RGB is an ICC-profile target, not one of libvips' built-in interpretations. Needs a 3-arity `to_colorspace` (or `icc_transform`) helper in the Image library that accepts ICC profile strings. Returns `:unsupported_option`. |
 | `expires` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
 | `s` | ✅ | The signature. |
@@ -116,6 +121,10 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Other names (`width`, `height`, `f`, `fillcolor`, `mono`, `trim-color`, `m`, `mw`, …) | ✅ | Every name imgix has for a supported parameter. If both names are given, the usual one counts. |
 
 ## Behavioural differences
+
+### Colour profiles
+
+A source with an ICC colour profile of its own, such as a Display P3 photo from a phone or an Adobe RGB one from a camera, stays in its own colours, and its profile is written with it even when the rest of the metadata is removed. The live CDN does the same. A colour in the URL is written as it is, in the colours of the source. `cs=srgb` and `cs=strip` convert to sRGB and remove the profile. imgix writes an sRGB profile for `cs=srgb`, which shows the same colours. A CMYK source is converted to sRGB, and an overlay to the colours of the image it is drawn on.
 
 ### EXIF orientation
 

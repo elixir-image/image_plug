@@ -184,6 +184,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
               %Pipeline{
                 ops: [
                   %Ops.Adjust{
+                    method: :display_p3,
                     brightness: +1.2,
                     contrast: +1.1,
                     saturation: +0.5,
@@ -193,8 +194,20 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
               }} = Options.parse("bri=20&con=10&sat=-50&gam=-10")
     end
 
-    test "bri out of -100..100 errors" do
-      assert {:error, %Error{tag: :invalid_option}} = Options.parse("bri=200")
+    test "bri/con/sat/gam take decimals and go beyond -100..100, as on the live CDN" do
+      for {options, field, strength} <- [
+            {"bri=200", :brightness, 3.0},
+            {"con=12.5", :contrast, 1.125},
+            {"sat=-150", :saturation, -0.5},
+            {"gam=1e300", :gamma, 1 + 999_999_999 / 100}
+          ] do
+        assert {:ok, %Pipeline{ops: [adjust]}} = Options.parse(options)
+        assert Map.fetch!(adjust, field) == strength
+      end
+
+      for value <- ["abc", "20x", ""] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("bri=#{value}")
+      end
     end
 
     test "bg adds # if missing and emits Background op" do

@@ -236,7 +236,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
        %{
          resize: nil,
          adjust: nil,
-         output: %Ops.Format{type: :source},
+         output: %Ops.Format{type: :source, color_profile: :keep},
          draw_layer: draw_op,
          appended: [],
          focal_point: %{x: nil, y: nil},
@@ -348,7 +348,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp ensure_resize(nil), do: %Ops.Resize{}
   defp ensure_resize(%Ops.Resize{} = resize), do: resize
 
-  defp ensure_adjust(nil), do: %Ops.Adjust{}
+  defp ensure_adjust(nil), do: %Ops.Adjust{method: :display_p3}
   defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
 
   # Degrees as an integer or a decimal, either sign.
@@ -541,6 +541,13 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  defp parse_number(key, value) when is_binary(value) do
+    case Number.parse_float(value) do
+      {number, ""} -> {:ok, number}
+      _other -> {:error, invalid(key, value)}
+    end
+  end
+
   # imgix blurs by a gaussian of sigma `n / 10` whose mask reaches at most
   # 400 pixels, and not at all up to 6 (measured on the live CDN,
   # 2026-12-12). A mask cut off that early, from about 1250, spreads less,
@@ -554,13 +561,6 @@ defmodule Image.Plug.Provider.Imgix.Options do
     reach = 400 / sigma
     density = :math.exp(-reach * reach / 2) / :math.sqrt(2 * :math.pi())
     sigma * :math.sqrt(1 - 2 * reach * density / :math.erf(reach / :math.sqrt(2)))
-  end
-
-  defp parse_int(key, value) when is_binary(value) do
-    case Number.parse_integer(value) do
-      {integer, ""} -> {:ok, integer}
-      _ -> {:error, invalid(key, value)}
-    end
   end
 
   defp parse_unit_float(key, value) when is_binary(value) do
@@ -915,15 +915,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  # imgix reads decimals, and goes on beyond the -100 to 100 of its
+  # documentation (measured on the live CDN, 2026-12-12).
   defp adjust(field, value, acc, key) do
-    with {:ok, integer} <- parse_int(key, value) do
-      if integer in -100..100 do
-        multiplier = 1.0 + integer / 100.0
-        adjust = ensure_adjust(acc.adjust) |> Map.put(field, multiplier)
-        {:ok, %{acc | adjust: adjust}}
-      else
-        {:error, invalid(key, value)}
-      end
+    with {:ok, percent} <- parse_number(key, value) do
+      adjust = Map.put(ensure_adjust(acc.adjust), field, 1 + percent / 100)
+      {:ok, %{acc | adjust: adjust}}
     end
   end
 end

@@ -18,6 +18,12 @@ defmodule Image.Plug.Pipeline.Ops.Format do
   `:matte` is the colour behind the transparent parts of an image in a
   format without transparency (JPEG).
 
+  `:color_profile` is what becomes of a source with an ICC profile of its
+  own, such as Display P3 or Adobe RGB. `:srgb`, the default, converts it to
+  sRGB, so the response needs no profile. `:keep` leaves an RGB image in its
+  own colours and writes its profile with it, whatever `:metadata` is. See
+  `Image.Plug.Pipeline.ColorProfile`.
+
   """
 
   @type type ::
@@ -35,6 +41,7 @@ defmodule Image.Plug.Pipeline.Ops.Format do
           | :json
 
   @type metadata :: :copyright | :keep | :none
+  @type color_profile :: :srgb | :keep
   @type compression :: nil | :fast
   @type chroma_subsampling :: nil | :auto | :on | :off
 
@@ -42,6 +49,7 @@ defmodule Image.Plug.Pipeline.Ops.Format do
           type: type(),
           quality: 1..100,
           metadata: metadata(),
+          color_profile: color_profile(),
           anim?: boolean(),
           dpr: number(),
           compression: compression(),
@@ -55,6 +63,7 @@ defmodule Image.Plug.Pipeline.Ops.Format do
   defstruct type: :auto,
             quality: 85,
             metadata: :copyright,
+            color_profile: :srgb,
             anim?: true,
             dpr: 1,
             compression: nil,
