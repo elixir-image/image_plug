@@ -2,8 +2,10 @@ defmodule Image.Plug.RendererTest do
   use ExUnit.Case, async: true
   doctest Image.Plug.Renderer
 
-  alias Image.Plug.{Error, Renderer}
+  alias Image.Plug.{Error, IncompleteResponseError, Renderer}
   alias Image.Plug.Renderer.Limiter
+
+  import ExUnit.CaptureLog
 
   # Each test owns its renderer, started from the test's supervisor as
   # a host with `runtime: false` would start it.
@@ -201,18 +203,54 @@ defmodule Image.Plug.RendererTest do
     assert {:ok, {:stream, stream}, _, _} =
              run(fn -> {:ok, {:stream, slow_stream}, "image/png", []} end, renderer, 150)
 
-    chunks = Enum.to_list(stream)
-    assert length(chunks) < 10
+    log =
+      capture_log(fn ->
+        assert %IncompleteResponseError{tag: :request_timeout, plug_status: 408} =
+                 assert_raise(IncompleteResponseError, fn -> Enum.to_list(stream) end)
+      end)
+
+    assert log =~ ":request_timeout ran out while streaming"
     eventually_idle(renderer)
   end
 
-  test "ends a stream whose enumeration raises", %{renderer: renderer} do
-    failing = Stream.map([1, 2], fn 2 -> raise "mid-stream" end)
+  test "raises in a stream whose encode fails part-way", %{renderer: renderer} do
+    test = self()
+    failing = Stream.map(["first", :fail], &chunk_or_raise/1)
 
     assert {:ok, {:stream, stream}, _, _} =
              run(fn -> {:ok, {:stream, failing}, "image/png", []} end, renderer)
 
-    assert Enum.to_list(stream) == []
+    log =
+      capture_log(fn ->
+        assert %IncompleteResponseError{tag: :pipeline_failed, plug_status: 500} =
+                 assert_raise(IncompleteResponseError, fn ->
+                   Enum.each(stream, &send(test, {:chunk, &1}))
+                 end)
+      end)
+
+    assert_received {:chunk, "first"}
+    assert log =~ "mid-stream"
+    eventually_idle(renderer)
+    refute_received {_tag, {:error, _}}
+  end
+
+  defp chunk_or_raise(:fail), do: raise("mid-stream")
+  defp chunk_or_raise(chunk), do: chunk
+
+  test "answers an encode that gives no first chunk with an error", %{renderer: renderer} do
+    late = Stream.map(["late"], fn chunk -> Process.sleep(1_000) && chunk end)
+    failing = Stream.map([:fail], &chunk_or_raise/1)
+
+    for {stream, tag, timeout} <- [
+          {late, :request_timeout, 100},
+          {failing, :pipeline_failed, 1_000},
+          {[], :pipeline_failed, 1_000}
+        ] do
+      assert {:error, %Error{tag: ^tag}} =
+               run(fn -> {:ok, {:stream, stream}, "image/webp", []} end, renderer, timeout)
+    end
+
+    eventually_idle(renderer)
   end
 
   describe ":on_complete" do
@@ -259,7 +297,9 @@ defmodule Image.Plug.RendererTest do
       {:ok, {:stream, stream}, _, _} =
         Renderer.run(fn -> {:ok, {:stream, slow}, "image/png", []} end, options)
 
-      Stream.run(stream)
+      capture_log(fn ->
+        assert_raise IncompleteResponseError, fn -> Stream.run(stream) end
+      end)
 
       refute_receive {:completed, _, _, _}, 100
     end

@@ -330,7 +330,8 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   # The stream encodes as it is consumed, so a libvips failure part-way
-  # raises in the consumer; `Image.Plug` ends the response when it does.
+  # raises in the consumer. `Image.Plug.Renderer` answers that with an
+  # error before the first chunk, and aborts the response after it.
   defp encode_buffered_or_streamed(image, suffix, content_type, write_options, :stream) do
     case Image.stream(image, [{:suffix, suffix} | write_options]) do
       {:ok, stream} -> {:ok, {:stream, stream}, content_type}

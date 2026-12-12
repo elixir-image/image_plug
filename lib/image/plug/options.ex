@@ -108,8 +108,9 @@ defmodule Image.Plug.Options do
     milliseconds, covering waiting for a render slot, rendering and
     streaming the body. A request still waiting for a slot when it
     runs out gets a 503 (`:overloaded`); a render still running gets
-    a 504 (`:request_timeout`). See `Image.Plug.Renderer`. Defaults to
-    `10_000`.
+    a 504 (`:request_timeout`); a body still streaming is cut short and
+    the response aborted, as `Image.Plug.IncompleteResponseError`
+    describes. See `Image.Plug.Renderer`. Defaults to `10_000`.
 
   * `:renderer` — the name of the `Image.Plug.Renderer` that runs this
     mount's renders. Defaults to `Image.Plug.Renderer`, which the

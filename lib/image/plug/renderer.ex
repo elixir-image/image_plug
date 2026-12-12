@@ -21,12 +21,15 @@ defmodule Image.Plug.Renderer do
   * a render still running gets a 504 (`:request_timeout`) and its
     task is killed, which frees its slot.
 
-  * a body still streaming is cut short, since its status line has
-    already been sent.
+  * a body still streaming is cut short. Its status line has already
+    been sent, so the stream raises an
+    `Image.Plug.IncompleteResponseError`, with which `Image.Plug` aborts
+    the response.
 
   A render that raises is reported as `:pipeline_failed` instead of
-  crashing the connection process, and a client that disconnects
-  ends its task at the next chunk.
+  crashing the connection process, and so is an encode that fails before
+  its first byte. One that fails later cuts the body short. A client that
+  disconnects ends its task at the next chunk.
 
   ### Supervision
 
@@ -56,7 +59,7 @@ defmodule Image.Plug.Renderer do
 
   use Supervisor
 
-  alias Image.Plug.Error
+  alias Image.Plug.{Error, IncompleteResponseError}
   alias Image.Plug.Renderer.Limiter
 
   require Logger
@@ -200,8 +203,11 @@ defmodule Image.Plug.Renderer do
     body, or
 
   * `{:ok, {:stream, stream}, content_type, headers}` for a streamed
-    body. `stream` must be enumerated in the calling process; each
-    chunk is produced by the task as the previous one is taken, or
+    body, once its first chunk is ready. `stream` must be enumerated in
+    the calling process; each chunk is produced by the task as the
+    previous one is taken. It raises an
+    `Image.Plug.IncompleteResponseError` if the body cannot be finished,
+    or
 
   * `{:error, %Image.Plug.Error{}}` — the render's own error,
     `:pipeline_failed` when it raised or its task crashed,
@@ -316,7 +322,7 @@ defmodule Image.Plug.Renderer do
       end,
       fn
         :done -> release(task)
-        _cut_short -> stop(task)
+        _unfinished -> stop(task)
       end
     )
   end
@@ -333,17 +339,22 @@ defmodule Image.Plug.Renderer do
         {:halt, :done}
 
       {^tag, {:stream_error, message}} ->
-        Logger.warning("image_plug: render failed while streaming: #{message}")
-        {:halt, :closed}
+        cut_short(:pipeline_failed, "the render failed while streaming: #{message}")
 
       {:DOWN, ^monitor, :process, _pid, reason} ->
-        Logger.warning("image_plug: render task exited while streaming: #{inspect(reason)}")
-        {:halt, :closed}
+        cut_short(:pipeline_failed, "the render task exited: #{inspect(reason)}")
     after
       remaining(task.deadline) ->
-        Logger.warning("image_plug: response cut short by :request_timeout while streaming")
-        {:halt, :closed}
+        cut_short(:request_timeout, "the :request_timeout ran out while streaming")
     end
+  end
+
+  # Ending the stream here would end the response as if it were whole.
+  # `Stream.resource/3` stops the task when this raises.
+  defp cut_short(tag, reason) do
+    exception = IncompleteResponseError.exception(tag: tag, reason: reason)
+    Logger.warning(exception.message)
+    raise exception
   end
 
   # Kills the task (a no-op when it has already exited) and drops any
@@ -427,10 +438,13 @@ defmodule Image.Plug.Renderer do
     exception -> {:error, raised(exception)}
   end
 
+  # The caller is told that the body is ready with the first chunk, and so
+  # sends its status line only then: an encode that fails or times out
+  # before that can still be answered with an error.
   defp deliver({:ok, {:stream, stream}, content_type, headers}, task) do
-    send(task.caller, {task.tag, {:ready, :stream, content_type, headers}})
+    ready = {:ready, :stream, content_type, headers}
 
-    case send_chunks(stream, task) do
+    case send_chunks(stream, ready, task) do
       {:done, kept} ->
         send(task.caller, {task.tag, :done})
         complete(task, Enum.reverse(kept), content_type, headers)
@@ -438,8 +452,10 @@ defmodule Image.Plug.Renderer do
       :caller_gone ->
         :ok
 
-      {:error, message} ->
-        send(task.caller, {task.tag, {:stream_error, message}})
+      {:error, exception} ->
+        # Whichever the caller is waiting for; it discards the other.
+        send(task.caller, {task.tag, {:error, raised(exception)}})
+        send(task.caller, {task.tag, {:stream_error, Exception.message(exception)}})
     end
   end
 
@@ -458,12 +474,28 @@ defmodule Image.Plug.Renderer do
 
   # Enumerating the stream is where libvips does the encode work.
   # The chunks are kept only when `:on_complete` needs the whole body.
-  defp send_chunks(stream, task) do
-    Enum.reduce_while(stream, {:done, []}, fn chunk, {:done, kept} ->
-      send_chunk(chunk, kept, task)
-    end)
+  defp send_chunks(stream, ready, task) do
+    sent =
+      Enum.reduce_while(stream, :nothing, fn chunk, sent ->
+        send_chunk(chunk, announce(sent, ready, task), task)
+      end)
+
+    if sent == :nothing do
+      {:error, RuntimeError.exception("the encoder produced no data")}
+    else
+      sent
+    end
   rescue
-    exception -> {:error, Exception.message(exception)}
+    exception -> {:error, exception}
+  end
+
+  defp announce(:nothing, ready, task) do
+    send(task.caller, {task.tag, ready})
+    []
+  end
+
+  defp announce({:done, kept}, _ready, _task) do
+    kept
   end
 
   defp send_chunk(chunk, kept, %{caller: caller, caller_monitor: caller_monitor, tag: tag} = task) do

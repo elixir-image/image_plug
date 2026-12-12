@@ -139,7 +139,7 @@ Bodies use the canonical JSON shape `{"name": ..., "options": ..., "metadata": {
 | `:on_error` | `:auto` | `:auto` \| `:render_error_image` \| `:fallback_to_source` \| `:status_text` \| `:raise` \| `{:status, code}`. See "Error policy" below. |
 | `:max_pixels` | `25_000_000` | Largest image a resize, pad, border, rotation or overlay may produce; larger requests get a 413. |
 | `:max_source_pixels` | `250_000_000` | Largest source image that will be decoded; larger sources get a 413. |
-| `:request_timeout` | `10_000` | Budget in ms for waiting for a render slot, rendering and streaming; 503 if still waiting, 504 if still rendering. |
+| `:request_timeout` | `10_000` | Budget in ms for waiting for a render slot, rendering and streaming; 503 if still waiting, 504 if still rendering. A response still streaming is aborted, so a client or cache sees it as failed, not as a complete image. |
 | `:renderer` | `Image.Plug.Renderer` | The `Image.Plug.Renderer` that runs this mount's renders. |
 | `:derivative_cache` | `nil` | `{module, opts}` for an `Image.Plug.DerivativeCache` that answers repeat requests without libvips. |
 | `:telemetry_prefix` | `[:image_plug]` | Atom list prepended to telemetry event names. |
@@ -197,7 +197,7 @@ The plug emits two events per request under the configured `:telemetry_prefix` (
 
 * `[:image_plug, :request, :stop]` — at request completion. Measurements: `%{duration}` (monotonic native units). Metadata: `%{request_path, provider, status, error_tag}`.
 
-* `[:image_plug, :request, :exception]` — only fired if a handler raises. Measurements: `%{duration}`. Metadata includes `%{kind, reason, stacktrace}`.
+* `[:image_plug, :request, :exception]` — only fired if a handler raises or a response is cut short, when `reason` is an [`Image.Plug.IncompleteResponseError`](https://hexdocs.pm/image_plug/Image.Plug.IncompleteResponseError.html). Measurements: `%{duration}`. Metadata includes `%{kind, reason, stacktrace}`.
 
 ## AVIF support
 

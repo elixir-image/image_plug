@@ -315,7 +315,7 @@ Two events per request under the configured `:telemetry_prefix` (default `[:imag
 
 * `[:image_plug, :request, :stop]` — at request completion. Measurements: `%{duration}` in monotonic native units. Metadata: `%{request_path, provider, status, error_tag}`.
 
-* `[:image_plug, :request, :exception]` — only when a handler raises (the plug catches, emits, re-raises). Measurements: `%{duration}`. Metadata: `%{kind, reason, stacktrace}`.
+* `[:image_plug, :request, :exception]` — only when a handler raises (the plug catches, emits, re-raises) or a response is cut short, when `reason` is an `Image.Plug.IncompleteResponseError`. Measurements: `%{duration}`. Metadata: `%{kind, reason, stacktrace}`.
 
 Wire into `:telemetry_metrics` for Prometheus / StatsD:
 
@@ -432,7 +432,7 @@ Practical consequence: the same `image_components` markup can target either an `
 
 * **Size refusals are always a status response.** `output_too_large` and `source_too_large` answer 413 even under `:fallback_to_source` and `:render_error_image`, which would otherwise answer 200 and, for the fallback, re-encode the source on every refused request.
 
-* **`request_timeout`**. Default 10 s budget per request, covering the wait for a render slot, the render and the streaming of the body; a request still waiting gets a 503 and a render still running a 504. Lower for public APIs; raise for batch jobs.
+* **`request_timeout`**. Default 10 s budget per request, covering the wait for a render slot, the render and the streaming of the body; a request still waiting gets a 503 and a render still running a 504. A response still streaming is aborted, so a client needs to be able to download an image within the budget. Lower for public APIs; raise for batch jobs and slow clients.
 
 * **`max_concurrency`**. Renders run in tasks under `Image.Plug.Renderer`, at most `config :image_plug, max_concurrency: n` at once (default: the number of schedulers). Lower it if memory is tight.
 

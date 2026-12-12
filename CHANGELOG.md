@@ -42,6 +42,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* A streamed response that cannot be finished, because the client is too slow for `:request_timeout` or the encode fails, is aborted. It ended as a complete 200 with an ETag, so caches kept the cut-off image. See `Image.Plug.IncompleteResponseError`.
+
+* An encode that fails before its first byte, such as a WebP wider than 16383 pixels, is answered as an error, not an empty 200. HTTP/1.0 clients get the whole body with a `content-length`.
+
 * Cloudinary transformations with a decimal point, such as `dpr_2.0` or `w_0.5`, are read; they gave a 404. Folders such as `2024_trip` or `Photos_1` are part of the source, as on Cloudinary, and no longer refused.
 
 * `dpr` may be a decimal such as `1.5` in every provider; it was refused, or a 404 on Cloudinary. Cloudflare's is kept between 1 and 3.

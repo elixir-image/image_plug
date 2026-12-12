@@ -87,6 +87,18 @@ defmodule Image.Plug.RenderLimitsTest do
     assert error_tag(conn) == "request_timeout"
   end
 
+  # WebP and AVIF hold at most 16383 and 16384 pixels a side, which libvips
+  # reports when it encodes.
+  test "answers an encode that fails with an error, not an empty image", %{renderer: renderer} do
+    for format <- ["webp", "avif"] do
+      path = "/cdn-cgi/image/width=17000,height=20,fit=squeeze,format=#{format}/sample.jpg"
+      conn = call(path, renderer, request_timeout: 10_000)
+
+      assert {format, conn.status, error_tag(conn)} == {format, 500, "pipeline_failed"}
+      assert Plug.Conn.get_resp_header(conn, "etag") == []
+    end
+  end
+
   test "frees the slot of a timed-out render", %{renderer: renderer} do
     assert call(slow_path(), renderer, request_timeout: 100).status == 504
 

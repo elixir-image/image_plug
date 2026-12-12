@@ -78,13 +78,15 @@ defmodule Image.Plug do
 
   7. The plug pipes the body to the client via
      `Plug.Conn.send_chunked/2` + `Plug.Conn.chunk/2`. Buffered bytes
-     bodies use `Plug.Conn.send_resp/3`.
+     bodies, which HTTP/1.0 clients are given, use
+     `Plug.Conn.send_resp/3`. A streamed body that cannot be finished
+     aborts the response: see `Image.Plug.IncompleteResponseError`.
 
   """
 
   @behaviour Plug
 
-  alias Image.Plug.{Error, Pipeline, Renderer, Variant}
+  alias Image.Plug.{Error, IncompleteResponseError, Pipeline, Renderer, Variant}
   alias Image.Plug.Options
 
   require Logger
@@ -269,8 +271,26 @@ defmodule Image.Plug do
           Map.merge(metadata, %{kind: kind, reason: reason, stacktrace: __STACKTRACE__})
         )
 
+        abort_response(reason, conn)
         :erlang.raise(kind, reason, __STACKTRACE__)
     end
+  end
+
+  # An exception after the status line is enough for Bandit to drop an
+  # HTTP/1.1 connection and for Cowboy to reset an HTTP/2 stream. Not for
+  # the other two, measured on Bandit 1.15 and Cowboy 2.22: Bandit leaves
+  # the HTTP/2 client waiting unless the stream's process dies, and Cowboy
+  # ends an HTTP/1.1 body as if it were whole unless the connection does.
+  defp abort_response(%IncompleteResponseError{}, %Plug.Conn{adapter: {adapter, state}} = conn) do
+    case {adapter, Plug.Conn.get_http_protocol(conn), state} do
+      {Bandit.Adapter, :"HTTP/2", _state} -> Process.exit(self(), :kill)
+      {Plug.Cowboy.Conn, :"HTTP/1.1", %{pid: connection}} -> Process.exit(connection, :kill)
+      _other -> true
+    end
+  end
+
+  defp abort_response(_reason, _conn) do
+    true
   end
 
   # Resolves and validates the application-environment configuration for the
@@ -564,7 +584,8 @@ defmodule Image.Plug do
 
     encode_options = [
       source_content_type: meta.content_type,
-      accept: accept_header(conn)
+      accept: accept_header(conn),
+      buffer: body_form(conn)
     ]
 
     # Runs in a render task: the interpreter, the encode, and the
@@ -579,6 +600,18 @@ defmodule Image.Plug do
     with {:ok, body, content_type, extra_headers} <-
            render(render, conn, options, on_complete: cache_writer(options, cache.etag)) do
       {:ok, send_body(conn, body, content_type, extra_headers, cache)}
+    end
+  end
+
+  # HTTP/1.0 has no chunks: a streamed body ends where the connection
+  # does, and a client cannot tell whether it is whole. It is buffered
+  # instead, and sent with its length. nginx asks its upstream in HTTP/1.0
+  # unless told otherwise.
+  defp body_form(conn) do
+    if Plug.Conn.get_http_protocol(conn) == :"HTTP/1.0" do
+      :bytes
+    else
+      :stream
     end
   end
 
@@ -768,8 +801,9 @@ defmodule Image.Plug do
           {:halt, acc}
 
         {:error, reason} ->
-          Logger.warning("image_plug: stream chunk failed: #{inspect(reason)}")
-          {:halt, acc}
+          raise IncompleteResponseError,
+            tag: :send_failed,
+            reason: "a chunk could not be sent: #{inspect(reason)}"
       end
     end)
   end

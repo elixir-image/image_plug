@@ -169,6 +169,8 @@ Three knobs worth understanding:
 
 * **`proxy_cache_use_stale ... updating`** — serve stale bytes while a background revalidation is in flight. Combined with the long `proxy_cache_valid 30d` plus origin `max-age=31536000, immutable`, this makes the steady-state path 100% cache hits with revalidation only on the cold-cache window after a purge.
 
+nginx asks its upstream in HTTP/1.0 unless `proxy_http_version 1.1` is set. Either works: HTTP/1.0 cannot mark where a streamed body ends, so such a request gets the whole image at once, with a `content-length`.
+
 ## URL stability and cache invalidation
 
 Cache invalidation is "the second hardest problem in computer science" because most caches don't have a clean handle on *which* entries to evict. With `image_plug` you have several:
@@ -217,7 +219,7 @@ A few things worth knowing before pointing real traffic at this:
 
 * **`max_pixels`.** `Image.Plug.init/1` accepts `:max_pixels` (default 25 million). Requests asking for a larger output fail fast with a 413, before libvips allocates the buffer; `:max_source_pixels` (default 250 million) does the same for oversized sources. Tune both to whatever your hosting tier can comfortably encode without OOM-ing.
 
-* **`request_timeout`.** Per-request budget (default 10 seconds) covering the wait for a render slot, the render and the streaming of the body. A request still waiting for a slot gets a 503 with `retry-after: 1`; a render still running gets a 504 and its task is stopped. Neither falls back to the source, whatever `:on_error` says. If your CDN has a shorter idle timeout than this, set the two to match.
+* **`request_timeout`.** Per-request budget (default 10 seconds) covering the wait for a render slot, the render and the streaming of the body. A request still waiting for a slot gets a 503 with `retry-after: 1`; a render still running gets a 504 and its task is stopped. Neither falls back to the source, whatever `:on_error` says. A response still streaming is aborted, so the cache in front sees a failed response and does not keep a cut-off image. If your CDN has a shorter idle timeout than this, set the two to match.
 
 * **Derivative cache.** Behind a CDN, the CDN is the cache and `Image.Plug` sees each URL roughly once per edge. Without one, set `derivative_cache: Image.Plug.DerivativeCache.File` and `config :image_plug, :derivative_cache, dir: ..., max_bytes: ...` so that repeat requests are served from disk without libvips.
 
