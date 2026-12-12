@@ -32,7 +32,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudflare `sharpen`, Cloudinary `e_sharpen`, imgix `sharp` and ImageKit `e-sharpen` render at the live CDN's strength, and ImageKit `e-usm` uses all four of its values. `Image.Plug.Pipeline.Ops.Sharpen` gains `:method` and the fields of an unsharp mask.
 
-* Blurring a transparent image no longer darkens its edges with the colour hidden by transparent pixels, as on Cloudinary, imgix and ImageKit. The fix is in `Image.blur/2`.
+* Blurring or sharpening a transparent image no longer shows the colour hidden by transparent pixels at its edges, as on the live CDNs. The fix is in `Image.blur/2` and `Image.sharpen/2`.
 
 * imgix `blur` and Cloudinary `e_blur` render at the live CDN's strength: imgix was ten times too weak. `Image.Plug.Pipeline.Ops.Blur` gains `:mask`, `:light` and `:edges` for how each CDN blurs.
 
