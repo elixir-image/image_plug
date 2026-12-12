@@ -48,6 +48,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* An HTTP source requested while `Image.Supervisor` is not running is a 500 (`:internal`) that says so, and a wrong `:timeout` is named as one, rather than either being a 415.
+
 * An entry evicted from `Image.Plug.DerivativeCache.File` while it is being sent no longer causes a 500 or a response cut short: its body stays on disk for at least a minute.
 
 * The derivative cache's janitor takes time in proportion to the number of entries, not to its square.

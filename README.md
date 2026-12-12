@@ -169,7 +169,7 @@ children = [
 ]
 ```
 
-With `runtime: false`, also list `Image.Plug.VariantStore.ETS` (it owns the variant table) if you use named variants, and `{Image.Plug.DerivativeCache.File, dir: ...}` if you use the file derivative cache. See `Image.Plug.Renderer` for the timeout rules.
+With `runtime: false`, also list `Image.Plug.VariantStore.ETS` (it owns the variant table) if you use named variants, and `{Image.Plug.DerivativeCache.File, dir: ...}` if you use the file derivative cache. `Image.Plug.SourceResolver.HTTP` needs `Image.Supervisor` in the list, ahead of the endpoint, and `:req` in your application's `:extra_applications`. See `Image.Plug.Renderer` for the timeout rules.
 
 ## Error policy
 

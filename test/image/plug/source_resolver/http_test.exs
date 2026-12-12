@@ -215,6 +215,34 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
              HTTP.load(source, allowed_hosts: ["localhost"])
   end
 
+  describe "a mistake in the host's setup" do
+    test "is an :internal error when Image.Supervisor is not running", %{port: port} do
+      :ok = Supervisor.terminate_child(Image.Supervisor, Image.TaskSupervisor)
+
+      on_exit(fn ->
+        {:ok, _pid} = Supervisor.restart_child(Image.Supervisor, Image.TaskSupervisor)
+      end)
+
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+
+      assert {:error, %Error{tag: :internal, message: message}} =
+               HTTP.load(source, allowed_hosts: ["localhost"])
+
+      assert message =~ "Image.Supervisor"
+    end
+
+    test "names a wrong :timeout", %{port: port} do
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+
+      for timeout <- [-1, "5000", nil] do
+        assert {:error, %Error{tag: :invalid_option, message: message}} =
+                 HTTP.load(source, allowed_hosts: ["localhost"], timeout: timeout)
+
+        assert message =~ ":timeout"
+      end
+    end
+  end
+
   describe "an upstream that fails" do
     test "is asked once when it answers with an error", %{bypass: bypass, port: port} do
       for status <- [404, 429, 500, 503] do

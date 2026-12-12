@@ -54,6 +54,18 @@ defmodule Image.Plug.SourceResolver.HTTP do
     download that stops part-way is `:source_fetch_error` whatever this
     is, if the upstream gave the length or used chunks.
 
+  ### Start order
+
+  Two things must be running before a request is served: the `:req`
+  application, whose connection pool makes the requests, and
+  `Image.Supervisor`, which runs the downloads. The `:image_plug`
+  application starts both. A host that sets `:image_plug` to
+  `runtime: false` starts them itself: it adds `:req` to its
+  `:extra_applications`, and lists `Image.Supervisor` in its supervision
+  tree, ahead of the endpoint. Without `Image.Supervisor` every source is
+  an `:internal` error (500), and without `:req` a `:source_fetch_error`
+  (502).
+
   ### Limitations
 
   * The upstream `Last-Modified` is used in the seed but is not
@@ -100,8 +112,9 @@ defmodule Image.Plug.SourceResolver.HTTP do
   @default_timeout 5_000
 
   # The reasons `Image.from_req_stream_with_response/2` gives when the
-  # request fails. With any other, the body arrived and is not an image
-  # libvips can open.
+  # request fails. `:not_started` and `:invalid_option` are mistakes in the
+  # host's setup, and with any other reason the body arrived and is not an
+  # image libvips can open.
   @request_failures [:request_failed, :http_error, :timed_out]
 
   @host_name ~r/\A[A-Za-z0-9._~-]+\z/
@@ -336,6 +349,12 @@ defmodule Image.Plug.SourceResolver.HTTP do
          Error.new(:source_fetch_error, "failed to fetch source over HTTP",
            details: %{url: url, reason: inspect(error)}
          )}
+
+      {:error, %Image.Error{reason: :not_started, message: message}} ->
+        {:error, Error.new(:internal, message, details: %{url: url})}
+
+      {:error, %Image.Error{reason: :invalid_option, message: message}} ->
+        {:error, Error.new(:invalid_option, "SourceResolver.HTTP: " <> message)}
 
       {:error, reason} ->
         {:error,

@@ -59,7 +59,9 @@ defmodule Image.Plug.Renderer do
   A renderer under another name is chosen per mount with
   `Image.Plug`'s `:renderer` option. The renderer has no start-order
   dependency of its own, but it must be running before the endpoint
-  that mounts `Image.Plug` serves requests.
+  that mounts `Image.Plug` serves requests. `Image.Plug.SourceResolver.HTTP`
+  has two, which a host with `runtime: false` starts too: see its
+  documentation.
 
   """
 

@@ -79,7 +79,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `bri` / `con` / `sat` / `gam` | ✅ | -100..100 mapped to multiplier `1.0 + N/100`. |
 | `sepia` | ✅ | `0..100` strength percentage mapped to `Image.sepia/2`'s `0.0..1.0` blend factor. |
 | `monochrome=<hex>` | ✅ | Tinted monochrome via `Image.tint/2` — luminance-projected RGB scaled by the hex tint colour. |
-| `px` (pixelate) | ✅ | Block size in pixels, to a decimal, multiplied by `dpr`. A size over `100` is `100`, and `1` or less does nothing. Wraps `Image.pixelate/2`, which fills the image with blocks of equal size, each a weighted average of the pixels around it: imgix makes exact blocks, cuts off the last at the right and bottom, and gives each the colour at its centre. |
+| `px` (pixelate) | ✅ | Block size in pixels, to a decimal, multiplied by `dpr`. A size over `100` is `100`, and `1` or less does nothing. Wraps `Image.pixelate/2`, which fills the image with blocks of equal size, each the average of its pixels: imgix makes exact blocks, cuts off the last at the right and bottom, and gives each the colour at its centre. |
 
 ### Geometry
 
