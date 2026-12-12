@@ -67,14 +67,7 @@ defmodule Image.Plug.Provider.ImageKit do
     with :ok <- verify_signature(conn, options),
          {:ok, pipeline} <-
            Options.parse(parsed.options, Keyword.take(options, [:strict?])) do
-      result =
-        cond do
-          pipeline.ops != [] -> {:pipeline, pipeline, parsed.source}
-          parsed.options != "" -> {:pipeline, pipeline, parsed.source}
-          true -> {:passthrough, parsed.source}
-        end
-
-      {:ok, result}
+      {:ok, {:pipeline, pipeline, parsed.source}}
     end
   end
 

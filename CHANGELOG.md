@@ -10,7 +10,11 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * The seeded `"public"` variant needs a signature when signing is required. Store it with `never_require_signed_urls?: true` to serve it unsigned.
 
+* With no format in the URL, `/cdn-cgi/image/`, imgix and Cloudinary images keep the source's format, as on the live CDNs, instead of being negotiated from `Accept`. Ask for `format=auto`, `auto=format` or `f_auto` to negotiate.
+
 ### Added
+
+* `Ops.Format` gains the `:source` type, `Image.Plug.Pipeline.Encoder` gains `source_format/1`, and `Image.Plug.Capabilities` gains `gif_write?/0`.
 
 * `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:margin`, `:anchor`, `:min_base`, `repeat: :grid`, any-angle `:rotate`, and fractional sizes and offsets resolved against the base.
 
@@ -35,6 +39,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* imgix, Cloudinary and ImageKit URLs with no transforms, and imgix `?auto=format` alone, keep transparency and the right format; they were always an opaque JPEG.
+
+* A GIF source keeps its format where the source's format is used; it became a PNG, or a JPEG with `on_error: :fallback_to_source`.
 
 * An imgix signature made for one URL no longer verifies for that URL with parameters added, which a property of MD5 allowed without the token.
 

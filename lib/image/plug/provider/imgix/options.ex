@@ -230,7 +230,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
        %{
          resize: nil,
          adjust: nil,
-         output: %Ops.Format{},
+         output: %Ops.Format{type: :source},
          draw_layer: draw_op,
          appended: [],
          focal_point: %{x: nil, y: nil},

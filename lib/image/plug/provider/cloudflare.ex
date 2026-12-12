@@ -68,20 +68,15 @@ defmodule Image.Plug.Provider.Cloudflare do
     end
   end
 
-  defp build_result(%{options: options_string, source: source}, options)
+  defp build_result(%{options: options_string, shape: shape, source: source}, options)
        when is_binary(options_string) do
-    with {:ok, pipeline} <- Options.parse(options_string, Keyword.take(options, [:strict?])) do
-      # Output-only options (`format=webp`, `format=json`, `quality=60`,
-      # `metadata=none`) produce no ops but must still reach the
-      # encoder, so only an empty options string is a passthrough.
-      result =
-        if options_string == "" do
-          {:passthrough, source}
-        else
-          {:pipeline, pipeline, source}
-        end
+    parser_options =
+      options
+      |> Keyword.take([:strict?])
+      |> Keyword.put(:default_format, default_format(shape))
 
-      {:ok, result}
+    with {:ok, pipeline} <- Options.parse(options_string, parser_options) do
+      {:ok, {:pipeline, pipeline, source}}
     end
   end
 
@@ -90,5 +85,15 @@ defmodule Image.Plug.Provider.Cloudflare do
   # that. Defensive `:malformed_url` here for completeness.
   defp build_result(_recognised, _options) do
     {:error, Error.new(:malformed_url, "URL produced neither options nor a variant")}
+  end
+
+  # With no `format`, Cloudflare negotiates the format of an image it
+  # hosts and keeps the source's format for any other.
+  defp default_format(:hosted) do
+    :auto
+  end
+
+  defp default_format(_shape) do
+    :source
   end
 end

@@ -593,20 +593,9 @@ defmodule Image.Plug do
   # The format the encoder will emit, for a cache key that differs
   # across negotiated outputs. The encoder makes the same choice with
   # the same function, so the key always matches the body.
-  defp chosen_format(
-         %Pipeline{output: %Image.Plug.Pipeline.Ops.Format{type: :auto}},
-         accept,
-         meta
-       ) do
-    Image.Plug.Pipeline.Encoder.auto_format(accept, Map.get(meta, :content_type))
+  defp chosen_format(%Pipeline{output: output}, accept, meta) do
+    Pipeline.Encoder.output_type(output.type, accept, Map.get(meta, :content_type))
   end
-
-  defp chosen_format(
-         %Pipeline{output: %Image.Plug.Pipeline.Ops.Format{type: type}},
-         _accept,
-         _meta
-       ),
-       do: type
 
   defp normalise_encode({:ok, body, content_type}), do: {:ok, body, content_type, []}
 
@@ -659,15 +648,10 @@ defmodule Image.Plug do
   end
 
   defp resolve({:passthrough, source}, _options) do
-    # Passthrough still runs through the interpreter (a no-op pass)
-    # and the encoder, so a downstream cache sees a consistent
-    # response shape regardless of whether the URL carried any
-    # transforms. The encoder doesn't honour `Format{type: :auto}`
-    # without an explicit `Accept` negotiation context, so we
-    # substitute `:jpeg` here.
-    pipeline =
-      Pipeline.new(provider: Image.Plug.Provider.Cloudflare)
-      |> Pipeline.put_output(%Image.Plug.Pipeline.Ops.Format{type: :jpeg, quality: 85})
+    # Passthrough still runs through the interpreter (a no-op pass) and
+    # the encoder, so an image is turned upright, limited in size and
+    # rid of its metadata whether or not the URL asks for a transform.
+    pipeline = Pipeline.new(output: %Pipeline.Ops.Format{type: :source})
 
     {:ok, pipeline, source}
   end
@@ -885,7 +869,11 @@ defmodule Image.Plug do
   # response would be, so a failed transform cannot ship GPS or other
   # tags that a successful one would have stripped.
   defp send_fallback_source(conn, error, image, meta, metadata, options) do
-    format = source_format(meta, metadata)
+    format = %Pipeline.Ops.Format{
+      type: Pipeline.Encoder.source_format(Map.get(meta, :content_type)),
+      metadata: metadata
+    }
+
     encode = fn -> normalise_encode(Pipeline.Encoder.encode(image, format, buffer: :bytes)) end
 
     case render(encode, conn, options) do
@@ -899,18 +887,6 @@ defmodule Image.Plug do
       _ ->
         send_status_error(conn, error)
     end
-  end
-
-  defp source_format(meta, metadata) do
-    type =
-      case Map.get(meta, :content_type) do
-        "image/png" -> :png
-        "image/webp" -> :webp
-        "image/avif" -> :avif
-        _ -> :jpeg
-      end
-
-    %Image.Plug.Pipeline.Ops.Format{type: type, quality: 85, metadata: metadata}
   end
 
   defp send_error_image(conn, error) do

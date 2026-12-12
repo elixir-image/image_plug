@@ -104,13 +104,7 @@ defmodule Image.Plug.Provider.IIIF do
 
   defp build_result(%{kind: :image, options_segments: segments, source: source}, options) do
     with {:ok, pipeline} <- Options.parse(segments, Keyword.take(options, [:strict?])) do
-      result =
-        case pipeline.ops do
-          [] -> {:passthrough, source}
-          _ -> {:pipeline, pipeline, source}
-        end
-
-      {:ok, result}
+      {:ok, {:pipeline, pipeline, source}}
     end
   end
 end

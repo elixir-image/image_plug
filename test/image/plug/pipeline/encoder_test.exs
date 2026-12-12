@@ -140,11 +140,29 @@ defmodule Image.Plug.Pipeline.EncoderTest do
             {"*/*", "image/jpeg", :jpeg},
             {"image/*", "image/png", :png},
             {nil, nil, :jpeg},
-            {"*/*", "image/gif", :png},
+            {"*/*", "image/gif", :gif},
             {"*/*", "image/svg+xml", :png},
             {"*/*", "image/webp", :webp}
           ] do
         assert Encoder.auto_format(accept, source) == expected
+      end
+    end
+
+    test ":source keeps the source's format whatever the Accept header names", %{image: image} do
+      for {source, expected} <- [
+            {"image/jpeg", "image/jpeg"},
+            {"image/png", "image/png"},
+            {"image/webp", "image/webp"},
+            {"image/gif", "image/gif"},
+            {"image/svg+xml", "image/png"},
+            {"image/heic", "image/jpeg"},
+            {nil, "image/jpeg"}
+          ] do
+        assert {:ok, _body, ^expected} =
+                 Encoder.encode(image, %Ops.Format{type: :source},
+                   accept: "image/avif,image/webp,*/*",
+                   source_content_type: source
+                 )
       end
     end
 

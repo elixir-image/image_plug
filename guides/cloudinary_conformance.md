@@ -72,7 +72,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `q_<n>` | ✅ | 1..100. |
 | `q_auto` / `q_auto:eco` / `q_auto:good` / `q_auto:best` | ⚠️ | All map to encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model is not implemented; needs an enhance helper in the Image library — see TODO.md. |
 | `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` | ✅ | |
-| `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. |
+| `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. Without an `f_`, the image keeps the source's format, whatever the `Accept` header names. Cloudinary serves the original file when there are no transforms; we encode it again, which removes its metadata. |
 | `f_jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
 | `fl_force_strip` / `fl_preserve_transparency` | ⚠️ | Recognised and silently accepted (force-strip is implicit when `metadata=:none`; preserve-transparency is implicit on RGBA pipelines). |
 | `fl_progressive` | ✅ | Sets `Format.progressive = true`; threaded through to libvips on JPEG / PNG output. |

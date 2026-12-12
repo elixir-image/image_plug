@@ -40,8 +40,8 @@ defmodule Image.Plug.Pipeline.Encoder do
   ### Format support
 
   Supports JPEG (baseline + progressive), PNG, WebP, AVIF, TIFF,
-  JP2, GIF, PDF, the Accept-driven `:auto` selection, and the
-  small `:json` metadata endpoint.
+  JP2, GIF, PDF, the Accept-driven `:auto` selection, the source's own
+  format (`:source`), and the small `:json` metadata endpoint.
 
   ### AVIF fallback
 
@@ -88,9 +88,9 @@ defmodule Image.Plug.Pipeline.Encoder do
     body is returned as a stream or as buffered iodata. The `:json`
     output is always buffered regardless of this setting.
 
-  * `:source_content_type` — the source image's MIME type. Used by
-    the `:auto` selector as the final fallback when neither AVIF nor
-    WebP is acceptable.
+  * `:source_content_type` — the source image's MIME type. Decides the
+    format for `:source`, and for `:auto` when neither AVIF nor WebP is
+    acceptable.
 
   * `:accept` — the request's `Accept` header value (a single string
     or `nil`). Used by the `:auto` selector to negotiate the output
@@ -123,14 +123,13 @@ defmodule Image.Plug.Pipeline.Encoder do
           | {:error, Error.t()}
   def encode(image, format, encode_options \\ [])
 
-  # ---------- :auto ----------
+  # ---------- :auto and :source ----------
 
-  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :auto} = format, encode_options) do
-    chosen =
-      auto_format(
-        Keyword.get(encode_options, :accept),
-        Keyword.get(encode_options, :source_content_type)
-      )
+  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: type} = format, encode_options)
+      when type in [:auto, :source] do
+    accept = Keyword.get(encode_options, :accept)
+    source_content_type = Keyword.get(encode_options, :source_content_type)
+    chosen = output_type(type, accept, source_content_type)
 
     encode(image, %{format | type: chosen}, encode_options)
   end
@@ -190,8 +189,7 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   AVIF is chosen when the `Accept` header names `image/avif` and libvips
   can write it, WebP when it names `image/webp`, and otherwise the
-  source's own format (PNG for a GIF or SVG source, JPEG for anything
-  unknown). Wildcards such as `*/*` and `image/*` choose neither: a
+  source's own format, as `source_format/1` gives it. Wildcards such as `*/*` and `image/*` choose neither: a
   browser that cannot decode AVIF still sends them.
 
   ### Arguments
@@ -203,7 +201,7 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   ### Returns
 
-  * `:avif`, `:webp`, `:png` or `:jpeg`.
+  * `:avif`, `:webp`, `:png`, `:gif` or `:jpeg`.
 
   ### Examples
 
@@ -214,15 +212,88 @@ defmodule Image.Plug.Pipeline.Encoder do
       :png
 
   """
-  @spec auto_format(String.t() | nil, String.t() | nil) :: :avif | :webp | :png | :jpeg
+  @spec auto_format(String.t() | nil, String.t() | nil) :: :avif | :webp | :png | :gif | :jpeg
   def auto_format(accept, source_content_type) do
     accept = accept || ""
 
     cond do
       Capabilities.avif_write?() and String.contains?(accept, "image/avif") -> :avif
       String.contains?(accept, "image/webp") -> :webp
-      true -> source_content_type_to_format(source_content_type || "image/jpeg")
+      true -> source_format(source_content_type)
     end
+  end
+
+  @doc """
+  Returns the format a source is encoded to when the output keeps the
+  source's own format.
+
+  An SVG becomes a PNG, which keeps its transparency, as does a GIF when
+  libvips cannot write GIF. A source in a format that browsers do not all
+  show, such as HEIC or TIFF, becomes a JPEG.
+
+  ### Arguments
+
+  * `source_content_type` is the source image's content type, or `nil`
+    when it is not known.
+
+  ### Returns
+
+  * `:jpeg`, `:png`, `:webp`, `:avif` or `:gif`.
+
+  ### Examples
+
+      iex> Image.Plug.Pipeline.Encoder.source_format("image/webp")
+      :webp
+
+      iex> Image.Plug.Pipeline.Encoder.source_format("image/svg+xml")
+      :png
+
+      iex> Image.Plug.Pipeline.Encoder.source_format(nil)
+      :jpeg
+
+  """
+  @spec source_format(String.t() | nil) :: :jpeg | :png | :webp | :avif | :gif
+  def source_format("image/png") do
+    :png
+  end
+
+  def source_format("image/webp") do
+    :webp
+  end
+
+  def source_format("image/avif") do
+    :avif
+  end
+
+  def source_format("image/gif") do
+    if Capabilities.gif_write?() do
+      :gif
+    else
+      :png
+    end
+  end
+
+  def source_format("image/svg+xml") do
+    :png
+  end
+
+  def source_format(_other) do
+    :jpeg
+  end
+
+  # The type an output is encoded to. `Image.Plug` puts it in the cache key,
+  # so the key always names the format of the body.
+  @doc false
+  def output_type(:auto, accept, source_content_type) do
+    auto_format(accept, source_content_type)
+  end
+
+  def output_type(:source, _accept, source_content_type) do
+    source_format(source_content_type)
+  end
+
+  def output_type(type, _accept, _source_content_type) do
+    type
   end
 
   defp do_encode_raster(image, %Ops.Format{} = format, encode_options) do
@@ -418,14 +489,6 @@ defmodule Image.Plug.Pipeline.Encoder do
   defp restore_orientation(image, orientation) when is_integer(orientation) do
     Image.set_orientation(image, orientation)
   end
-
-  defp source_content_type_to_format("image/png"), do: :png
-  defp source_content_type_to_format("image/webp"), do: :webp
-  defp source_content_type_to_format("image/avif"), do: :avif
-  defp source_content_type_to_format("image/gif"), do: :png
-  defp source_content_type_to_format("image/svg+xml"), do: :png
-  # JPEG is the safest "everything renders this" fallback per Cloudflare.
-  defp source_content_type_to_format(_other), do: :jpeg
 
   defp encode_error(%Image.Error{message: message}) do
     Error.new(:pipeline_failed, "encode failed", details: %{reason: message})

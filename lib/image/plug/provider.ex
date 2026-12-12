@@ -5,7 +5,7 @@ defmodule Image.Plug.Provider do
   A provider parses an inbound `Plug.Conn` into a canonical
   `Image.Plug.Pipeline` plus an `Image.Plug.Source` reference. It
   may also resolve the request to a named variant lookup or to a
-  passthrough that streams the source unchanged.
+  passthrough that keeps the source as it is, in its own format.
 
   Providers are stateless. All configuration is passed in by
   `Image.Plug` as the second argument to `c:parse/2`.
@@ -32,8 +32,9 @@ defmodule Image.Plug.Provider do
     name in the configured `Image.Plug.VariantStore`, then merge
     overrides on top before executing.
 
-  * `{:passthrough, source}` — no transforms. The plug streams the
-    source unchanged.
+  * `{:passthrough, source}` — no transforms. The plug serves the image
+    in the source's own format. It is still encoded again, so that its
+    metadata is removed as it is from every other response.
 
   * `{:info, info_kind, source}` — the request is for a metadata
     document. For `:iiif_image_info`, the IIIF Image API 3.0

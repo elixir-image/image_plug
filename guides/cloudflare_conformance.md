@@ -106,6 +106,10 @@ These are intentional choices where `image_plug` does something Cloudflare does 
 
 Cloudflare picks AVIF → WebP → original-format based on the `Accept` header and the source's content-type. We do the same, gated by `Image.Plug.Capabilities.avif_write?/0` — if libvips lacks AVIF write support at boot, the AVIF tier is skipped and `format=avif` (whether requested explicitly or via `auto`) is served as WebP, with `x-image-plug-format-fallback: avif->webp` on the response. Cloudflare's edge always has AVIF; ours depends on the build. Document this loudly to users.
 
+### The format when the URL names none
+
+As on Cloudflare, a `/cdn-cgi/image/` URL with no `format` keeps the source's format, whatever the `Accept` header names, and a hosted image (`/<account_hash>/<image-id>/<variant-or-options>`) is negotiated as with `format=auto`. The source's format is JPEG, PNG, WebP, AVIF or GIF. An SVG becomes a PNG, and a source that browsers do not all show, such as HEIC or TIFF, becomes a JPEG.
+
 ### Output format negotiation: `image/*` and `*/*` in `Accept`
 
 AVIF and WebP are chosen only when the `Accept` header names them. `image/*` and `*/*` choose neither, because browsers that cannot decode AVIF send them too (Safari before version 16 sends `image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5`). A request whose `Accept` header names neither gets the source's own format. The ETag, and the derivative-cache key, name the negotiated format, so a cache never serves one client's format to another.

@@ -412,8 +412,8 @@ defmodule Image.PlugTest do
 
     test "the implicit `public` variant is always resolvable", %{plug_options: plug_options} do
       # `public` is seeded by the GenServer and is the empty pipeline.
-      # Encoder defaults to :auto -> JPEG (no Accept header in the
-      # test conn).
+      # It negotiates the format, which without an Accept header is the
+      # source's.
       conn =
         conn(:get, "/acct/sample.jpg")
         |> Image.Plug.call(plug_options)
@@ -482,6 +482,23 @@ defmodule Image.PlugTest do
       assert Plug.Conn.get_resp_header(conn, "x-image-plug-error") != []
       assert Plug.Conn.get_resp_header(conn, "cache-control") == ["no-store"]
       assert binary_part(conn.resp_body, 0, 3) == <<0xFF, 0xD8, 0xFF>>
+    end
+
+    @tag :tmp_dir
+    test ":fallback_to_source keeps a GIF source a GIF, with its transparency", %{
+      tmp_dir: tmp_dir
+    } do
+      image = Image.new!(16, 12, color: [200, 30, 30, 0])
+      Image.write!(image, Path.join(tmp_dir, "a.gif"))
+      resolver = {Image.Plug.SourceResolver.File, root: tmp_dir}
+      options = build_options(on_error: :fallback_to_source, source_resolver: resolver)
+      overlay = URI.encode("url(https://example.com/wm.png)", &URI.char_unreserved?/1)
+
+      conn = Image.Plug.call(conn(:get, "/cdn-cgi/image/draw=#{overlay}/a.gif"), options)
+
+      assert Plug.Conn.get_resp_header(conn, "x-image-plug-error") != []
+      assert Plug.Conn.get_resp_header(conn, "content-type") == ["image/gif"]
+      assert [_, _, _, 0] = Image.get_pixel!(Image.from_binary!(conn.resp_body), 1, 1)
     end
 
     test ":fallback_to_source falls through to status when source load fails" do
@@ -611,6 +628,126 @@ defmodule Image.PlugTest do
       assert types["image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"] == "image/webp"
       assert types["*/*"] == "image/jpeg"
       assert types["image/*"] == "image/jpeg"
+    end
+  end
+
+  # Measured on the live CDNs on 2026-12-12 with both `Accept` headers.
+  describe "the output format when the URL names none" do
+    @describetag :tmp_dir
+
+    @keeps_source [
+      {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/width=8/:file"},
+      {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/quality=50/:file"},
+      {Image.Plug.Provider.Imgix, "/:file"},
+      {Image.Plug.Provider.Imgix, "/:file?vsn=d"},
+      {Image.Plug.Provider.Imgix, "/:file?w=8"},
+      {Image.Plug.Provider.Cloudinary, "/demo/image/upload/:file"},
+      {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_8/:file"}
+    ]
+
+    @negotiates [
+      {Image.Plug.Provider.Cloudflare, "/acct/:file"},
+      {Image.Plug.Provider.Cloudflare, "/acct/:file/public"},
+      {Image.Plug.Provider.Cloudflare, "/acct/:file/width=8"},
+      {Image.Plug.Provider.ImageKit, "/:file"},
+      {Image.Plug.Provider.ImageKit, "/tr:w-8/:file"},
+      {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/format=auto/:file"},
+      {Image.Plug.Provider.Imgix, "/:file?auto=format"},
+      {Image.Plug.Provider.Cloudinary, "/demo/image/upload/f_auto/:file"}
+    ]
+
+    setup %{tmp_dir: tmp_dir} do
+      image = Image.new!(16, 12, color: [200, 30, 30, 0])
+
+      for file <- ["a.png", "a.webp", "a.gif"] do
+        Image.write!(image, Path.join(tmp_dir, file))
+      end
+
+      image
+      |> Image.flatten!()
+      |> Image.write!(Path.join(tmp_dir, "a.jpg"))
+
+      :ok
+    end
+
+    defp content_type(provider, path, accept, tmp_dir) do
+      options =
+        build_options(
+          provider: {provider, provider_options(provider)},
+          source_resolver: {Image.Plug.SourceResolver.File, root: tmp_dir}
+        )
+
+      conn =
+        :get
+        |> conn(path)
+        |> Plug.Conn.put_req_header("accept", accept)
+        |> Image.Plug.call(options)
+
+      assert conn.status == 200
+      [content_type] = Plug.Conn.get_resp_header(conn, "content-type")
+
+      if content_type != "image/jpeg" and not String.contains?(path, "a.jpg") do
+        decoded = Image.from_binary!(conn.resp_body)
+        assert [_, _, _, 0] = Image.get_pixel!(decoded, 1, 1)
+      end
+
+      content_type
+    end
+
+    defp provider_options(Image.Plug.Provider.Cloudflare) do
+      [hosted_account_hash: "acct"]
+    end
+
+    defp provider_options(_provider) do
+      []
+    end
+
+    test "is the source's format, with its transparency", %{tmp_dir: tmp_dir} do
+      for {provider, path} <- @keeps_source,
+          {file, expected} <- [
+            {"a.jpg", "image/jpeg"},
+            {"a.png", "image/png"},
+            {"a.webp", "image/webp"},
+            {"a.gif", "image/gif"}
+          ],
+          accept <- ["image/avif,image/webp,*/*", "*/*"] do
+        path = String.replace(path, ":file", file)
+        assert {path, content_type(provider, path, accept, tmp_dir)} == {path, expected}
+      end
+    end
+
+    test "is negotiated where the CDN negotiates it, or when the URL asks", %{tmp_dir: tmp_dir} do
+      for {provider, path} <- @negotiates,
+          {file, source_type} <- [{"a.jpg", "image/jpeg"}, {"a.png", "image/png"}],
+          {accept, expected} <- [{"image/webp,*/*", "image/webp"}, {"*/*", source_type}] do
+        path = String.replace(path, ":file", file)
+        assert {path, content_type(provider, path, accept, tmp_dir)} == {path, expected}
+      end
+    end
+
+    defmodule PassthroughProvider do
+      @behaviour Image.Plug.Provider
+
+      @impl true
+      def parse(conn, _options) do
+        with {:ok, source} <- Image.Plug.Source.path(conn.request_path) do
+          {:ok, {:passthrough, source}}
+        end
+      end
+    end
+
+    test "of a provider's passthrough is the source's, without its metadata", %{tmp_dir: tmp_dir} do
+      assert content_type(PassthroughProvider, "/a.png", "image/webp", tmp_dir) == "image/png"
+
+      options = build_options(provider: {PassthroughProvider, []})
+      conn = Image.Plug.call(conn(:get, "/gps.jpg"), options)
+
+      {:ok, source_fields} =
+        Vix.Vips.Image.header_field_names(Image.open!(@fixtures <> "/gps.jpg"))
+
+      {:ok, fields} = Vix.Vips.Image.header_field_names(Image.from_binary!(conn.resp_body))
+      assert Enum.any?(source_fields, &String.contains?(&1, "GPS"))
+      refute Enum.any?(fields, &String.contains?(&1, "GPS"))
     end
   end
 

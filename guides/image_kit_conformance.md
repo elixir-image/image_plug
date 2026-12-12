@@ -10,7 +10,7 @@ The reference is [ImageKit's published transformation docs](https://imagekit.io/
 | --- | --- | --- | --- |
 | `<host>/<endpoint>/tr:<transforms>/<source>` (path-prefix) | ✅ | ✅ | The default form. Source path resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<endpoint>/<source>?tr=<transforms>` (query-string) | ✅ | ✅ | Both forms recognised on inbound. The component-side adapter emits the path-prefix form. |
-| `<host>/<endpoint>/<source>` (no transforms) | ✅ | ✅ | Passthrough — the source is streamed unchanged. |
+| `<host>/<endpoint>/<source>` (no transforms) | ✅ | ✅ | The format is negotiated, as with transforms. The image is encoded again and its metadata removed. |
 | Chained transforms (`tr:w-200,h-100:rt-90`) | ✅ | ✅ | Each stage is applied to the result of the one before, as ImageKit does; see [Chained transforms](#chained-transforms). |
 | Signed URLs (`?ik-s=<hex>` + `?ik-t=<unix>`) | ✅ | ✅ | HMAC-SHA1 of the URL after the endpoint and the expiry, as ImageKit and its SDKs sign. |
 | Remote-image endpoint (absolute `https://...` source) | ✅ | ✅ | Recognised; resolved by `SourceResolver.HTTP` when configured. |
@@ -68,7 +68,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | --- | --- | --- |
 | `q-<n>` | ✅ | 1..100. |
 | `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | A JPEG is black behind transparency, except for the corners of a rotation, which are white, as on the live CDN. |
-| `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. |
+| `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. It is also what a URL with no `f-` gets, as with ImageKit's automatic format conversion, which is on unless the account turns it off. |
 | `lo-true` / `lo-false` (lossless) | ✅ | Sets `Format.lossy`; threaded to libvips for WebP / AVIF (lossless wire format) and PNG (palette quantisation). |
 | `pr-true` / `pr-false` (progressive) | ✅ | Sets `Format.progressive`; threaded to libvips on JPEG / PNG. |
 | `cp-<n>` (chroma subsampling) | ✅ | `cp-0` = `:auto` (libvips default); `cp-1` = `:on` (4:2:0); `cp-2` / `cp-3` = `:off` (4:4:4 full chroma). Threaded to libvips on JPEG / AVIF. |

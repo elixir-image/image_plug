@@ -11,7 +11,7 @@ defmodule Image.Plug.Capabilities do
   call and store nothing, so code that calls them without the
   application (a test, a script) still gets a correct answer.
 
-  Currently probes AVIF, JP2, and TIFF write support. Adding a probe
+  Currently probes AVIF, JP2, TIFF and GIF write support. Adding a probe
   for another capability is one new entry in `@probes` and one new
   accessor.
 
@@ -22,7 +22,7 @@ defmodule Image.Plug.Capabilities do
   @probe_key {__MODULE__, :capabilities}
 
   # Each capability and the file suffix whose encoder it probes.
-  @probes [avif_write?: ".avif", tiff_write?: ".tif", jp2_write?: ".jp2"]
+  @probes [avif_write?: ".avif", tiff_write?: ".tif", jp2_write?: ".jp2", gif_write?: ".gif"]
 
   @doc """
   Performs every capability probe and stores the results.
@@ -119,6 +119,29 @@ defmodule Image.Plug.Capabilities do
     capability(:jp2_write?)
   end
 
+  @doc """
+  Returns whether the local libvips can encode GIF.
+
+  A GIF source whose own format is kept is encoded as PNG when it
+  cannot. Available when libvips was built with `cgif`.
+
+  ### Returns
+
+  * `true` if libvips can write GIF.
+
+  * `false` otherwise.
+
+  ### Example
+
+      iex> is_boolean(Image.Plug.Capabilities.gif_write?())
+      true
+
+  """
+  @spec gif_write?() :: boolean()
+  def gif_write? do
+    capability(:gif_write?)
+  end
+
   @doc false
   # Runs every probe and returns the results, storing nothing.
   @spec detect() :: %{atom() => boolean()}
@@ -150,7 +173,9 @@ defmodule Image.Plug.Capabilities do
   defp probe_format_write(suffix) do
     case Image.new(1, 1, color: [0, 0, 0]) do
       {:ok, image} ->
-        case Image.write(image, :memory, suffix: suffix, quality: 50) do
+        # No other option: an encoder without it, as GIF has no quality,
+        # would fail for that and not for want of the encoder.
+        case Image.write(image, :memory, suffix: suffix) do
           {:ok, _bytes} -> true
           {:error, _reason} -> false
         end

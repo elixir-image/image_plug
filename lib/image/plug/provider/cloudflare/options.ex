@@ -119,6 +119,10 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     `{:error, %Image.Plug.Error{tag: :unknown_option}}`. If `false`,
     unknown keys are logged and ignored.
 
+  * `:default_format` — the output type when the string names no
+    `format`. Defaults to `:auto`, as Cloudflare treats the images it
+    hosts and their variants. `/cdn-cgi/image/` URLs use `:source`.
+
   ### Returns
 
   * `{:ok, pipeline}` on success.
@@ -139,10 +143,11 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   @spec parse(String.t(), keyword()) :: {:ok, Pipeline.t()} | {:error, Error.t()}
   def parse(options_string, parser_options \\ []) when is_binary(options_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
+    default_format = Keyword.get(parser_options, :default_format, :auto)
 
     options_string
     |> split_entries()
-    |> reduce_entries(strict?)
+    |> reduce_entries(%Ops.Format{type: default_format}, strict?)
   end
 
   defp split_entries(""), do: []
@@ -160,13 +165,13 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp reduce_entries(entries, strict?) do
+  defp reduce_entries(entries, output, strict?) do
     initial =
       {:ok,
        %{
          resize: nil,
          adjust: nil,
-         output: %Ops.Format{},
+         output: output,
          on_error: nil,
          appended: []
        }}

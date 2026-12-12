@@ -3,9 +3,16 @@ defmodule Image.Plug.Pipeline.Ops.Format do
   Output format / encoder configuration. Lives on the pipeline rather
   than in the op list — there is exactly one per pipeline.
 
-  `:type` is the requested output format; `:auto` defers to content
-  negotiation (Accept header) at encode time. The encoder may
-  substitute a fallback format and add a header noting the substitution
+  `:type` is the requested output format. Two types are settled when the
+  image is encoded:
+
+  * `:source` — the format of the source, whatever the client accepts.
+
+  * `:auto` — AVIF or WebP when the request's `Accept` header names one,
+    and otherwise the format of the source.
+
+  Which one a URL that names no format gets is the provider's choice, as
+  the CDNs differ in this. The encoder may substitute a fallback format and add a header noting the substitution
   (currently only `:avif -> :webp` when libvips lacks AVIF support).
 
   `:matte` is the colour behind the transparent parts of an image in a
@@ -15,6 +22,7 @@ defmodule Image.Plug.Pipeline.Ops.Format do
 
   @type type ::
           :auto
+          | :source
           | :avif
           | :webp
           | :jpeg

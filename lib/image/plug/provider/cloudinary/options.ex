@@ -233,7 +233,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp reduce_entries(entries, strict?) do
     entries
     |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
-    |> reduce_stages(%Ops.Format{}, [], strict?)
+    |> reduce_stages(%Ops.Format{type: :source}, [], strict?)
   end
 
   defp reduce_stages([], output, stages, _strict?) do

@@ -56,14 +56,7 @@ defmodule Image.Plug.Provider.Imgix do
       {:ok, %{shape: :imgix, options: query_string, source: source}} ->
         with :ok <- verify_signature(conn, options),
              {:ok, pipeline} <- Options.parse(query_string, Keyword.take(options, [:strict?])) do
-          result =
-            cond do
-              pipeline.ops != [] -> {:pipeline, pipeline, source}
-              non_default_output?(pipeline.output) -> {:pipeline, pipeline, source}
-              true -> {:passthrough, source}
-            end
-
-          {:ok, result}
+          {:ok, {:pipeline, pipeline, source}}
         end
 
       {:error, _reason} = error ->
@@ -97,13 +90,4 @@ defmodule Image.Plug.Provider.Imgix do
 
   defp request_path_with_query(%Plug.Conn{request_path: path, query_string: q}),
     do: "#{path}?#{q}"
-
-  # The default Format struct represents "no output options set".
-  # Anything else means the request asked for a specific format,
-  # quality, metadata policy, etc. — even if no transform ops were
-  # parsed — and we should run through the encoder rather than
-  # passthrough.
-  defp non_default_output?(%Image.Plug.Pipeline.Ops.Format{} = format) do
-    format != %Image.Plug.Pipeline.Ops.Format{}
-  end
 end

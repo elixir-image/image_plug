@@ -182,7 +182,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp reduce_entries(entries, strict?) do
     entries
     |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
-    |> reduce_stages(%Ops.Format{matte: "black"}, [], strict?)
+    |> reduce_stages(%Ops.Format{type: :auto, matte: "black"}, [], strict?)
   end
 
   defp reduce_stages([], output, stages, _strict?) do

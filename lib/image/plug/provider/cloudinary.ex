@@ -62,18 +62,7 @@ defmodule Image.Plug.Provider.Cloudinary do
     with :ok <- verify_signature(conn, options),
          {:ok, pipeline} <-
            Options.parse(parsed.options, Keyword.take(options, [:strict?])) do
-      # Run through the encoder whenever the URL carried any
-      # transform options at all — even ones that produced no ops
-      # (e.g. `f_auto` alone). Passthrough only when the URL had no
-      # options string and no parsed ops.
-      result =
-        cond do
-          pipeline.ops != [] -> {:pipeline, pipeline, parsed.source}
-          parsed.options != "" -> {:pipeline, pipeline, parsed.source}
-          true -> {:passthrough, parsed.source}
-        end
-
-      {:ok, result}
+      {:ok, {:pipeline, pipeline, parsed.source}}
     end
   end
 

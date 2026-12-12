@@ -52,7 +52,7 @@ plug Image.Plug,
                     root: Application.app_dir(:my_app, "priv/static/uploads")}
 ```
 
-A request to `/cdn-cgi/image/width=400,format=webp/photos/sunset.jpg` resolves the source, runs the pipeline, content-negotiates the output format, and streams the result.
+A request to `/cdn-cgi/image/width=400,format=webp/photos/sunset.jpg` resolves the source, runs the pipeline, encodes the result as WebP, and streams it. With `format=auto` the format is negotiated from the `Accept` header; with no `format` it is the source's own.
 
 Pick the provider that matches the URL grammar your clients speak:
 
