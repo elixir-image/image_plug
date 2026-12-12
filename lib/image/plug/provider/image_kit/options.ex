@@ -275,13 +275,33 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # runs before the resize of its own stage, and after those of earlier
   # stages.
   defp order_rotation(acc) do
+    corners = rotation_corners(find_one(acc.appended, Ops.Background))
+
     appended =
       Enum.map(acc.appended, fn
-        %Ops.Rotate{} = rotate -> %{rotate | before_resize: true, jpeg_corners: "white"}
+        %Ops.Rotate{} = rotate -> struct!(rotate, [{:before_resize, true} | corners])
         op -> op
       end)
 
     %{acc | appended: appended}
+  end
+
+  # The corners have the colour of `bg-`. A translucent one is filled in at the
+  # end, behind all that is transparent.
+  defp rotation_corners(nil) do
+    [jpeg_corners: "white"]
+  end
+
+  defp rotation_corners(%Ops.Background{color: color}) do
+    if translucent?(color) do
+      []
+    else
+      [opaque_corners: color]
+    end
+  end
+
+  defp translucent?(color) do
+    match?({:ok, %{alpha: alpha}} when is_number(alpha) and alpha < 1, Color.new(color))
   end
 
   # The stages run in order, separated by `Ops.Stage` boundaries.
@@ -316,8 +336,16 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp background_color(acc) do
     case find_one(acc.appended, Ops.Background) do
-      %Ops.Background{color: color} -> color
+      %Ops.Background{color: color} -> opaque_or_transparent(color)
       nil -> nil
+    end
+  end
+
+  defp opaque_or_transparent(color) do
+    if translucent?(color) do
+      :transparent
+    else
+      color
     end
   end
 
@@ -332,10 +360,33 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     appended =
       Enum.map(acc.appended, fn
         %Ops.Border{color: color} = border -> %{border | color: luma(color)}
+        %Ops.Rotate{} = rotate -> grey_corners(rotate, acc.resize)
+        %Ops.Background{} = background -> grey_background(background, acc)
         op -> op
       end)
 
     %{acc | appended: appended, resize: grey_padding(acc.resize)}
+  end
+
+  # A translucent `bg-` is the padding and the corners as well, which are grey,
+  # and is otherwise filled in after `e-grayscale`.
+  defp grey_background(%Ops.Background{color: color} = background, acc) do
+    padded? = not is_nil(acc.resize) and Ops.Resize.pad?(acc.resize)
+
+    if translucent?(color) and (padded? or find_one(acc.appended, Ops.Rotate)) do
+      %{background | color: luma(color)}
+    else
+      background
+    end
+  end
+
+  # ImageKit rotates before it makes the image grey only when it also resizes it.
+  defp grey_corners(%Ops.Rotate{opaque_corners: color} = rotate, nil) when is_binary(color) do
+    %{rotate | opaque_corners: luma(color)}
+  end
+
+  defp grey_corners(rotate, _resize) do
+    rotate
   end
 
   defp grey_padding(%Ops.Resize{background: color} = resize) when is_binary(color) do
@@ -457,7 +508,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
         find_one(acc.appended, Ops.Equalize),
         acc.unsharp_mask,
         find_one(acc.appended, Ops.Rounded),
-        corner_fill(acc),
+        last_fill(acc),
         find_one(acc.appended, Ops.DropShadow)
       ])
 
@@ -500,13 +551,34 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  # `bg-` colours the corners that `r-` cuts off as well.
-  defp corner_fill(acc) do
-    if is_nil(find_one(acc.appended, Ops.Rounded)) do
+  # `bg-` colours the corners that `r-` cuts off as well. A translucent one is
+  # filled in only here, as a second time would make it more opaque.
+  defp last_fill(acc) do
+    background = find_one(acc.appended, Ops.Background)
+
+    if find_one(acc.appended, Ops.Rounded) || translucent_fill?(background) do
+      background
+    else
+      nil
+    end
+  end
+
+  defp first_fill(acc) do
+    background = find_one(acc.appended, Ops.Background)
+
+    if translucent_fill?(background) do
       nil
     else
-      find_one(acc.appended, Ops.Background)
+      background
     end
+  end
+
+  defp translucent_fill?(%Ops.Background{color: color}) do
+    translucent?(color)
+  end
+
+  defp translucent_fill?(nil) do
+    false
   end
 
   defp stage_start(acc) do
@@ -515,7 +587,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       find_one(acc.appended, Ops.Rotate),
       find_one(acc.appended, Ops.Flip),
       acc.resize,
-      find_one(acc.appended, Ops.Background),
+      first_fill(acc),
       find_one(acc.appended, Ops.Border),
       acc.adjust,
       find_one(acc.appended, Ops.Enhance)

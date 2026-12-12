@@ -246,6 +246,117 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     assert Image.height(resized) == 100
   end
 
+  # Every colour here is the one that the live CDNs give, measured 2026-12-12.
+  describe "Background with a translucent colour" do
+    @half_red "#ff000080"
+
+    # Clear, half transparent white and opaque white, 10 pixels wide each.
+    defp steps do
+      [0, 128, 255]
+      |> Enum.map(&Image.new!(10, 10, color: [255, 255, 255, &1]))
+      |> Image.join!(across: 3)
+    end
+
+    defp filled(image, operation, format) do
+      options = [output_format: format]
+      assert {:ok, filled} = Interpreter.execute(%Pipeline{ops: [operation]}, image, options)
+      filled
+    end
+
+    defp assert_steps(image, expected) do
+      for {x, color} <- Enum.zip([5, 15, 25], expected) do
+        pixel = Image.get_pixel!(image, x, 5)
+        assert length(pixel) == length(color)
+
+        for {channel, wanted} <- Enum.zip(pixel, color) do
+          assert_in_delta channel, wanted, 1, "#{inspect(pixel)} is not #{inspect(color)}"
+        end
+      end
+    end
+
+    @blended [[255, 0, 0, 128], [255, 170, 170, 192], [255, 255, 255, 255]]
+
+    test "leaves the image as translucent as the colour" do
+      for jpeg <- [:blend, :opaque, :drop_opacity], format <- [:png, :webp] do
+        steps()
+        |> filled(%Ops.Background{color: @half_red, jpeg: jpeg}, format)
+        |> assert_steps(@blended)
+      end
+
+      # An overlay is never a JPEG of its own.
+      op = %Ops.Background{color: @half_red}
+      assert_steps(filled(steps(), op, nil), @blended)
+    end
+
+    test "becomes what the CDN makes of it in a JPEG" do
+      opaque = [[255, 0, 0], [255, 128, 128], [255, 255, 255]]
+      dropped = [[255, 0, 0], [255, 170, 170], [255, 255, 255]]
+
+      for format <- [:jpeg, :baseline_jpeg],
+          {jpeg, expected} <- [blend: @blended, opaque: opaque, drop_opacity: dropped] do
+        steps()
+        |> filled(%Ops.Background{color: @half_red, jpeg: jpeg}, format)
+        |> assert_steps(expected)
+      end
+    end
+
+    test "changes nothing without opacity, and is the colour alone in a JPEG" do
+      for color <- ["#ff000000", "transparent"] do
+        op = %Ops.Background{color: color, jpeg: :drop_opacity}
+        assert_steps(filled(steps(), op, :png), for(a <- [0, 128, 255], do: [255, 255, 255, a]))
+      end
+
+      op = %Ops.Background{color: "#ff000000", jpeg: :drop_opacity}
+      assert_steps(filled(steps(), op, :jpeg), [[255, 0, 0], [255, 255, 255], [255, 255, 255]])
+    end
+
+    test "leaves an opaque image as it is" do
+      image = Image.new!(30, 10, color: [10, 20, 30])
+
+      for format <- [:png, :jpeg], jpeg <- [:blend, :opaque, :drop_opacity] do
+        op = %Ops.Background{color: @half_red, jpeg: jpeg}
+        assert_steps(filled(image, op, format), List.duplicate([10, 20, 30], 3))
+      end
+    end
+
+    test "works in every colourspace" do
+      for colorspace <- [:bw, :grey16, :rgb16, :scrgb, :lab], format <- [:png, :jpeg] do
+        op = %Ops.Background{color: @half_red, jpeg: :drop_opacity}
+
+        filled =
+          steps()
+          |> Image.to_colorspace!(colorspace)
+          |> filled(op, format)
+          |> Image.to_colorspace!(:srgb)
+
+        assert [red, green | _rest] = Image.get_pixel!(filled, 5, 5)
+        assert_in_delta red, 255, 2, "#{colorspace} #{format}"
+        assert_in_delta green, 0, 2, "#{colorspace} #{format}"
+      end
+    end
+
+    test "is opaque in the padding of a JPEG only when asked" do
+      pad = %Ops.Resize{width: 30, height: 30, fit: :pad, background: @half_red}
+      opaque = %{pad | opaque_jpeg_padding?: true}
+      image = Image.new!(30, 10, color: [10, 20, 30])
+
+      assert_steps(filled(image, pad, :jpeg), List.duplicate([255, 0, 0, 128], 3))
+      assert_steps(filled(image, opaque, :png), List.duplicate([255, 0, 0, 128], 3))
+      assert_steps(filled(image, opaque, :jpeg), List.duplicate([255, 0, 0], 3))
+    end
+
+    test "shows the base through the fill of a layer" do
+      layer = %Ops.Draw.Layer{source: :layer, background: @half_red}
+      pipeline = %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}
+      base = Image.new!(30, 10, color: [0, 0, 255])
+      resolve = fn _source -> {:ok, steps()} end
+
+      assert {:ok, drawn} = Interpreter.execute(pipeline, base, resolve_layer_source: resolve)
+      assert [128, 0, blue | _alpha] = Image.get_pixel!(drawn, 5, 5)
+      assert_in_delta blue, 127, 1
+    end
+  end
+
   describe "Resize gravity with fit :cover and :crop" do
     # 40×10: red on the left half, green on the right.
     defp red_green do

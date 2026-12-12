@@ -79,7 +79,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which without it is white, or transparent on an image with transparency. |
+| `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which without it is white, or transparent on an image with transparency. Colours the corners of `rt-` as well. A translucent colour stays translucent, and is over black in a JPEG, as on the live CDN. |
 | `bl-<n>` | ✅ | A Gaussian blur of sigma `n`, in pixels of the resized image. `0` renders as `1` and anything over `100` as `100`, as on the live CDN, whose output it matches. |
 | `e-sharpen-<n>` | ✅ | `1..10` is a sigma of `n`, as on the live CDN. `e-sharpen` alone, and any level over `10`, sharpen mildly, as they do there. |
 | `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ✅ | An unsharp mask with all four values, as on the live CDN. A radius of `0` is as far as the Gaussian reaches. Values left out are `1`, `1`, `2` and `0.004`. |

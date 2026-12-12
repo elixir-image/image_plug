@@ -64,7 +64,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `background` | ✅ | Hex (`#rgb`/`#rrggbb`), CSS name, or `rgb()`, `rgba()`, `hsl()` and `hsla()` with commas, escaped (`%2C`) or not. As an extension, the other CSS forms Cloudflare refuses, such as `#rrggbbaa` and `rgb(255 0 0)`, work too. Fills transparency, and the padding of `fit=pad`, which is white without it. |
+| `background` | ✅ | Hex (`#rgb`/`#rrggbb`), CSS name, or `rgb()`, `rgba()`, `hsl()` and `hsla()` with commas, escaped (`%2C`) or not. As an extension, the other CSS forms Cloudflare refuses, such as `#rrggbbaa` and `rgb(255 0 0)`, work too. Fills transparency, and the padding of `fit=pad`, which is white without it. A translucent colour stays translucent, and is opaque in a JPEG, as on the live CDN. |
 | `blur` | ✅ | `0..250`, rounded to a whole radius as Cloudflare does. Cloudflare blurs with a triangular kernel of radius `N`; a Gaussian of the same spread, sigma `sqrt(N(N + 2)) / 2`, stands in for it and differs by under 1.2 levels in 255 from the live CDN. Larger values clamp to 250. |
 | `sharpen` | ✅ | `0..10`, decimals allowed: that many times the difference between a pixel and the average of the 3×3 pixels around it, as on the live CDN. |
 | `brightness` | ✅ | `0..255`. Multiplies the stored value `v` (0 to 255): `v * brightness`. `0` changes nothing, as on Cloudflare, so use `0.001` for black. |

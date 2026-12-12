@@ -447,14 +447,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # A padded resize uses `b_` for its padding. Otherwise it fills whatever is
-  # still transparent at the end of the stage.
+  # still transparent at the end of the stage. In a JPEG the first is laid over
+  # white, and the second only loses its opacity (measured on the live CDN,
+  # 2026-12-12).
   defp finish_op(%Ops.Background{} = background, %Ops.Resize{background: padding}, _radius, _dpr)
        when is_binary(padding) do
     background
   end
 
   defp finish_op(%Ops.Background{} = background, _resize, _radius, _dpr) do
-    %{background | order: :last}
+    %{background | order: :last, jpeg: :drop_opacity}
   end
 
   defp finish_op(%module{scale: scale} = op, _resize, _radius, dpr)
@@ -516,16 +518,45 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     %{
       acc
       | resize: Ops.Resize.put_background(acc.resize, color),
-        appended: Enum.map(acc.appended, &colour_corners(&1, color))
+        appended: Enum.map(acc.appended, &colour_op(&1, color))
     }
   end
 
-  defp colour_corners(%Ops.Rotate{} = rotate, color) when is_binary(color) do
+  defp colour_op(%Ops.Rotate{} = rotate, color) when is_binary(color) do
     %{rotate | opaque_corners: color}
   end
 
-  defp colour_corners(op, _color) do
+  # A translucent border is drawn over `b_`.
+  defp colour_op(%Ops.Border{} = border, color) when is_binary(color) do
+    %{border | color: over(border.color, color)}
+  end
+
+  defp colour_op(op, _color) do
     op
+  end
+
+  # The colour of a translucent `top` in front of `bottom`.
+  defp over(top, bottom) do
+    case {Color.new(top), Color.new(bottom)} do
+      {{:ok, %{alpha: opacity} = above}, {:ok, below}} when is_number(opacity) and opacity < 1 ->
+        mix(above, below, opacity, (below.alpha || 1.0) * (1 - opacity))
+
+      _opaque ->
+        top
+    end
+  end
+
+  defp mix(_above, _below, share, rest) when share + rest <= 0 do
+    "transparent"
+  end
+
+  defp mix(above, below, share, rest) do
+    [red, green, blue] =
+      for channel <- [:r, :g, :b] do
+        (Map.fetch!(above, channel) * share + Map.fetch!(below, channel) * rest) / (share + rest)
+      end
+
+    Color.to_hex!(%Color.SRGB{r: red, g: green, b: blue, alpha: share + rest})
   end
 
   defp background_color(acc) do

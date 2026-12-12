@@ -87,7 +87,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. Fills transparency, and the padding of `c_pad`, `c_lpad` and `c_mpad`, which is transparent without it (white in a JPEG), as Cloudinary does. Except with a padded resize it is filled in last, so it shows behind rounded corners, an opacity and a translucent border. `b_auto` is not supported. |
+| `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. Fills transparency, and the padding of `c_pad`, `c_lpad` and `c_mpad`, which is transparent without it (white in a JPEG), as Cloudinary does. Except with a padded resize it is filled in last, so it shows behind rounded corners, an opacity and a translucent border. A translucent colour stays translucent; in a JPEG it is opaque, or over white with a padded resize, as on the live CDN. `b_auto` is not supported. |
 | `e_blur:<n>` | ✅ | A Gaussian blur of sigma `n / 100`, in pixels of the resized image, as on the live CDN. `0` and `1` do nothing, anything over `2000` is `2000`, and `e_blur` alone is `100`. |
 | `e_sharpen:<n>` | ✅ | An unsharp mask with a Gaussian of sigma `n / 100`, as on the live CDN. `0` does nothing and anything over `2000` is `2000`. `e_sharpen` alone is its own mask, of sigma `1.5`, not the documented `100`. |
 | `e_brightness:<n>` | ✅ | Multiplies the lightness of the colour in HSL by `1 + n/100`. `-99` is the least and `e_brightness` alone is `80`. |

@@ -230,6 +230,18 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
+    test "a translucent bg loses its opacity in a JPEG, and so does the padding" do
+      for options <- ["bg=80FF0000&w=9&h=9&fit=fill", "bg=0F00&fill-color=8F00&w=9&h=9&fit=fill"] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+
+        assert %Ops.Background{jpeg: :drop_opacity} =
+                 Enum.find(ops, &is_struct(&1, Ops.Background))
+
+        assert %Ops.Resize{opaque_jpeg_padding?: true} =
+                 Enum.find(ops, &is_struct(&1, Ops.Resize))
+      end
+    end
+
     test "fill=solid and fill-color are accepted; fill=blur and fill=gen are not supported" do
       assert {:ok, _pipeline} =
                Options.parse("w=100&h=100&fit=fill&fill=solid&fill-color=80FF0000")

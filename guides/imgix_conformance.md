@@ -72,7 +72,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `bg` | ✅ | Hex `RGB`, `ARGB`, `RRGGBB` or `AARRGGBB` (alpha first, as imgix reads it), or a colour keyword. Fills transparency, and pads `fit=fill` and `fit=fillmax`. |
+| `bg` | ✅ | Hex `RGB`, `ARGB`, `RRGGBB` or `AARRGGBB` (alpha first, as imgix reads it), or a colour keyword. Fills transparency, and pads `fit=fill` and `fit=fillmax`. A translucent colour stays translucent, and is opaque in a JPEG, as on the live CDN. |
 | `fill=solid` / `fill-color` | ✅ | `fill-color` pads `fit=fill` and `fit=fillmax`, ahead of `bg`; `fill=solid` with no colour pads with transparency. With no colour at all imgix does not pad: `fill` acts as `clip` and `fillmax` as `max`. `fill=blur` and `fill=gen` are not supported. |
 | `blur` | ✅ | A Gaussian blur of sigma `n / 10`, in pixels of the resized image, over linear light and with the image mirrored at its edges, as on the live CDN. Decimals are read, up to `6` does nothing, and anything over `2000` is `2000`. |
 | `sharp` | ✅ | An unsharp mask of sigma `1.7` and amount `n / 50`, over linear light, as on the live CDN. Decimals are read, and values over `100` sharpen further, as they do there. |

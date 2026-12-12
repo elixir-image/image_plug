@@ -416,6 +416,14 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
                Options.parse("background=#fff")
     end
 
+    test "a translucent background is opaque in a JPEG, and so is the padding" do
+      assert {:ok, %Pipeline{ops: ops}} =
+               Options.parse("width=9,height=9,fit=pad,background=rgba(255,0,0,0.5)")
+
+      assert %Ops.Background{jpeg: :opaque} = Enum.find(ops, &is_struct(&1, Ops.Background))
+      assert %Ops.Resize{opaque_jpeg_padding?: true} = Enum.find(ops, &is_struct(&1, Ops.Resize))
+    end
+
     # Measured on developers.cloudflare.com, 2026-12-12: N is rounded to
     # a whole radius of a triangular kernel, and N / 2 is far too weak
     # for a small N.

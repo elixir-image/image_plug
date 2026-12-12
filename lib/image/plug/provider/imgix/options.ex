@@ -426,12 +426,17 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp pad_background(%{resize: %Ops.Resize{} = resize} = acc) do
     case pad_color(acc) do
       nil -> %{acc | resize: unpadded(resize)}
-      color -> %{acc | resize: Ops.Resize.put_background(resize, color)}
+      color -> %{acc | resize: padded(resize, color)}
     end
   end
 
   defp pad_background(acc) do
     acc
+  end
+
+  defp padded(resize, color) do
+    resize = Ops.Resize.put_background(resize, color)
+    %{resize | opaque_jpeg_padding?: Ops.Resize.pad?(resize)}
   end
 
   defp pad_color(%{fill_color: color}) when is_binary(color) do
@@ -668,7 +673,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
     with {:ok, color} <- imgix_color("bg", value) do
-      {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+      op = %Ops.Background{color: color, jpeg: :drop_opacity}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 

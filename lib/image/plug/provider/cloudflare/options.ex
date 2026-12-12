@@ -233,7 +233,16 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   # `background` also colours the padding of `fit=pad`, white without it.
   defp pad_background(acc) do
-    %{acc | resize: Ops.Resize.put_background(acc.resize, background_color(acc))}
+    resize = Ops.Resize.put_background(acc.resize, background_color(acc))
+    %{acc | resize: opaque_in_jpeg(resize)}
+  end
+
+  defp opaque_in_jpeg(nil) do
+    nil
+  end
+
+  defp opaque_in_jpeg(%Ops.Resize{} = resize) do
+    %{resize | opaque_jpeg_padding?: Ops.Resize.pad?(resize)}
   end
 
   defp background_color(acc) do
@@ -380,7 +389,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp apply_entry("background", value, acc, _strict?) when is_binary(value) and value != "" do
     with {:ok, color} <- valid_color("background", value) do
-      op = %Ops.Background{color: color}
+      op = %Ops.Background{color: color, jpeg: :opaque}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end

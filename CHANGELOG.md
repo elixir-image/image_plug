@@ -70,6 +70,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * A URL with many stages or layers, or a few costly effects on a transparent image, no longer ends the Erlang VM. The image is computed into memory every few steps, or refused with a 413 if it is over `:max_pixels`.
 
+* A translucent background colour leaves the image translucent instead of filling it with the opaque colour, also behind an overlay. A JPEG gets what each live CDN makes of it.
+
+* ImageKit `bg-` colours the corners of `rt-`, as on the live CDN. They were transparent, or white in a JPEG.
+
 * Cloudinary `e_grayscale` and ImageKit `e-grayscale` give the same grey as the live CDNs, and ImageKit's grey includes the border and the padding.
 
 * Cloudinary `b_` fills the corners that `a_` leaves around an opaque image before the effect of the component, as on the live CDN.

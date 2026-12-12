@@ -237,14 +237,27 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"green", "#5B5B5BFF"},
             {"00FF00", "#B6B6B6FF"},
             {"0000FF", "#121212FF"},
-            {"8040C0", "#565656FF"},
-            {"FF000050", "#36363680"}
+            {"8040C0", "#565656FF"}
           ] do
         assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^grey}, %Ops.Adjust{}]}} =
                  Options.parse("b-5_#{color},e-grayscale")
 
         assert {:ok, %Pipeline{ops: [%Ops.Resize{background: ^grey} | _]}} =
                  Options.parse("w-9,h-9,cm-pad_resize,bg-#{color},e-grayscale")
+      end
+    end
+
+    test "e-grayscale makes a translucent padding grey, but not a translucent fill" do
+      assert {:ok, %Pipeline{ops: [%Ops.Border{color: "#36363680"}, %Ops.Adjust{}]}} =
+               Options.parse("b-5_FF000050,e-grayscale")
+
+      for {options, color} <- [
+            {"w-9,h-9,cm-pad_resize,bg-FF000050,e-grayscale", "#36363680"},
+            {"rt-20,bg-FF000050,e-grayscale", "#36363680"},
+            {"w-9,bg-FF000050,e-grayscale", "#FF000080"}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert %Ops.Background{color: ^color} = List.last(ops)
       end
     end
 
@@ -670,6 +683,32 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       for {value, direction} <- [{"h", :horizontal}, {"v", :vertical}, {"h_v", :both}] do
         assert {:ok, %Pipeline{ops: [%Ops.Flip{direction: ^direction, before_resize: true}]}} =
                  Options.parse("fl-#{value}")
+      end
+    end
+
+    test "a translucent bg- is filled in once, at the end" do
+      for options <- ["bg-FF000050", "bg-FF000050,r-20", "rt-20,bg-FF000050,e-grayscale"] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert [%Ops.Background{jpeg: :blend}] = Enum.filter(ops, &is_struct(&1, Ops.Background))
+        assert %Ops.Background{} = List.last(ops)
+      end
+
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{background: :transparent} | _]}} =
+               Options.parse("w-9,h-9,cm-pad_resize,bg-FF000050")
+    end
+
+    test "bg- colours the corners of a rotation" do
+      for {options, white, color} <- [
+            {"rt-20", "white", nil},
+            {"rt-20,bg-FF0000", nil, "#FF0000"},
+            {"rt-20,bg-FF000050", nil, nil},
+            {"rt-20,w-9,bg-FF0000,e-grayscale", nil, "#FF0000"},
+            {"rt-20,bg-FF0000,e-grayscale", nil, "#363636FF"}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+
+        assert %Ops.Rotate{jpeg_corners: ^white, opaque_corners: ^color} =
+                 Enum.find(ops, &is_struct(&1, Ops.Rotate))
       end
     end
 

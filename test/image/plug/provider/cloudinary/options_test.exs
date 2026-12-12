@@ -631,6 +631,28 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
+    test "a translucent b_ loses its opacity in a JPEG, but for a padded resize" do
+      assert {:ok, %Pipeline{ops: [%Ops.Background{jpeg: :drop_opacity}]}} =
+               Options.parse("b_rgb:ff000080")
+
+      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_9,h_9,c_pad,b_rgb:ff000080")
+      assert %Ops.Background{jpeg: :blend} = Enum.find(ops, &is_struct(&1, Ops.Background))
+    end
+
+    test "a translucent border is drawn over b_" do
+      for {border, background, color} <- [
+            {"rgb:00ff0080", "rgb:ff000080", "#55aa00c0"},
+            {"rgb:00ff0080", "red", "#7f8000"},
+            {"rgb:00ff00", "rgb:ff000080", "#00ff00"},
+            {"transparent", "rgb:ff000000", "transparent"}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} =
+                 Options.parse("bo_9px_solid_#{border},b_#{background}")
+
+        assert %Ops.Border{color: ^color} = Enum.find(ops, &is_struct(&1, Ops.Border))
+      end
+    end
+
     test "fl_force_strip etc. are silently accepted" do
       assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_force_strip")
       assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_progressive")

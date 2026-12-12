@@ -43,7 +43,10 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   `:transparent`, or a colour in any form `Image.Pixel.to_pixel/2`
   accepts. A colour with transparency adds an alpha band to an image
   that has none. With `:clear_padding?`, as on ImageKit, `nil` is
-  transparent on an image that has an alpha band.
+  transparent on an image that has an alpha band. With
+  `:opaque_jpeg_padding?`, as on Cloudflare and imgix, a translucent colour is
+  opaque in JPEG output. Without it, the `:matte` of
+  `Image.Plug.Pipeline.Ops.Format` shows through.
 
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
@@ -121,6 +124,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           size_pct: nil | number(),
           background: nil | :transparent | String.t(),
           clear_padding?: boolean(),
+          opaque_jpeg_padding?: boolean(),
           rounding: :nearest | :down
         }
 
@@ -142,6 +146,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
             # The padding colour of the pad fits; `nil` is white.
             background: nil,
             clear_padding?: false,
+            opaque_jpeg_padding?: false,
             # How a side that follows from the aspect ratio becomes whole
             # pixels: Cloudflare rounds it down, the other CDNs to the nearest.
             rounding: :nearest

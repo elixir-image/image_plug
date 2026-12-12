@@ -230,8 +230,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Resize ----------
 
-  defp apply_op(%Ops.Resize{} = resize, image, _options) do
+  defp apply_op(%Ops.Resize{} = resize, image, options) do
     resize
+    |> jpeg_padding(options)
     |> in_pixels(image)
     |> do_resize(image)
   end
@@ -379,11 +380,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Background ----------
 
-  defp apply_op(%Ops.Background{color: color}, image, _options) do
+  defp apply_op(%Ops.Background{color: color, jpeg: jpeg}, image, options) do
     with {:ok, image} <- background_base(image, color) do
-      case Image.flatten(image, background: color) do
-        {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("background", reason)}
+      if jpeg?(options) do
+        fill_jpeg(image, color, jpeg)
+      else
+        fill_behind(image, color, "background")
       end
     end
   end
@@ -1025,14 +1027,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp maybe_layer_background(image, color) do
-    if Image.has_alpha?(image) do
-      case Image.flatten(image, background: color) do
-        {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("draw layer background", reason)}
-      end
-    else
-      {:ok, image}
-    end
+    fill_behind(image, color, "draw layer background")
   end
 
   defp maybe_layer_opacity(image, opacity) when opacity == 1.0 do
@@ -2047,6 +2042,105 @@ defmodule Image.Plug.Pipeline.Interpreter do
       in_color(image, color)
     else
       {:ok, image}
+    end
+  end
+
+  # A colour behind the transparent parts of an image. A translucent one leaves
+  # them translucent.
+  defp fill_behind(image, color, what) do
+    opacity = opacity(color)
+
+    cond do
+      opacity >= 1.0 or not Image.has_alpha?(image) -> flatten(image, color, what)
+      opacity <= 0.0 -> {:ok, image}
+      true -> lay_over(image, color, what)
+    end
+  end
+
+  defp flatten(image, color, what) do
+    case Image.flatten(image, background: color) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error(what, reason)}
+    end
+  end
+
+  defp lay_over(image, color, what) do
+    case compose_over(image, color) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error(what, reason)}
+    end
+  end
+
+  defp compose_over(image, color) do
+    with {:ok, fill} <- Image.new(image, color: color) do
+      Image.compose(fill, image)
+    end
+  end
+
+  # What a translucent colour becomes in a JPEG differs by CDN: see
+  # `Ops.Background`.
+  defp fill_jpeg(image, color, :blend) do
+    fill_behind(image, color, "background")
+  end
+
+  defp fill_jpeg(image, color, :opaque) do
+    flatten(image, color, "background")
+  end
+
+  defp fill_jpeg(image, color, :drop_opacity) do
+    if Image.has_alpha?(image) do
+      with {:ok, filled} <- fill_behind(image, color, "background") do
+        drop_opacity(filled, color)
+      end
+    else
+      {:ok, image}
+    end
+  end
+
+  # A pixel that is still clear has no colour of its own.
+  defp drop_opacity(filled, color) do
+    {colours, alpha} = Image.split_alpha(filled)
+
+    if opacity(color) > 0.0 do
+      {:ok, colours}
+    else
+      with {:ok, flat} <- flatten(filled, color, "background"),
+           {:ok, clear} <-
+             Vix.Vips.Operation.relational_const(alpha, :VIPS_OPERATION_RELATIONAL_EQUAL, [0.0]) do
+        Vix.Vips.Operation.ifthenelse(clear, flat, colours)
+      end
+    end
+  end
+
+  defp jpeg_padding(%Ops.Resize{opaque_jpeg_padding?: true, background: color} = resize, options)
+       when is_binary(color) do
+    if jpeg?(options) do
+      %{resize | background: opaque(color)}
+    else
+      resize
+    end
+  end
+
+  defp jpeg_padding(resize, _options) do
+    resize
+  end
+
+  defp jpeg?(options) do
+    Keyword.get(options, :output_format) in [:jpeg, :baseline_jpeg]
+  end
+
+  # A colour that is not one is opaque, and fails where it is used.
+  defp opacity(color) do
+    case Color.new(color) do
+      {:ok, %{alpha: alpha}} when is_number(alpha) -> alpha
+      _other -> 1.0
+    end
+  end
+
+  defp opaque(color) do
+    case Color.new(color) do
+      {:ok, parsed} -> Color.to_hex!(%{parsed | alpha: nil})
+      {:error, _reason} -> color
     end
   end
 
