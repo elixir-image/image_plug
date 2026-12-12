@@ -8,8 +8,7 @@ defmodule Image.Plug.RenderLimitsTest do
 
   # Serves `:path` sources from the fixtures. A `:url` source (a
   # `draw=` overlay) reports the process it was loaded in and then
-  # takes `:delay` milliseconds, which makes a render as slow as a test
-  # needs.
+  # takes `:delay` milliseconds, as a slow upstream would.
   defmodule SlowOverlayResolver do
     @behaviour Image.Plug.SourceResolver
 
@@ -26,6 +25,15 @@ defmodule Image.Plug.RenderLimitsTest do
       end
     end
 
+    def load(%Image.Plug.Source{kind: :path, ref: "/slow.jpg"}, options) do
+      Process.sleep(Keyword.fetch!(options, :delay))
+      {:error, Image.Plug.Error.new(:source_not_found, "no source")}
+    end
+
+    def load(%Image.Plug.Source{kind: :path, ref: "/raises.jpg"}, _options) do
+      raise "the resolver is broken"
+    end
+
     def load(%Image.Plug.Source{kind: :path} = source, options) do
       Image.Plug.SourceResolver.File.load(source, Keyword.take(options, [:root]))
     end
@@ -36,11 +44,16 @@ defmodule Image.Plug.RenderLimitsTest do
       {:error, Image.Plug.Error.new(:source_not_found, "no overlay")}
     end
 
-    # Identifies a source without loading it, so the slow load runs in
-    # the render task.
+    # Identifies a source without loading it, so the slow load runs only
+    # for a request that renders.
     @impl true
     def etag_seed(%Image.Plug.Source{kind: :path} = source, options) do
       Image.Plug.SourceResolver.File.etag_seed(source, Keyword.take(options, [:root]))
+    end
+
+    def etag_seed(%Image.Plug.Source{kind: :url, ref: "https://slow" <> _ = url}, options) do
+      Process.sleep(Keyword.fetch!(options, :delay))
+      {:ok, url}
     end
 
     def etag_seed(%Image.Plug.Source{kind: :url, ref: url}, _options) do
@@ -83,20 +96,50 @@ defmodule Image.Plug.RenderLimitsTest do
     |> List.first()
   end
 
-  test "renders outside the request process", %{renderer: renderer} do
+  test "loads outside the request process", %{renderer: renderer} do
     # A generous timeout: under load a short one can run out before
-    # the render starts, and this test is about where it runs.
+    # the load starts, and this test is about where it runs.
     call(slow_path(), renderer, request_timeout: 5_000, delay: 0)
 
-    assert_received {:overlay_loaded_in, render_process}
-    refute render_process == self()
+    assert_received {:overlay_loaded_in, load_process}
+    refute load_process == self()
   end
 
-  test "answers 504 when the render outlives :request_timeout", %{renderer: renderer} do
-    conn = call(slow_path(), renderer, request_timeout: 100, on_error: :fallback_to_source)
+  test "answers 504 when a load outlives :request_timeout", %{renderer: renderer} do
+    # Loading the overlay, identifying it, and loading the source.
+    slow_seed = URI.encode("url(https://slow.example.com/wm.png)", &URI.char_unreserved?/1)
 
-    assert conn.status == 504
-    assert error_tag(conn) == "request_timeout"
+    for path <- [
+          slow_path(),
+          "/cdn-cgi/image/draw=#{slow_seed},format=jpeg/sample.jpg",
+          "/cdn-cgi/image/width=50/slow.jpg"
+        ] do
+      started = System.monotonic_time(:millisecond)
+
+      conn =
+        call(path, renderer, delay: 5_000, request_timeout: 100, on_error: :fallback_to_source)
+
+      assert {path, conn.status, error_tag(conn)} == {path, 504, "request_timeout"}
+      assert System.monotonic_time(:millisecond) - started < 2_000
+    end
+  end
+
+  test "answers 504 when the source of an info document is slow", %{renderer: renderer} do
+    options = [
+      provider: Image.Plug.Provider.IIIF,
+      delay: 5_000,
+      request_timeout: 100
+    ]
+
+    conn = call("/iiif/3/slow.jpg/info.json", renderer, options)
+    assert {conn.status, error_tag(conn)} == {504, "request_timeout"}
+  end
+
+  test "answers a resolver that raises with a 500", %{renderer: renderer} do
+    conn = call("/cdn-cgi/image/width=50/raises.jpg", renderer, [])
+
+    assert {conn.status, error_tag(conn)} == {500, "internal"}
+    refute conn.resp_body =~ "broken"
   end
 
   test "answers an encode that fails with an error, not an empty image", %{renderer: renderer} do
@@ -109,13 +152,19 @@ defmodule Image.Plug.RenderLimitsTest do
     end
   end
 
-  test "frees the slot of a timed-out render", %{renderer: renderer} do
-    assert call(slow_path(), renderer, request_timeout: 100).status == 504
+  # The renderer has one slot.
+  test "a slow overlay does not hold back other renders", %{renderer: renderer} do
+    test = self()
 
-    conn =
-      call("/cdn-cgi/image/width=50,format=jpeg/sample.jpg", renderer, request_timeout: 5_000)
+    spawn_link(fn ->
+      resolver = {SlowOverlayResolver, root: @fixtures, test: test, delay: 60_000}
+      call(slow_path(), renderer, source_resolver: resolver, request_timeout: 60_000)
+    end)
 
-    assert conn.status == 200
+    assert_receive {:overlay_loaded_in, _process}, 5_000
+
+    path = "/cdn-cgi/image/width=50,format=jpeg/sample.jpg"
+    assert call(path, renderer, request_timeout: 5_000).status == 200
   end
 
   test "answers 503 with retry-after when no render slot frees in time", %{renderer: renderer} do

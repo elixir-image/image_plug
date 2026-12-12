@@ -219,7 +219,7 @@ defmodule Image.Plug do
     metadata = %{request_path: original_conn.request_path, provider: options.provider}
 
     # `:request_timeout` is a budget for the whole request, so the
-    # deadline is fixed here and every render takes what remains.
+    # deadline is fixed here and every load and render takes what remains.
     deadline = System.monotonic_time(:millisecond) + options.request_timeout
     conn = Plug.Conn.put_private(original_conn, :image_plug_deadline, deadline)
 
@@ -340,10 +340,9 @@ defmodule Image.Plug do
   defp run_render(conn, parsed, options) do
     with {:ok, pipeline, source} <- wrap(resolve(parsed, options)),
          {:ok, normalised} <- wrap(Pipeline.Normaliser.normalise(pipeline)),
-         {:ok, image, meta} <-
-           wrap(options.source_resolver.load(source, options.source_resolver_options)),
+         {:ok, image, meta} <- wrap(load_source(conn, source, options)),
          :ok <- wrap_unit(check_source_pixels(image, options.max_source_pixels)),
-         {:ok, layer_seeds} <- layer_seeds(normalised, image, meta, options) do
+         {:ok, layer_seeds} <- layer_seeds(conn, normalised, image, meta, options) do
       chosen_format = chosen_format(normalised, accept_header(conn), meta)
 
       cache =
@@ -357,15 +356,27 @@ defmodule Image.Plug do
     end
   end
 
+  # Every call to the resolver goes through `Renderer.load/2`, so that a
+  # slow upstream cannot hold the request past its `:request_timeout`.
+  defp load_source(conn, source, options) do
+    within_deadline(conn, options, fn ->
+      options.source_resolver.load(source, options.source_resolver_options)
+    end)
+  end
+
+  defp within_deadline(conn, options, fun) do
+    Renderer.load(fun, renderer: options.renderer, timeout: remaining_time(conn))
+  end
+
   # The `etag_seed` of each distinct overlay source the pipeline's `Draw`
   # layers name, so the ETag changes when an overlay does. The resolver's
-  # `etag_seed/2` identifies a source without decoding it, so the overlay
-  # pixels are still loaded inside the render task. A failure carries the
+  # `etag_seed/2` identifies a source without loading it, so the overlays
+  # are loaded only for a request that renders. A failure carries the
   # base image as context, as a failure inside the render does.
-  defp layer_seeds(normalised, image, meta, options) do
+  defp layer_seeds(conn, normalised, image, meta, options) do
     sources = layer_sources(normalised)
 
-    case collect_layer_seeds(sources, options, []) do
+    case load_layer_seeds(conn, sources, options) do
       {:ok, seeds} ->
         {:ok, seeds}
 
@@ -380,6 +391,14 @@ defmodule Image.Plug do
         uniq: true do
       source
     end
+  end
+
+  defp load_layer_seeds(_conn, [], _options) do
+    {:ok, []}
+  end
+
+  defp load_layer_seeds(conn, [_ | _] = sources, options) do
+    within_deadline(conn, options, fn -> collect_layer_seeds(sources, options, []) end)
   end
 
   defp collect_layer_seeds([], _options, seeds) do
@@ -470,8 +489,7 @@ defmodule Image.Plug do
   # `application/ld+json` per the IIIF spec. No transform happens —
   # the source bytes are not encoded into the response.
   defp run_info(conn, :iiif_image_info, source, options) do
-    with {:ok, image, _meta} <-
-           wrap(options.source_resolver.load(source, options.source_resolver_options)) do
+    with {:ok, image, _meta} <- wrap(load_source(conn, source, options)) do
       id = canonical_iiif_id(conn)
       doc = Image.Plug.Provider.IIIF.InfoJson.build(id, upright_dimensions(image))
       body = :json.encode(doc) |> IO.iodata_to_binary()
@@ -576,8 +594,14 @@ defmodule Image.Plug do
     do: "#{path}?#{q}"
 
   defp run_encode(conn, normalised, image, meta, options, cache) do
+    with {:ok, layers} <- load_layers(conn, layer_sources(normalised), options) do
+      run_encode(conn, normalised, image, layers, meta, options, cache)
+    end
+  end
+
+  defp run_encode(conn, normalised, image, layers, meta, options, cache) do
     interpreter_options = [
-      resolve_layer_source: layer_source_resolver(options),
+      resolve_layer_source: &Map.fetch!(layers, &1),
       max_pixels: options.max_pixels,
       output_format: chosen_format(normalised, accept_header(conn), meta)
     ]
@@ -658,13 +682,24 @@ defmodule Image.Plug do
   # nested `%Source{}`s using the same source resolver pipeline as
   # the base image. Returns `{:ok, %Vix.Vips.Image{}}` or
   # `{:error, _}`.
-  defp layer_source_resolver(options) do
-    fn source ->
-      with {:ok, image, _meta} <-
-             options.source_resolver.load(source, options.source_resolver_options),
-           :ok <- check_source_pixels(image, options.max_source_pixels) do
-        {:ok, image}
-      end
+  # Loads the overlays before the render takes a slot, so a slow upstream
+  # does not hold one. Each is kept with the result of its load, so an
+  # overlay that fails matters only if its layer is drawn.
+  defp load_layers(_conn, [], _options) do
+    {:ok, %{}}
+  end
+
+  defp load_layers(conn, [_ | _] = sources, options) do
+    within_deadline(conn, options, fn ->
+      {:ok, Map.new(sources, &{&1, load_layer(&1, options)})}
+    end)
+  end
+
+  defp load_layer(source, options) do
+    with {:ok, image, _meta} <-
+           options.source_resolver.load(source, options.source_resolver_options),
+         :ok <- check_source_pixels(image, options.max_source_pixels) do
+      {:ok, image}
     end
   end
 

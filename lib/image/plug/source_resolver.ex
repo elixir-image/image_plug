@@ -12,9 +12,14 @@ defmodule Image.Plug.SourceResolver do
   a configured set of per-kind resolvers.
 
   `c:load/2` is required. `c:etag_seed/2` is optional: it identifies a
-  source without decoding it, which `Image.Plug` uses for the overlays a
+  source without loading it, which `Image.Plug` uses for the overlays a
   `Draw` layer names. Implement it when `c:load/2` is slow; without it,
-  `etag_seed/3` loads the overlay in the connection process.
+  `etag_seed/3` loads the overlay to identify it.
+
+  `Image.Plug` calls a resolver in a task of its own, under
+  `Image.Plug.Renderer.load/2`, and kills the task when the request's
+  `:request_timeout` runs out. A resolver that raises gives a 500
+  (`:internal`) with the stack in the log.
 
   """
 
@@ -69,8 +74,8 @@ defmodule Image.Plug.SourceResolver do
   `source`, without decoding the image.
 
   `Image.Plug` calls this for each overlay a `Draw` layer names, so the
-  response ETag covers every overlay's identity while the overlay pixels
-  are still loaded inside the render task. It must apply the same checks
+  response ETag covers every overlay's identity, and the overlays
+  themselves are loaded only for a request that renders. It must apply the same checks
   as `c:load/2` and return the same seed. Optional: for a resolver that
   does not implement it, `etag_seed/3` calls `c:load/2` instead.
 

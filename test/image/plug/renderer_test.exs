@@ -86,6 +86,60 @@ defmodule Image.Plug.RendererTest do
     assert {:error, %Error{tag: :pipeline_failed}} = run(fn -> exit(:gone) end, renderer)
   end
 
+  describe "load/2" do
+    defp load(fun, renderer, timeout \\ 1_000) do
+      Renderer.load(fun, renderer: renderer, timeout: timeout)
+    end
+
+    test "returns what the function returns, from a task", %{renderer: renderer} do
+      assert {:loaded, pid} = load(fn -> {:loaded, self()} end, renderer)
+      refute pid == self()
+    end
+
+    @tag max_concurrency: 1
+    test "takes no slot", %{renderer: renderer} do
+      render = fn ->
+        {:ok, {:bytes, inspect(load(fn -> stats(renderer).active end, renderer))}, "a/b", []}
+      end
+
+      assert {:ok, {:bytes, "1"}, _type, _headers} = run(render, renderer)
+      assert load(fn -> stats(renderer).active end, renderer) == 0
+    end
+
+    test "kills a load that outlives the timeout, and leaves no message", %{renderer: renderer} do
+      test = self()
+
+      slow = fn ->
+        send(test, {:loading_in, self()})
+        Process.sleep(:infinity)
+      end
+
+      for timeout <- [100, 0, -5] do
+        assert {:error, %Error{tag: :request_timeout}} = load(slow, renderer, timeout)
+      end
+
+      assert_received {:loading_in, pid}
+      monitor = Process.monitor(pid)
+      assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}
+      assert load(fn -> :next end, renderer) == :next
+    end
+
+    test "reports a raise, a throw or an exit as :internal", %{renderer: renderer} do
+      capture_log(fn ->
+        for failing <- [fn -> raise "boom" end, fn -> throw(:boom) end, fn -> exit(:boom) end] do
+          assert {:error, %Error{tag: :internal, details: %{reason: reason}}} =
+                   load(failing, renderer)
+
+          assert reason =~ "boom"
+        end
+      end)
+    end
+
+    test "returns :internal when the renderer is not running" do
+      assert {:error, %Error{tag: :internal}} = load(fn -> :ok end, :no_such_renderer)
+    end
+  end
+
   test "times out a slow render with :request_timeout and frees its slot", %{renderer: renderer} do
     slow = fn ->
       Process.sleep(500)

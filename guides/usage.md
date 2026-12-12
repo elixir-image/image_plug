@@ -196,7 +196,7 @@ Streams from `http(s)://` URLs via `Image.from_req_stream_with_response/2`. Requ
 
 * `:allowed_hosts` (required) — list of hostnames, or `:any` to disable the allow-list. It applies to every redirect too, so list the hosts an allowed host redirects to.
 
-* `:timeout` — milliseconds between chunks, and for an overlay's `HEAD` (default 5000).
+* `:timeout` — milliseconds to wait for a connection, for the response and between chunks (default 5000). An upstream that takes longer, or that answers with an error, is a 502 at once, without retries.
 
 * The `etag_seed` is the URL with the upstream `ETag`, or with `Last-Modified` when there is no `ETag`, so a changed upstream image gets a new ETag. An upstream that sends neither is identified by its URL alone.
 
@@ -434,7 +434,7 @@ Practical consequence: the same `image_components` markup can target either an `
 
 * **Size refusals are always a status response.** `output_too_large` and `source_too_large` answer 413 even under `:fallback_to_source` and `:render_error_image`, which would otherwise answer 200 and, for the fallback, re-encode the source on every refused request.
 
-* **`request_timeout`**. Default 10 s budget per request, covering the wait for a render slot, the render and the streaming of the body; a request still waiting gets a 503 and a render still running a 504. A response still streaming is aborted, so a client needs to be able to download an image within the budget. Lower for public APIs; raise for batch jobs and slow clients.
+* **`request_timeout`**. Default 10 s budget per request, covering the load of the source and any overlays, the wait for a render slot, the render and the streaming of the body; a request still waiting for a slot gets a 503, and a load or a render still running a 504. A response still streaming is aborted, so a client needs to be able to download an image within the budget. Lower for public APIs; raise for batch jobs and slow clients.
 
 * **`max_concurrency`**. Renders run in tasks under `Image.Plug.Renderer`, at most `config :image_plug, max_concurrency: n` at once (default: the number of schedulers). Lower it if memory is tight.
 

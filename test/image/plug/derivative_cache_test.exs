@@ -2,6 +2,8 @@ defmodule Image.Plug.DerivativeCacheTest do
   use ExUnit.Case, async: true
   import Plug.Test
 
+  alias Image.Plug.Renderer
+
   @fixtures Path.expand("../../fixtures/images", __DIR__)
 
   @moduletag :tmp_dir
@@ -71,6 +73,20 @@ defmodule Image.Plug.DerivativeCacheTest do
     |> Image.Plug.call(options)
   end
 
+  # A renderer that loads sources and never renders: the test holds its
+  # only slot, so a render gets a 503.
+  defp full_renderer do
+    name = :"full_renderer_#{System.unique_integer([:positive])}"
+    start_supervised!({Renderer, name: name, max_concurrency: 1})
+
+    :granted =
+      name
+      |> Renderer.limiter()
+      |> Renderer.Limiter.acquire()
+
+    name
+  end
+
   defp header(conn, name) do
     conn
     |> Plug.Conn.get_resp_header(name)
@@ -125,9 +141,8 @@ defmodule Image.Plug.DerivativeCacheTest do
     assert header(miss, "x-image-plug-cache") == "miss"
     await_entries(context.cache_dir, 1)
 
-    # A renderer that is not running would fail any render, so a 200
-    # here shows the hit did not touch libvips.
-    hit = call(@path, context, renderer: :not_running)
+    # A 200 here shows that the hit was not rendered.
+    hit = call(@path, context, renderer: full_renderer())
 
     assert hit.status == 200
     assert header(hit, "x-image-plug-cache") == "hit"
@@ -176,7 +191,7 @@ defmodule Image.Plug.DerivativeCacheTest do
     key = key_for(@path, :webp, context, [])
     seed(key, "stored body", context)
 
-    conn = call(@path, context, renderer: :not_running)
+    conn = call(@path, context, renderer: full_renderer())
 
     assert header(conn, "x-image-plug-cache") == "hit"
     assert header(conn, "etag") == ~s("#{key}")

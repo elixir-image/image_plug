@@ -20,7 +20,7 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   `c:Image.Plug.SourceResolver.etag_seed/2`, which identifies a `draw`
   overlay without decoding it, takes the same headers from a `HEAD`
-  request with no retries. If the `HEAD` fails or is refused (an S3
+  request. If the `HEAD` fails or is refused (an S3
   presigned `GET` URL refuses `HEAD`, for example), it falls back to
   the URL alone, and any real fetch error is reported by the `GET`.
 
@@ -41,8 +41,11 @@ defmodule Image.Plug.SourceResolver.HTTP do
     source in any other format is refused with
     `:unsupported_source_format` before its pixels are decoded.
 
-  * `:timeout` — milliseconds to wait between chunks, and for the
-    response to an overlay's `HEAD`. Defaults to `5_000`.
+  * `:timeout` — milliseconds to wait for a connection, for the
+    response, and for each chunk of the body. Defaults to `5_000`. An
+    upstream that takes longer, or that answers with an error, is
+    `:source_fetch_error` (502) without another try. However slowly the
+    body arrives, the plug's `:request_timeout` ends the request.
 
   ### Limitations
 
@@ -79,7 +82,8 @@ defmodule Image.Plug.SourceResolver.HTTP do
   @compile {:no_warn_undefined,
             [
               {Image, :from_req_stream_with_response, 2},
-              {Req, :head, 2},
+              {Req, :head, 1},
+              {Req, :merge, 2},
               {Req, :new, 1},
               {Req.Request, :append_request_steps, 2},
               {Req.Request, :halt, 2},
@@ -152,14 +156,52 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   # A request that checks its URL as its last step. Req runs the steps
   # again for each redirect it follows, so no hop is fetched unchecked.
+  #
+  # Req would retry a failed request three times, over seven seconds or
+  # more, while the client waits. Only a connection the upstream closed
+  # is tried again, once: a pooled connection can have been closed while
+  # it was idle.
   defp request(url, options) do
     allowed_hosts = Keyword.fetch!(options, :allowed_hosts)
+    timeout = Keyword.get(options, :timeout, @default_timeout)
 
-    [url: url]
+    [
+      url: url,
+      receive_timeout: timeout,
+      retry: &retry?/2,
+      max_retries: 1,
+      retry_delay: 0,
+      retry_log_level: false
+    ]
     |> Req.new()
+    |> put_connect_timeout(timeout)
     |> Req.Request.append_request_steps(
       image_plug_allowed_url: fn request -> check_request(request, allowed_hosts) end
     )
+  end
+
+  defp retry?(_request, %{__struct__: Req.TransportError, reason: :closed}) do
+    true
+  end
+
+  defp retry?(_request, _response_or_exception) do
+    false
+  end
+
+  # Req refuses `:connect_options` beside a `:finch` pool, which a host
+  # can have set for every request with `Req.default_options/1`. The pool
+  # then has its own connect timeout.
+  defp put_connect_timeout(%{options: %{finch: _pool}} = request, _timeout) do
+    request
+  end
+
+  defp put_connect_timeout(%{options: options} = request, timeout) do
+    connect_options =
+      options
+      |> Map.get(:connect_options, [])
+      |> Keyword.put_new(:timeout, timeout)
+
+    Req.merge(request, connect_options: connect_options)
   end
 
   defp check_request(request, allowed_hosts) do
@@ -243,14 +285,11 @@ defmodule Image.Plug.SourceResolver.HTTP do
   end
 
   # A `HEAD` that fails or is refused yields no validators, so the seed
-  # falls back to the URL. No retries: this runs in the connection
-  # process, outside the render's `:request_timeout`.
+  # falls back to the URL.
   defp head(url, options) do
-    timeout = Keyword.get(options, :timeout, @default_timeout)
-
     url
     |> request(options)
-    |> Req.head(receive_timeout: timeout, retry: false)
+    |> Req.head()
     |> successful_response()
   rescue
     # Finch raises when no pooled connection frees up in time, and exits

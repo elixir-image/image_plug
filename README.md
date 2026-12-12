@@ -139,7 +139,7 @@ Bodies use the canonical JSON shape `{"name": ..., "options": ..., "metadata": {
 | `:on_error` | `:auto` | `:auto` \| `:render_error_image` \| `:fallback_to_source` \| `:status_text` \| `:raise` \| `{:status, code}`. See "Error policy" below. |
 | `:max_pixels` | `25_000_000` | Largest image a resize, pad, border, rotation or overlay may produce; larger requests get a 413. |
 | `:max_source_pixels` | `250_000_000` | Largest source image that will be decoded; larger sources get a 413. |
-| `:request_timeout` | `10_000` | Budget in ms for waiting for a render slot, rendering and streaming; 503 if still waiting, 504 if still rendering. A response still streaming is aborted, so a client or cache sees it as failed, not as a complete image. |
+| `:request_timeout` | `10_000` | Budget in ms for loading the source, waiting for a render slot, rendering and streaming; 503 if still waiting for a slot, 504 if still loading or rendering. A response still streaming is aborted, so a client or cache sees it as failed, not as a complete image. |
 | `:renderer` | `Image.Plug.Renderer` | The `Image.Plug.Renderer` that runs this mount's renders. |
 | `:derivative_cache` | `nil` | `{module, opts}` for an `Image.Plug.DerivativeCache` that answers repeat requests without libvips. |
 | `:telemetry_prefix` | `[:image_plug]` | Atom list prepended to telemetry event names. |
@@ -149,7 +149,7 @@ The provider's own options (passed in the `{module, opts}` tuple) include the mo
 
 ## Rendering and supervision
 
-libvips work (the pipeline, the encode and the streaming of the body) runs in a task under `Image.Plug.Renderer`, never in the connection process, and at most `:max_concurrency` renders run at once; the rest queue for a slot within their `:request_timeout`. The `:image_plug` application starts the renderer for you:
+libvips work (the pipeline, the encode and the streaming of the body) runs in a task under `Image.Plug.Renderer`, never in the connection process, and at most `:max_concurrency` renders run at once; the rest queue for a slot within their `:request_timeout`. Sources are loaded in tasks of their own that take no slot, so a slow upstream does not hold back renders. The `:image_plug` application starts the renderer for you:
 
 ```elixir
 # config/config.exs — optional; defaults to System.schedulers_online()

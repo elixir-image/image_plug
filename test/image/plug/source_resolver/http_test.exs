@@ -180,6 +180,71 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
              HTTP.load(source, allowed_hosts: :any)
   end
 
+  describe "an upstream that fails" do
+    test "is asked once when it answers with an error", %{bypass: bypass, port: port} do
+      for status <- [404, 429, 500, 503] do
+        Bypass.expect_once(bypass, "GET", "/#{status}.jpg", fn conn ->
+          Plug.Conn.resp(conn, status, "")
+        end)
+
+        {:ok, source} = Source.url("http://localhost:#{port}/#{status}.jpg")
+
+        assert {:error, %Error{tag: :source_fetch_error}} =
+                 HTTP.load(source, allowed_hosts: ["localhost"])
+      end
+    end
+
+    test "is given :timeout to answer" do
+      # The system completes the connection, and nothing ever answers.
+      {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false])
+      {:ok, port} = :inet.port(socket)
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+      started = System.monotonic_time(:millisecond)
+
+      assert {:error, %Error{tag: :source_fetch_error}} =
+               HTTP.load(source, allowed_hosts: ["localhost"], timeout: 100)
+
+      assert {:ok, seed} = HTTP.etag_seed(source, allowed_hosts: ["localhost"], timeout: 100)
+      assert is_binary(seed)
+      assert System.monotonic_time(:millisecond) - started < 2_000
+    end
+
+    test "is asked again, once, when it closes the connection" do
+      {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false])
+      {:ok, port} = :inet.port(socket)
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+      test = self()
+
+      serve = fn answers ->
+        spawn_link(fn ->
+          for answer <- answers do
+            {:ok, connection} = :gen_tcp.accept(socket)
+            {:ok, _request} = :gen_tcp.recv(connection, 0)
+            send(test, :asked)
+            :ok = :gen_tcp.send(connection, answer)
+            :gen_tcp.close(connection)
+          end
+        end)
+      end
+
+      bytes = File.read!(@fixture)
+      headers = "HTTP/1.1 200 OK\r\ncontent-length: #{byte_size(bytes)}\r\n\r\n"
+      serve.(["", headers <> bytes])
+      assert {:ok, _image, _meta} = HTTP.load(source, allowed_hosts: ["localhost"])
+      assert_received :asked
+      assert_received :asked
+
+      serve.(["", "", headers <> bytes])
+
+      assert {:error, %Error{tag: :source_fetch_error}} =
+               HTTP.load(source, allowed_hosts: ["localhost"])
+
+      assert_received :asked
+      assert_received :asked
+      refute_received :asked
+    end
+  end
+
   defp serve(bypass, method, headers) do
     bytes = File.read!(@fixture)
 
@@ -360,6 +425,36 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
 
       assert {:ok, _image, %{content_type: "image/svg+xml"}} =
                HTTP.load(source, allowed_hosts: ["localhost"], allowed_formats: [:svg])
+    end
+  end
+end
+
+defmodule Image.Plug.SourceResolver.HTTPDefaultOptionsTest do
+  # Sets Req's default options, which every request shares.
+  use ExUnit.Case, async: false
+
+  alias Image.Plug.Source
+  alias Image.Plug.SourceResolver.HTTP
+
+  @fixture Path.expand("../../../fixtures/images/sample.jpg", __DIR__)
+
+  setup do
+    defaults = Req.default_options()
+    on_exit(fn -> Req.default_options(defaults) end)
+  end
+
+  test "works beside a host's own Finch pool or connect options" do
+    bypass = Bypass.open()
+    bytes = File.read!(@fixture)
+    Bypass.expect(bypass, &Plug.Conn.resp(&1, 200, bytes))
+    start_supervised!({Finch, name: __MODULE__.Finch})
+    {:ok, source} = Source.url("http://localhost:#{bypass.port}/sample.jpg")
+
+    for defaults <- [[finch: [name: __MODULE__.Finch]], [connect_options: [timeout: 2_000]]] do
+      Req.default_options(defaults)
+
+      assert {:ok, _image, _meta} = HTTP.load(source, allowed_hosts: ["localhost"])
+      assert {:ok, _seed} = HTTP.etag_seed(source, allowed_hosts: ["localhost"])
     end
   end
 end

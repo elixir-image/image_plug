@@ -12,8 +12,8 @@ defmodule Image.Plug.Renderer do
   before the next is produced, so the response still streams and a
   slow client cannot make the task buffer the whole image.
 
-  The request's `:request_timeout` covers waiting for a slot,
-  rendering, and streaming the body:
+  The request's `:request_timeout` covers loading the source, waiting
+  for a slot, rendering, and streaming the body:
 
   * a request still waiting when the time runs out gets a 503
     (`:overloaded`) with a `retry-after` header.
@@ -30,6 +30,12 @@ defmodule Image.Plug.Renderer do
   crashing the connection process, and so is an encode that fails before
   its first byte. One that fails later cuts the body short. A client that
   disconnects ends its task at the next chunk.
+
+  ### Loading sources
+
+  `Image.Plug` also hands every call to its source resolver to `load/2`,
+  which runs it in a task under the same deadline. A load takes no slot,
+  so requests waiting for a slow upstream do not hold back renders.
 
   ### Supervision
 
@@ -240,6 +246,93 @@ defmodule Image.Plug.Renderer do
       task = %{pid: pid, monitor: Process.monitor(pid), tag: tag, deadline: deadline}
       await(task, timeout, :starting)
     end
+  end
+
+  @doc """
+  Runs a function that loads a source in a task under a renderer, within
+  a deadline and without taking a render slot.
+
+  ### Arguments
+
+  * `fun` is a zero-arity function. It runs in the task, not in the
+    caller.
+
+  * `options` is a keyword list.
+
+  ### Options
+
+  * `:timeout` (required) — milliseconds the caller allows. The task is
+    killed when they run out.
+
+  * `:renderer` — the renderer's name. Defaults to
+    `Image.Plug.Renderer`.
+
+  ### Returns
+
+  * whatever `fun` returns, or
+
+  * `{:error, %Image.Plug.Error{}}` — `:request_timeout` when `fun` did
+    not return in time, or `:internal` when it raised or exited, or when
+    the renderer is not running.
+
+  ### Examples
+
+      iex> {:ok, _} = Image.Plug.Renderer.start_link(name: :doc_load)
+      iex> Image.Plug.Renderer.load(fn -> {:ok, :source} end, renderer: :doc_load, timeout: 1_000)
+      {:ok, :source}
+      iex> {:error, error} =
+      ...>   Image.Plug.Renderer.load(fn -> Process.sleep(:infinity) end,
+      ...>     renderer: :doc_load,
+      ...>     timeout: 10
+      ...>   )
+      iex> error.tag
+      :request_timeout
+
+  """
+  @spec load((-> loaded), keyword()) :: loaded | {:error, Error.t()} when loaded: term()
+  def load(fun, options) when is_function(fun, 0) and is_list(options) do
+    renderer = Keyword.get(options, :renderer, @default_name)
+    timeout = Keyword.fetch!(options, :timeout)
+
+    tag = make_ref()
+    caller = self()
+    work = fn -> send(caller, {tag, {:loaded, load_in_task(fun)}}) end
+
+    with {:ok, task_supervisor} <- running(renderer),
+         {:ok, pid} <- start_task(task_supervisor, work) do
+      await_load(%{pid: pid, monitor: Process.monitor(pid), tag: tag}, timeout)
+    end
+  end
+
+  defp await_load(%{tag: tag, monitor: monitor} = task, timeout) do
+    receive do
+      {^tag, {:loaded, result}} ->
+        release(task)
+        result
+
+      {:DOWN, ^monitor, :process, _pid, reason} ->
+        {:error, load_failed(Exception.format_exit(reason))}
+    after
+      max(timeout, 0) ->
+        stop(task)
+
+        {:error,
+         Error.new(:request_timeout, "the source did not load within the request timeout",
+           details: %{timeout: timeout}
+         )}
+    end
+  end
+
+  # A resolver is the host's code, so a raise in it becomes an error
+  # response. The stack goes to the log with the details of the error.
+  defp load_in_task(fun) do
+    fun.()
+  rescue
+    exception -> {:error, load_failed(Exception.format(:error, exception, __STACKTRACE__))}
+  end
+
+  defp load_failed(reason) do
+    Error.new(:internal, "the source resolver failed", details: %{reason: reason})
   end
 
   # A request that spent its whole timeout before the render (fetching

@@ -108,7 +108,7 @@ A request to `/img/cdn-cgi/image/width=600/https%3A%2F%2Fassets.example.com%2Fca
 
 * `:allowed_formats` — as for the file resolver: the source formats that will be decoded, defaulting to JPEG, PNG, WebP, AVIF, HEIF and GIF. The body streams straight into libvips, so the format is checked against the loader libvips picked, after the header is read and before any pixels are decoded.
 
-* `:timeout` — milliseconds to wait between chunks. Defaults to `5_000`.
+* `:timeout` — milliseconds to wait for a connection, for the response, and for each chunk of the body. Defaults to `5_000`. An upstream that takes longer, or that answers with an error, is a 502 (`:source_fetch_error`) without another try. The plug's `:request_timeout` bounds the whole load.
 
 The HTTP resolver depends on `:req` (a transitive dep of `image`); add it to your application's deps if it is not already present.
 
@@ -146,7 +146,9 @@ The `Image.Plug.SourceResolver` behaviour has one required callback and one opti
             {:ok, binary()} | {:error, Image.Plug.Error.t()}
 ```
 
-`etag_seed/2` returns the `:etag_seed` that `load/2` would put in its meta, without decoding the image. `Image.Plug` calls it for each overlay a `draw` names, so the response ETag covers the overlay's identity while the overlay itself is still loaded inside the render task, under `:request_timeout` and `:max_concurrency`. A resolver without it is asked to `load/2` each overlay in the connection process instead, so implement it when `load/2` is slow (a network fetch, say).
+`etag_seed/2` returns the `:etag_seed` that `load/2` would put in its meta, without loading the image. `Image.Plug` calls it for each overlay a `draw` names, so the response ETag covers the overlay's identity, and the overlay itself is loaded only for a request that renders. A resolver without it is asked to `load/2` each overlay to identify it, on every request, so implement it when `load/2` is slow (a network fetch, say).
+
+Both run in a task, not in the connection process, and the task is killed when the request's `:request_timeout` runs out. A resolver that raises gives a 500 (`:internal`), with the stack in the log.
 
 `meta()` is a small map used by the `Image.Plug.Cache` layer to build response cache headers (`ETag`, `Last-Modified`, `Cache-Control`, `Content-Type`) and to fingerprint responses. The minimum required fields are:
 

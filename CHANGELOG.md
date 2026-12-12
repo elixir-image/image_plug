@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* `Image.Plug.Renderer.load/2` runs a source load in a task, within a deadline and without a render slot.
+
 * `Image.Plug.SourceFormat.ensure_readable/1` checks that an opened image can be decoded, and `SourceResolver.File` takes `:fail_on` to set how damaged a source may be.
 
 * `Image.Plug.Pipeline.Ops.Resize` takes sides relative to the image (`{:relative, fraction, :nearest | :down}`), a side as a ratio of the other, and a decimal `:dpr`.
@@ -43,6 +45,12 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* `:request_timeout` covers loading the source and overlays, which could hold a request for over a minute. Overlays load before a render takes its slot, so a slow upstream no longer holds one.
+
+* `SourceResolver.HTTP` applies `:timeout` to connecting and to the response, and no longer retries a failed upstream: a 500 is a 502 at once, not after seven seconds.
+
+* A source resolver that raises or exits gets a 500 (`:internal`) and a logged stack, where it raised out of the plug.
 
 * A JPEG, PNG or GIF file that is cut short gets a 415 rather than a cacheable 200 with part of the picture missing, and so does a request that draws one as an overlay.
 

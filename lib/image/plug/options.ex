@@ -107,10 +107,10 @@ defmodule Image.Plug.Options do
     bombs.
 
   * `:request_timeout` — the budget for each request, in
-    milliseconds, covering waiting for a render slot, rendering and
-    streaming the body. A request still waiting for a slot when it
-    runs out gets a 503 (`:overloaded`); a render still running gets
-    a 504 (`:request_timeout`); a body still streaming is cut short and
+    milliseconds, covering loading the source and any overlays, waiting
+    for a render slot, rendering and streaming the body. A request still
+    waiting for a slot when it runs out gets a 503 (`:overloaded`); a
+    load or a render still running gets a 504 (`:request_timeout`); a body still streaming is cut short and
     the response aborted, as `Image.Plug.IncompleteResponseError`
     describes. See `Image.Plug.Renderer`. Defaults to `10_000`.
 
