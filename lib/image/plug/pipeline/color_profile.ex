@@ -9,6 +9,7 @@ defmodule Image.Plug.Pipeline.ColorProfile do
 
   * **`:srgb`** — the image is converted to sRGB, so the response needs no
     profile, and has none unless `:metadata` is `:keep`. This is the default.
+    An overlay is converted too, before its own ops and background.
 
   * **`:keep`** — an RGB image stays in its own colours. `Image` writes its
     profile with it whatever the metadata setting is, as the image would be

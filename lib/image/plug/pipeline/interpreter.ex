@@ -108,7 +108,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
          {:ok, prepared} <- prepare_profile(upright, output.color_profile) do
       rest
       |> Enum.flat_map(&split_layers/1)
-      |> run_ops(prepared, options)
+      |> run_ops(prepared, Keyword.put(options, :color_profile, output.color_profile))
     end
   end
 
@@ -181,10 +181,66 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     with {:ok, op} <- upscale_policy(op, image),
          :ok <- check_projected(projected_dimensions(op, image), max_pixels, op),
-         {:ok, result} <- apply_op(op, image, options),
+         {:ok, result} <- apply_op_in_values(op, image, options),
          :ok <- check_growth(image, result, max_pixels, op) do
       {:ok, result}
     end
+  end
+
+  # `Image` takes a colour as sRGB and converts it to the profile of the image.
+  # A CDN that keeps the profile writes it as it is, and compares it so.
+  defp apply_op_in_values(op, image, options) do
+    if takes_color?(op) do
+      in_values(image, &apply_op(op, &1, options))
+    else
+      apply_op(op, image, options)
+    end
+  end
+
+  # White, black and transparent are the same in every profile.
+  defp takes_color?(%Ops.Resize{background: color}) do
+    is_binary(color)
+  end
+
+  defp takes_color?(%Ops.Rotate{opaque_corners: color}) do
+    is_binary(color)
+  end
+
+  defp takes_color?(%Ops.Trim{color: color}) do
+    not is_nil(color)
+  end
+
+  defp takes_color?(%Ops.DropShadow{color: color}) do
+    color != [0, 0, 0]
+  end
+
+  # A shift works in sRGB, so it converts the image first.
+  defp takes_color?(%Ops.ReplaceColor{method: method}) do
+    method != :shift
+  end
+
+  defp takes_color?(%module{}) do
+    module in [Ops.Background, Ops.Border, Ops.Tint]
+  end
+
+  # Runs `function` on the image with its values taken as sRGB, and puts its
+  # profile back on the result. No pixel changes on the way.
+  defp in_values(image, function) do
+    case ColorProfile.assume_srgb(image) do
+      {:ok, ^image} -> function.(image)
+      {:ok, assumed} -> with_profile_of(image, function.(assumed))
+      {:error, reason} -> {:error, op_error("color profile", reason)}
+    end
+  end
+
+  defp with_profile_of(image, {:ok, result}) do
+    with {:ok, profile} <- color_converted(Image.ICCProfile.embedded(image), "color profile") do
+      color_converted(Image.ICCProfile.put(result, profile), "color profile")
+    end
+  end
+
+  defp with_profile_of(_image, error) do
+    error
   end
 
   # A Resize with `upscale?: false` (IIIF sizes without `^`) never
@@ -824,7 +880,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp draw_layer(base, layer, resolver, options) do
     with {:ok, overlay} <- resolve_layer(resolver, layer.source),
-         {:ok, overlay} <- prepare_profile(overlay, :keep),
+         {:ok, overlay} <- prepare_profile(overlay, Keyword.fetch!(options, :color_profile)),
          {:ok, overlay} <- run_layer_ops(overlay, layer.ops, options),
          {:ok, shaped} <- shape_layer(overlay, layer, options),
          {:ok, tiled, position} <- tile_layer(base, shaped, layer),
@@ -839,7 +895,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     with :ok <- check_projected(layer_dimensions(overlay, layer), max_pixels, layer),
          {:ok, sized} <- size_layer(overlay, layer),
          {:ok, rotated} <- maybe_rotate_layer(sized, layer.rotate),
-         {:ok, backed} <- maybe_layer_background(rotated, layer.background) do
+         {:ok, backed} <- in_values(rotated, &maybe_layer_background(&1, layer.background)) do
       maybe_layer_opacity(backed, layer.opacity)
     end
   end
@@ -852,7 +908,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp run_layer_ops(overlay, ops, options) do
-    pipeline = %Pipeline{ops: ops, output: %Ops.Format{color_profile: :keep}}
+    mode = Keyword.fetch!(options, :color_profile)
+    pipeline = %Pipeline{ops: ops, output: %Ops.Format{color_profile: mode}}
 
     with {:ok, transformed} <- execute(pipeline, overlay, Keyword.delete(options, :output_format)) do
       Chain.restart(transformed, Keyword.take(options, [:max_pixels]))

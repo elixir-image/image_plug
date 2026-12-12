@@ -192,6 +192,63 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
       assert @red == Enum.take(Image.get_pixel!(result, 5, 5), 3)
     end
 
+    # Runs `op` and returns the values of the result, as bytes.
+    defp values(op, image, mode, layer \\ nil) do
+      pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: mode}}
+      options = [resolve_layer_source: fn :layer -> {:ok, layer} end]
+
+      assert {:ok, result} = Interpreter.execute(pipeline, image, options)
+      assert {:ok, binary} = Vimage.write_to_binary(result)
+      {Image.shape(result), binary}
+    end
+
+    defp color_ops do
+      for color <- ["#c83214", "#c8321480"],
+          op <- [
+            %Ops.Background{color: color},
+            %Ops.Background{color: color, jpeg: :drop_opacity},
+            %Ops.Border{color: color, top: 2, right: 2, bottom: 2, left: 2},
+            %Ops.Border{color: color, top: 2, right: 2, bottom: 2, left: 2, placement: :inside},
+            %Ops.Border{color: color, top: 2, right: 2, bottom: 2, left: 2, radius: 6},
+            %Ops.Resize{width: 40, height: 20, fit: :pad, background: color},
+            %Ops.Rotate{angle: 20, opaque_corners: color},
+            %Ops.ReplaceColor{from: "#b83f24", to: color},
+            %Ops.Tint{color: @red},
+            %Ops.DropShadow{color: @red, sigma: 1.0, dx: 1, dy: 1}
+          ] do
+        op
+      end
+    end
+
+    test "gives the values that it would without a profile, whatever writes the colour" do
+      for image <- [wide(@red), wide(@red ++ [128])], op <- color_ops() do
+        assert values(op, image, :keep) == values(op, without_field(image), :keep), inspect(op)
+      end
+    end
+
+    test "compares a colour to trim with the values of the image" do
+      {:ok, framed} =
+        10
+        |> Image.new!(10, color: :white)
+        |> Image.embed(20, 20, background: @red)
+
+      {:ok, profile} = ICCProfile.embedded(wide(@red))
+      op = %Ops.Trim{mode: :border, color: @red, threshold: 5}
+      assert {{10, 10, 3}, _binary} = values(op, with_field(framed, profile), :keep)
+    end
+
+    test "draws a layer as if it were in sRGB already, unless profiles are kept" do
+      overlay = wide(@red ++ [128])
+      {:ok, converted} = ColorProfile.prepare(overlay, :srgb)
+      base = Image.new!(20, 20, color: :white)
+
+      for ops <- [[], [%Ops.Background{color: "#1432c8"}], [%Ops.Adjust{saturation: 0.5}]] do
+        layer = %Ops.Draw.Layer{source: :layer, ops: ops, background: "#14c83280"}
+        op = %Ops.Draw{layers: [layer]}
+        assert values(op, base, :srgb, overlay) == values(op, base, :srgb, converted)
+      end
+    end
+
     test "draws a layer in its own colours, one with ops too" do
       resolve = fn :layer -> {:ok, Image.new!(5, 5, color: @red)} end
 

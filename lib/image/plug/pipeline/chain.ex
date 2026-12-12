@@ -39,10 +39,10 @@ defmodule Image.Plug.Pipeline.Chain do
   # see `cost/2`.
   @costs %{
     Ops.Background => 0.03,
-    Ops.Border => 0.13,
+    Ops.Border => 0.15,
     Ops.Colorspace => 0.06,
     Ops.Crop => 0.03,
-    Ops.Draw => 0.06,
+    Ops.Draw => 0.07,
     Ops.DropShadow => 0.06,
     Ops.Equalize => 0.08,
     Ops.Fade => 0.08,

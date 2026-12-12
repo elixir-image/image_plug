@@ -18,6 +18,11 @@ defmodule Image.Plug.Pipeline.ChainTest do
     Image.write!(image, Path.join(root, "p." <> extension))
   end
 
+  # A photo that keeps its colour profile takes more steps for a colour.
+  wide = Image.new!(300, 200, color: [90, 120, 60])
+  {:ok, wide} = Image.to_colorspace(wide, :p3, [])
+  Image.write!(wide, Path.join(root, "wide.png"))
+
   for {provider, url} <- urls do
     options =
       Image.Plug.init(
@@ -133,6 +138,8 @@ defmodule Image.Plug.Pipeline.ChainTest do
          "/d/image/upload/#{repeat("e_replace_color:804020", "/")}/p.jpg"},
         {Image.Plug.Provider.Cloudinary,
          "/d/image/upload/#{repeat("e_replace_color:5a7840:50:5a783c", "/")}/p.png"},
+        {Image.Plug.Provider.Cloudinary,
+         "/d/image/upload/#{repeat("bo_1px_solid_rgb:ff000080/r_20,b_red", "/")}/wide.png"},
         # Four ordinary effects on a transparent image ended the VM on Linux.
         {Image.Plug.Provider.Cloudflare,
          "/cdn-cgi/image/saturation=1.2,blur=2,sharpen=2,width=300/p.png"}
