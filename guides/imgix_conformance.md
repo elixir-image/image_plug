@@ -10,7 +10,7 @@ The reference is [imgix's published rendering API](https://docs.imgix.com/en/lat
 | --- | --- | --- | --- |
 | `<host>/<source-path>?<options>` (web folder) | ✅ | ✅ | Source path resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<percent-encoded-https-url>?<options>` (web proxy) | ✅ | ✅ | Single percent-encoded path segment. Resolved by `SourceResolver.HTTP`. |
-| Signed URLs (`?s=<hex>`) | ✅ | ✅ | HMAC-SHA256 over `secret <> path-and-query`. Wire-format-compatible with imgix's hosted signed URLs. |
+| Signed URLs (`?s=<hex>`) | ✅ | ✅ | MD5 of the secure URL token, path and query, as imgix and its SDKs sign. |
 | URL templating / placeholders | ✅ | ❌ | Out of scope; that's a publishing-time feature, not a request-time one. |
 
 ## Provider configuration
@@ -28,7 +28,7 @@ plug Image.Plug,
 
 * `:strict?` — `true` (default) rejects unknown imgix option keys with `:unknown_option`. `false` logs and ignores.
 
-* `:signing` — `nil` or `%{keys: [...], required?: bool}`. Wire format matches imgix.
+* `:signing` — `nil` or `%{keys: [...], required?: bool}`, the keys being imgix secure URL tokens.
 
 ## Option-key conformance
 
@@ -111,7 +111,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `cs=srgb` / `cs=cmyk` / `cs=rgb` / `cs=strip` | ✅ | Wraps `Image.to_colorspace/2`. `strip` is treated as a sRGB conversion (drops embedded ICC profiles by re-interpreting). |
 | `cs=adobergb1998` | ❌ | Adobe RGB is an ICC-profile target, not one of libvips' built-in interpretations. Needs a 3-arity `to_colorspace` (or `icc_transform`) helper in the Image library that accepts ICC profile strings. Returns `:unsupported_option`. |
 | `expires` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
-| `s` | ✅ | HMAC signature. |
+| `s` | ✅ | The signature. |
 | `ixlib` / `ixid` | ✅ | imgix client-identification keys. Recognised and silently ignored. |
 
 ## Behavioural differences
@@ -122,7 +122,7 @@ Every source, and every overlay, is turned upright from its EXIF orientation bef
 
 ### Canonical-string for signing
 
-Imgix's HMAC payload prepends the secret to the path-and-query: `payload = secret <> path <> "?" <> query`. The HMAC key is also the secret. We replicate this exactly. URLs signed by imgix's hosted service verify against an `image_plug` deployment with the same secret, and vice-versa. No wire-level translation needed.
+The signature is the lowercase hex MD5 digest of `<token><path>?<query>`, with the path and query as they stand in the URL and without `s`; with no query there is no `?`. The path includes any `:mount`. It is tested against imgix's published examples and URLs signed by its SDK.
 
 ### Multi-value `auto`
 
@@ -143,7 +143,7 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
 | Overlays (`mark*`) | High | Every documented watermark parameter, measured on the live CDN; tiling with an explicit alignment follows imgix's default grid. |
 | Colour-space (`cs`) | High | `srgb`/`cmyk`/`rgb`/`strip` supported; `adobergb1998` deferred (needs ICC-profile support). |
-| Signed URLs | Full | Wire-format-compatible with imgix's hosted service. |
+| Signed URLs | Full | URLs signed by imgix's SDKs verify, and the reverse. |
 
 ## Reporting gaps
 

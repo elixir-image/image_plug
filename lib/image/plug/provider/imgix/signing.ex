@@ -1,32 +1,17 @@
 defmodule Image.Plug.Provider.Imgix.Signing do
   @moduledoc """
-  Imgix-flavoured HMAC URL signing.
+  imgix URL signing, as
+  [imgix specifies it](https://github.com/imgix/imgix-blueprint#securing-urls)
+  for a source with secure URLs.
 
-  Per [imgix's docs](https://docs.imgix.com/en/latest/setup/securing-images):
+  The signature is the MD5 digest, in lowercase hex, of the source's
+  secure URL token followed by the path and query as they stand in the
+  URL, without the signature itself. It is the last parameter,
+  `?s=<hex>`, or `&s=<hex>` after a query. An expiry, `expires=<unix>`,
+  is signed with the rest of the query.
 
-  * HMAC-SHA256 (we ship SHA-256 only; SHA-1 is not supported).
-
-  * Payload: `secret <> path <> "?" <> query` where the query
-    excludes the `s` parameter. When the query is empty the
-    payload is `secret <> path` with no trailing `?`.
-
-  * Hex digest, lowercase.
-
-  * Parameter: appended as `s=<hex>`.
-
-  Differences from `Image.Plug.Signing` (Cloudflare-flavoured):
-
-  * Parameter name: `s` vs Cloudflare's `sig`. Imgix's choice
-    matches what the imgix CDN itself uses; matters for wire-
-    format compatibility with imgix's own URLs.
-
-  * Canonical-string rule: imgix prepends the secret to the
-    payload; Cloudflare uses the secret as the HMAC key only.
-
-  Sign and verify share the same wire format, so a URL signed by
-  `sign/3` verifies under `verify/3` with the same key. The
-  module mirrors `Image.Plug.Signing`'s public API so it's a
-  drop-in alternative when configuring the imgix provider.
+  URLs signed by imgix's own SDKs verify here with the same token, and
+  URLs signed here verify on imgix.
 
   """
 
@@ -61,7 +46,7 @@ defmodule Image.Plug.Provider.Imgix.Signing do
   ### Example
 
       iex> Image.Plug.Provider.Imgix.Signing.sign("/sample.jpg?w=200", ["secret"])
-      "/sample.jpg?w=200&s=d1a4add88e697c18b2b729c94ac7e6a48ac7f5ce4ec88cb2f9b8912b7dedd21b"
+      "/sample.jpg?w=200&s=7b0adbd5ce66bfb01fc214860c64e195"
 
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
@@ -73,7 +58,7 @@ defmodule Image.Plug.Provider.Imgix.Signing do
         param -> append_query(path_with_query, param)
       end
 
-    signature = hmac(primary_key, canonical_string(base))
+    signature = digest(primary_key, base)
     append_query(base, "#{@signature_param}=#{signature}")
   end
 
@@ -191,7 +176,7 @@ defmodule Image.Plug.Provider.Imgix.Signing do
            details: %{expired_at: expiry, now: now}
          )}
 
-      _ ->
+      :error ->
         {:error, Error.new(:invalid_signature, "could not parse `expires` parameter")}
     end
   end
@@ -216,29 +201,21 @@ defmodule Image.Plug.Provider.Imgix.Signing do
   defp parse_integer(value) do
     case Integer.parse(value) do
       {integer, ""} -> integer
-      _ -> nil
+      _other -> :error
     end
   end
 
   defp check_signature(path_without_sig, provided, keys) do
-    canonical = canonical_string(path_without_sig)
-
-    if Enum.any?(keys, fn key -> Plug.Crypto.secure_compare(provided, hmac(key, canonical)) end) do
+    if Enum.any?(keys, &Plug.Crypto.secure_compare(provided, digest(&1, path_without_sig))) do
       :ok
     else
       {:error, Error.new(:invalid_signature, "request signature does not match")}
     end
   end
 
-  # Imgix's canonical string is the secret prepended to the
-  # path-and-query. The HMAC payload IS the canonical string;
-  # the secret is also used as the HMAC key (for resistance to
-  # length-extension attacks).
-  defp canonical_string(path_with_query), do: path_with_query
-
-  defp hmac(key, payload) when is_binary(key) and is_binary(payload) do
-    # Imgix prepends the secret to the payload, then uses HMAC-SHA256
-    # with the secret as the key.
-    :crypto.mac(:hmac, :sha256, key, key <> payload) |> Base.encode16(case: :lower)
+  defp digest(token, path_with_query) do
+    :md5
+    |> :crypto.hash(token <> path_with_query)
+    |> Base.encode16(case: :lower)
   end
 end

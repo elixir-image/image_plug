@@ -236,7 +236,7 @@ Image.Plug.put_variant("thumbnail", "width=200,height=200,fit=cover,format=webp"
 :ok = Image.Plug.delete_variant("thumbnail")
 ```
 
-The implicit `"public"` variant is always seeded (Cloudflare's "no transforms" default). `Image.Plug.put_variant("public", ...)` overrides it.
+The implicit `"public"` variant is always seeded (Cloudflare's "no transforms" default). `Image.Plug.put_variant("public", ...)` overrides it. Like any other variant, it needs a signature when signing is required, unless it is stored with `never_require_signed_urls?: true`.
 
 ### Persistence
 
@@ -336,26 +336,38 @@ end
 
 ## Signed URLs
 
-When you serve images that should only be accessed by authorised clients, configure the plug's `:signing` option. Every request URL must then carry a signature whose value is `HMAC(secret, path)` (algorithm and parameter name vary per provider):
+When you serve images that should only be accessed by authorised clients, require signed URLs. Each provider checks the scheme of the CDN it follows, so a URL signed by that CDN's own SDK, or by `image_components`, verifies here:
 
-* Cloudflare provider: HMAC-SHA256, `?sig=<hex>` and optional `?exp=<unix-seconds>`.
+* **Cloudflare** — HMAC-SHA256 of the path and query, as `?sig=<hex>`, with an optional `?exp=<unix-seconds>`.
 
-* Imgix provider: HMAC-SHA256, `?s=<hex>` and optional `?expires=<unix-seconds>` — and the canonical-string rule prepends the secret to the payload (matching imgix's wire format).
+* **imgix** — MD5 of the secure URL token, path and query, as `?s=<hex>`, with an optional `?expires=<unix-seconds>`.
 
-* Cloudinary provider: SHA-256 (truncated to 32 url-safe-base64 chars) over `<transforms>/<source><api-secret>`, inserted as a path segment `s--<sig>--` between the delivery type (`upload`) and the first transform stage. No per-URL expiry parameter.
+* **Cloudinary** — SHA-256 of the transformation, source and API secret, cut to 32 URL-safe base64 characters and inserted as `s--<signature>--` after the delivery type. This is the SDKs' `long_url_signature`; their default 8-character signature is refused. The version and the query are not signed, and there is no expiry.
 
-* ImageKit provider: HMAC-SHA1, `?ik-s=<hex>` and optional `?ik-t=<unix-seconds>`.
+* **ImageKit** — HMAC-SHA1 of the URL after the endpoint and the expiry, as `?ik-s=<hex>`, with an optional `?ik-t=<unix-seconds>`. Set the provider's `:endpoint` when your URLs have one, since it is not signed.
 
 ### Configuration
 
+For imgix, Cloudinary and ImageKit, `:signing` is an option of the provider:
+
 ```elixir
 plug Image.Plug,
-  ...
-  signing: %{
-    keys: [System.fetch_env!("IMAGE_PLUG_SIGNING_KEY")],
-    required?: true
-  }
+  provider:
+    {Image.Plug.Provider.Imgix,
+     signing: %{keys: [System.fetch_env!("IMGIX_SECURE_URL_TOKEN")], required?: true}},
+  source_resolver: {Image.Plug.SourceResolver.File, root: "/var/lib/images"}
 ```
+
+For Cloudflare and IIIF, it is an option of the plug:
+
+```elixir
+plug Image.Plug,
+  provider: {Image.Plug.Provider.Cloudflare, mount: "/img"},
+  source_resolver: {Image.Plug.SourceResolver.File, root: "/var/lib/images"},
+  signing: %{keys: [System.fetch_env!("IMAGE_PLUG_SIGNING_KEY")], required?: true}
+```
+
+The plug's own `:signing` checks only the `?sig=` signature, whatever the provider. Set on an imgix, Cloudinary or ImageKit plug, it refuses the URLs those services sign.
 
 * `:keys` — non-empty list of secret strings. Verification accepts any key in the list (for rotation); signing helpers always use the first.
 
@@ -369,7 +381,9 @@ signed = Image.Plug.Signing.sign(path, ["my-secret"])
 # => "/cdn-cgi/image/width=200,format=webp/photos/sunset.jpg?sig=a1b2..."
 ```
 
-For client-side rendering via `image_components`, pass the secret to the URL builder via `:signing_keys`. See the [`image_components` user guide](https://hexdocs.pm/image_components/usage.html) for the markup-level integration.
+`Image.Plug.Provider.Imgix.Signing`, `Image.Plug.Provider.Cloudinary.Signing` and `Image.Plug.Provider.ImageKit.Signing` have the same `sign/3` for the other providers.
+
+For client-side rendering via `image_components`, pass the secret to the URL builder as `sign: ["my-secret"]`. See the [`image_components` user guide](https://hexdocs.pm/image_components/usage.html) for the markup-level integration.
 
 ### Expiry
 
@@ -394,17 +408,7 @@ To rotate signing keys without breaking outstanding URLs:
 
 ### Conformance with hosted services
 
-`image_plug`'s signed-URL format is wire-format-compatible with the hosted services it shadows:
-
-* **Cloudflare** — interchangeable with [Cloudflare Images' hosted signed URLs](https://developers.cloudflare.com/images/manage-images/serve-images/serve-private-images/). Same parameter names (`sig`, `exp`), same HMAC-SHA256 algorithm, same canonical-string rule.
-
-* **Imgix** — interchangeable with imgix's hosted signed URLs. Same parameter names (`s`, `expires`), same HMAC-SHA256 algorithm, same secret-prepended canonical-string rule.
-
-* **Cloudinary** — interchangeable with Cloudinary's hosted signed URLs. Same path segment (`s--<sig>--`), same SHA-256 algorithm with 32 url-safe-base64-character truncation, same `<transforms>/<source><api-secret>` canonical-string rule.
-
-* **ImageKit** — interchangeable with ImageKit's hosted signed URLs. Same parameter names (`ik-s`, `ik-t`), same HMAC-SHA1 algorithm.
-
-The HMAC value itself differs only because the signing secret is deployment-specific.
+The imgix, Cloudinary and ImageKit signers are tested against URLs signed by those services' own SDKs, so signed URLs work in both directions with the same secret. The Cloudflare one uses the parameters, algorithm and signed string of [Cloudflare Images' signed URLs](https://developers.cloudflare.com/images/manage-images/serve-images/serve-private-images/).
 
 Practical consequence: the same `image_components` markup can target either an `image_plug` deployment or the corresponding hosted service by switching the `:host` config and the signing secret — the URL grammar is identical end to end.
 

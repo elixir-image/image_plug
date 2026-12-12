@@ -9,6 +9,8 @@ defmodule Image.Plug.Integration.SigningTest do
 
   use ExUnit.Case, async: false
 
+  alias Image.Plug.Provider.{Cloudinary, ImageKit, Imgix}
+
   defp start_plug(signing_config) do
     {:ok, server_pid} =
       Bandit.start_link(
@@ -130,6 +132,61 @@ defmodule Image.Plug.Integration.SigningTest do
     end
   end
 
+  describe "a vendor's signature" do
+    # The status of a request for `prefix <> path`, with the prefix either the
+    # provider's `:mount` or stripped by a `forward`.
+    defp status(provider, options, url, placement) do
+      mount =
+        case placement do
+          {:mount, prefix} -> [mount: prefix]
+          _other -> []
+        end
+
+      plug_options =
+        Image.Plug.init(
+          provider: {provider, options ++ mount},
+          source_resolver: {Image.Plug.SourceResolver.File, root: @fixtures},
+          on_error: :status_text
+        )
+
+      conn = Plug.Test.conn(:get, url)
+
+      case placement do
+        {:forward, "/" <> prefix} ->
+          [^prefix | path_info] = conn.path_info
+          Plug.forward(conn, path_info, Image.Plug, plug_options).status
+
+        _other ->
+          Image.Plug.call(conn, plug_options).status
+      end
+    end
+
+    test "is checked at the root, under :mount and behind forward" do
+      for {provider, options, path, signer} <- [
+            {Image.Plug.Provider.Imgix, [], "/portrait.jpg?w=20", Imgix.Signing},
+            {Image.Plug.Provider.Cloudinary, [], "/demo/image/upload/w_20/v12/portrait.jpg?vsn=d",
+             Cloudinary.Signing},
+            {Image.Plug.Provider.ImageKit, [endpoint: "/demo"], "/demo/tr:w-20/portrait.jpg?v=1",
+             ImageKit.Signing},
+            {Image.Plug.Provider.ImageKit, [], "/portrait.jpg?tr=w-20", ImageKit.Signing}
+          ],
+          {_kind, prefix} = placement <- [{:root, ""}, {:mount, "/img"}, {:forward, "/img"}],
+          {required?, unsigned} <- [{true, 401}, {false, 200}] do
+        # Only ImageKit's signer reads the endpoint.
+        sign_options = [endpoint: prefix <> Keyword.get(options, :endpoint, "")]
+        url = prefix <> path
+        valid = signer.sign(url, @keys, sign_options)
+        forged = signer.sign(url, ["another key"], sign_options)
+        options = [signing: %{keys: @keys, required?: required?}] ++ options
+
+        assert {url, placement, 200, unsigned, 401} ==
+                 {url, placement, status(provider, options, valid, placement),
+                  status(provider, options, url, placement),
+                  status(provider, options, forged, placement)}
+      end
+    end
+  end
+
   describe "signing required, with a variant that never requires it" do
     setup do
       table = :"signing_variants_#{System.unique_integer([:positive])}"
@@ -188,6 +245,15 @@ defmodule Image.Plug.Integration.SigningTest do
       {:ok, response} = Req.get(base_url <> "/acct/portrait.jpg/closed", decode_body: false)
       assert response.status == 401
       assert response.headers["x-image-plug-error"] == ["signature_required"]
+    end
+
+    test "the variant that is always there needs a signature", %{base_url: base_url} do
+      {:ok, response} = Req.get(base_url <> "/acct/portrait.jpg/public", decode_body: false)
+      assert response.status == 401
+
+      signed = Image.Plug.Signing.sign("/acct/portrait.jpg/public", @keys)
+      {:ok, response} = Req.get(base_url <> signed, decode_body: false)
+      assert response.status == 200
     end
 
     test "inline options still need a signature", %{base_url: base_url} do

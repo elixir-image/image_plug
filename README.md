@@ -102,7 +102,7 @@ Image.Plug.put_variant("thumbnail", "width=200,height=200,fit=cover,format=webp"
 :ok = Image.Plug.delete_variant("thumbnail")
 ```
 
-The implicit `"public"` variant is always seeded and resolves to the empty pipeline (Cloudflare's "no transforms" default).
+The implicit `"public"` variant is always seeded and resolves to the empty pipeline (Cloudflare's "no transforms" default). It needs a signature when signing is required.
 
 ## HTTP admin API
 
@@ -143,7 +143,7 @@ Bodies use the canonical JSON shape `{"name": ..., "options": ..., "metadata": {
 | `:renderer` | `Image.Plug.Renderer` | The `Image.Plug.Renderer` that runs this mount's renders. |
 | `:derivative_cache` | `nil` | `{module, opts}` for an `Image.Plug.DerivativeCache` that answers repeat requests without libvips. |
 | `:telemetry_prefix` | `[:image_plug]` | Atom list prepended to telemetry event names. |
-| `:signing` | `nil` | `%{keys: [...], required?: boolean}` to verify HMAC-signed URLs; see the [usage guide](https://hexdocs.pm/image_plug/usage.html#signed-urls). |
+| `:signing` | `nil` | `%{keys: [...], required?: boolean}` to verify `?sig=` signed URLs. The imgix, Cloudinary and ImageKit providers take their own `:signing`; see the [usage guide](https://hexdocs.pm/image_plug/usage.html#signed-urls). |
 
 The provider's own options (passed in the `{module, opts}` tuple) include the mount path. Set `mount:` to the path prefix `Image.Plug` should serve — for example `{Image.Plug.Provider.Cloudflare, mount: "/img"}`. When mounted in a Phoenix endpoint ahead of your router, requests outside that prefix pass through to the router untouched; see [Mounting in Phoenix](https://hexdocs.pm/image_plug/usage.html#mounting-in-phoenix).
 

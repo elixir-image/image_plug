@@ -48,6 +48,27 @@ defmodule Image.Plug.Provider.Cloudinary.URLTest do
       assert parsed.source.ref == "/photos/2026/sample.jpg"
     end
 
+    test "a version before the source is dropped, and a folder named like one is not" do
+      for {path, ref} <- [
+            {"/demo/image/upload/v1234/a/cat.jpg", "/a/cat.jpg"},
+            {"/demo/image/upload/w_20/v1/cat.jpg", "/cat.jpg"},
+            {"/demo/image/upload/v1/v2/cat.jpg", "/v2/cat.jpg"},
+            {"/demo/image/upload/a/v2/cat.jpg", "/a/v2/cat.jpg"},
+            {"/demo/image/upload/v12", "/v12"},
+            {"/demo/image/upload/v1x/cat.jpg", "/v1x/cat.jpg"}
+          ] do
+        assert {:ok, parsed} = URL.parse(Plug.Test.conn(:get, path), [])
+        assert {path, parsed.source.ref} == {path, ref}
+      end
+    end
+
+    test "a percent sign in a source or transformation is decoded once" do
+      conn = Plug.Test.conn(:get, "/demo/image/upload/l_text:Arial_20:5%2525/100%2541.jpg")
+      assert {:ok, parsed} = URL.parse(conn, [])
+      assert parsed.options == "l_text:Arial_20:5%25"
+      assert parsed.source.ref == "/100%41.jpg"
+    end
+
     test "signed URL strips s--<sig>-- segment into :signature field" do
       conn = build_conn("/demo/image/upload/s--abc123def--/w_200/sample.jpg")
 

@@ -12,7 +12,7 @@ The reference is [ImageKit's published transformation docs](https://imagekit.io/
 | `<host>/<endpoint>/<source>?tr=<transforms>` (query-string) | ✅ | ✅ | Both forms recognised on inbound. The component-side adapter emits the path-prefix form. |
 | `<host>/<endpoint>/<source>` (no transforms) | ✅ | ✅ | Passthrough — the source is streamed unchanged. |
 | Chained transforms (`tr:w-200,h-100:rt-90`) | ✅ | ✅ | Each stage is applied to the result of the one before, as ImageKit does; see [Chained transforms](#chained-transforms). |
-| Signed URLs (`?ik-s=<hex>` + `?ik-t=<unix>`) | ✅ | ✅ | HMAC-SHA1 over the path-and-query (excluding `ik-s`). Wire-format-compatible with ImageKit's hosted signed URLs. |
+| Signed URLs (`?ik-s=<hex>` + `?ik-t=<unix>`) | ✅ | ✅ | HMAC-SHA1 of the URL after the endpoint and the expiry, as ImageKit and its SDKs sign. |
 | Remote-image endpoint (absolute `https://...` source) | ✅ | ✅ | Recognised; resolved by `SourceResolver.HTTP` when configured. |
 | Named transformations (`tr:n-<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
 
@@ -34,7 +34,7 @@ plug Image.Plug,
 
 * `:strict?` — `true` (default) rejects unknown ImageKit option keys with `:unknown_option`. `false` logs and ignores.
 
-* `:signing` — `nil` or `%{keys: [...], required?: bool}`. Wire format matches ImageKit's hosted SHA-1 signed URLs.
+* `:signing` — `nil` or `%{keys: [...], required?: bool}`, the keys being ImageKit private keys. The endpoint is not signed, so set `:endpoint` when your URLs have one.
 
 ## Option-key conformance
 
@@ -111,7 +111,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `ik-s` | ✅ | HMAC signature (handled by `Image.Plug.Provider.ImageKit.Signing`). |
+| `ik-s` | ✅ | The signature (handled by `Image.Plug.Provider.ImageKit.Signing`). |
 | `ik-t` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
 | `n-<name>` | ❌ | Named (server-side alias) transformations not modelled by the IR. Returns `:unsupported_option`. |
 | `ar-<W>-<H>` (aspect-ratio shortcut) | ✅ | When given alongside exactly one of `w`/`h`, derives the other from the ratio. With both `w` and `h` already explicit, `ar-` is a no-op. |
@@ -133,7 +133,7 @@ ImageKit accepts both `tr:w-200/sample.jpg` and `sample.jpg?tr=w-200`. The provi
 
 ### Canonical-string for signing
 
-ImageKit's HMAC payload is the path-and-query of the request, with the `ik-s` parameter removed but the `ik-t` parameter retained. The hash is HMAC-SHA1 keyed by the secret, hex-encoded lowercase. We replicate this exactly. URLs signed by ImageKit's hosted service verify against an `image_plug` deployment with the same secret, and vice-versa.
+The signature is the lowercase hex HMAC-SHA1, keyed with the private key, of the URL after the mount and endpoint, without its leading slash and without `ik-t` and `ik-s`, followed directly by the expiry. A URL with no `ik-t` is signed with the expiry `9999999999`. It is tested against the signed URLs of ImageKit's SDK.
 
 ### `e-contrast` is approximated
 
@@ -149,7 +149,7 @@ ImageKit's `e-contrast` is a single boolean toggle (auto-contrast on the input).
 | Effects (`bg-`/`bl-`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects work; shadow / gradient / AI-driven calls deferred. |
 | Geometry (`rt-`/`b-`) | Medium | `rt-` takes any angle but not `auto`; `r-` (rounded corners) not implemented. |
 | Overlays (`oi-`) | Partial | Base layer form only. |
-| Signed URLs | Full | Wire-format-compatible with ImageKit's hosted service. |
+| Signed URLs | Full | URLs signed by ImageKit's SDKs verify, and the reverse. |
 
 ## Reporting gaps
 

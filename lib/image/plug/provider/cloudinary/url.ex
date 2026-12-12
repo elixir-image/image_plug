@@ -4,7 +4,7 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
 
   Cloudinary URLs have the shape:
 
-      <host>/<account>/<resource-type>/<delivery>/[<signature>/]<transforms>/<source>
+      <host>/<account>/<resource-type>/<delivery>/[<signature>/]<transforms>/[<version>/]<source>
 
   with:
 
@@ -25,6 +25,9 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   * `<source>` — the public id (with extension); for `delivery=fetch`
     it's a percent-encoded HTTPS URL.
 
+  A version, `v` and digits before the source, only tells Cloudinary's
+  caches apart, so it is dropped.
+
   Unlike imgix and Cloudflare, Cloudinary embeds account + delivery
   segments in the path, so the recogniser strips them before reaching
   the source.
@@ -33,7 +36,8 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
 
   alias Image.Plug.{Error, Source}
 
-  @signature_segment_re ~r/^s--[A-Za-z0-9_-]+--$/
+  @signature_segment_re ~r/\As--[A-Za-z0-9_-]+--\z/
+  @version_segment_re ~r/\Av\d+\z/
 
   @typedoc """
   The recognised URL shape.
@@ -44,9 +48,7 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   * `:source` is the resolved source.
 
   * `:account`, `:resource_type`, `:delivery`, `:signature` are the
-    parsed path segments. Used by the wiring module to verify
-    signatures and to reconstruct the canonical-string for HMAC
-    verification.
+    parsed path segments, the signature with its `s--` and `--`.
 
   """
   @type recognised :: %{
@@ -108,9 +110,10 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   def parse(%Plug.Conn{path_info: path_info}, options) when is_list(options) do
     mount_segments = mount_segments(Keyword.get(options, :mount, ""))
     expected_account = Keyword.get(options, :account)
-    decoded = Enum.map(path_info, &URI.decode/1)
 
-    with {:ok, after_mount} <- strip_prefix(decoded, mount_segments),
+    # The segments are split as they stand in the URL and decoded once split,
+    # so that a signature is checked over the very segments rendered.
+    with {:ok, after_mount} <- strip_prefix(path_info, mount_segments),
          {:ok, parts} <- split_path(after_mount, expected_account) do
       with {:ok, source} <- build_source(parts.source_segments, parts.delivery) do
         {:ok,
@@ -139,7 +142,7 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   defp strip_prefix(path_info, []), do: {:ok, path_info}
 
   defp strip_prefix(path_info, mount_segments) do
-    if List.starts_with?(path_info, mount_segments) do
+    if path_info |> Enum.map(&URI.decode/1) |> List.starts_with?(mount_segments) do
       {:ok, Enum.drop(path_info, length(mount_segments))}
     else
       # Not under the configured mount: pass the request through.
@@ -149,6 +152,8 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
 
   defp split_path([account, resource_type, delivery | rest], expected_account)
        when rest != [] do
+    account = URI.decode(account)
+
     if expected_account != nil and account != expected_account do
       {:error,
        Error.new(:malformed_url, "cloudinary account segment does not match configured value",
@@ -156,7 +161,7 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
        )}
     else
       {signature, after_signature} = pop_signature(rest)
-      {transform_stages, source_segments} = split_transforms_and_source(after_signature)
+      {transform_stages, _version, source_segments} = split_segments(after_signature)
 
       if source_segments == [] do
         {:error, Error.new(:malformed_url, "cloudinary URL has no source segment")}
@@ -164,11 +169,11 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
         {:ok,
          %{
            account: account,
-           resource_type: resource_type,
-           delivery: delivery,
+           resource_type: URI.decode(resource_type),
+           delivery: URI.decode(delivery),
            signature: signature,
-           transform_stages: transform_stages,
-           source_segments: source_segments
+           transform_stages: Enum.map(transform_stages, &URI.decode/1),
+           source_segments: Enum.map(source_segments, &URI.decode/1)
          }}
       end
     end
@@ -182,7 +187,31 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
      )}
   end
 
-  defp pop_signature([first | rest] = segments) do
+  # Splits the segments after the delivery type and any signature into the
+  # transformation, the version and the source, as they stand in the URL.
+  # `Signing` splits a path with this too: what a signature covers has to be
+  # what is rendered.
+  @doc false
+  def split_segments(segments) do
+    {transforms, rest} = split_transforms_and_source(segments)
+    {version, source} = split_version(rest)
+    {transforms, version, source}
+  end
+
+  defp split_version([segment, next | rest]) do
+    if Regex.match?(@version_segment_re, URI.decode(segment)) do
+      {[segment], [next | rest]}
+    else
+      {[], [segment, next | rest]}
+    end
+  end
+
+  defp split_version(source) do
+    {[], source}
+  end
+
+  @doc false
+  def pop_signature([first | rest] = segments) do
     if Regex.match?(@signature_segment_re, first) do
       {first, rest}
     else
@@ -195,7 +224,8 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   # underscore between letters/digits, like `w_200`); otherwise we
   # treat it as part of the source path (folders).
   defp split_transforms_and_source(segments) do
-    {transforms, sources} = Enum.split_while(segments, &looks_like_transform_stage?/1)
+    {transforms, sources} =
+      Enum.split_while(segments, &looks_like_transform_stage?(URI.decode(&1)))
 
     case sources do
       [] ->

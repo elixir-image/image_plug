@@ -1,67 +1,70 @@
 defmodule Image.Plug.Provider.Cloudinary.Signing do
   @moduledoc """
-  Cloudinary-flavoured URL signing.
+  Cloudinary URL signing, as
+  [Cloudinary specifies it](https://cloudinary.com/documentation/delivery_url_signatures).
 
-  Per [Cloudinary's docs](https://cloudinary.com/documentation/control_access_to_media#signed_delivery_urls):
+  The signature is the SHA-256 digest of the transformation and source
+  followed by the API secret, in URL-safe base64 cut to 32 characters:
+  the long signature of Cloudinary's own SDKs (`long_url_signature`). It
+  is inserted as `s--<signature>--` between the delivery type (`upload`)
+  and the first transformation.
 
-  * SHA-256 (modern, default) over the canonical-string `<transforms>/<public-id><api-secret>`.
+  A version (`v1234`) before the source is not signed, and neither is a
+  query. The source is signed escaped as the SDKs escape it, so
+  `cat@2x.png` is signed as `cat%402x.png`, however the URL writes it.
 
-  * Signature appears as a path segment `s--<base64url-truncated>--`
-    inserted between the delivery type (`upload`) and the first
-    transform stage.
-
-  * Cloudinary truncates the SHA-256 digest to 32 url-safe-base64
-    characters by default. We follow that convention; longer
-    signatures are rejected as invalid even if the prefix matches.
-
-  Only SHA-256 is supported. Cloudinary's older SHA-1 scheme (8-char
-  signature, no `--` delimiters around the segment) is not
-  supported — open an issue if you need it.
-
-  Sign and verify share the same wire format. The module mirrors
-  `Image.Plug.Signing`'s public API so it's a drop-in alternative
-  when configuring the Cloudinary provider.
+  URLs signed by Cloudinary's own SDKs verify here with the same secret,
+  and URLs signed here verify on Cloudinary. The SDKs' default signature,
+  cut to 8 characters, is refused: sign with `long_url_signature: true`.
 
   """
 
   alias Image.Plug.Error
+  alias Image.Plug.Provider.Cloudinary.URL
 
-  @signature_re ~r/^s--([A-Za-z0-9_-]+)--$/
   @digest_length 32
+
+  @resource_types ~w(image video raw)
+  @delivery_types ~w(upload private authenticated fetch facebook twitter gravatar youtube
+                     hulu vimeo animoto worldstarhiphop dailymotion list multi text sprite
+                     asset)
 
   @doc """
   Signs a Cloudinary path with the first key in `keys`.
 
   ### Arguments
 
-  * `path` is the path-and-query of a Cloudinary URL **without** an
-    `s--<sig>--` segment. The signer inserts the segment between
-    `<delivery>` (e.g. `upload`) and the first transform stage.
+  * `path` is the path of a Cloudinary URL, optionally with a query,
+    **without** an `s--<sig>--` segment.
 
   * `keys` is a non-empty list of API secrets.
 
   ### Options
 
-  * `:expires_at` — currently unused. Cloudinary's signed-URL flow
-    relies on path-bound signatures rather than a per-URL expiry
-    parameter; expirations live on the API-secret rotation cycle.
+  * `:expires_at` — unused. A Cloudinary delivery signature has no
+    expiry.
 
   ### Returns
 
-  * The signed path.
+  * The path with `s--<signature>--/` inserted between the delivery
+    type and the transformation.
 
   ### Example
 
-      iex> Image.Plug.Provider.Cloudinary.Signing.sign("/demo/image/upload/w_200/sample.jpg", ["secret"])
-      "/demo/image/upload/s--ZUKxFvpriNkGfRQwLR9cEjDyfcg8sotm--/w_200/sample.jpg"
+      iex> Image.Plug.Provider.Cloudinary.Signing.sign("/demo/image/upload/sample.jpg", ["b"])
+      "/demo/image/upload/s--2hbrSMPOjj5BJ4xV7SgFbRDevFaQNUFf--/sample.jpg"
 
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
   def sign(path, [primary_key | _] = _keys, _options \\ [])
       when is_binary(path) and is_binary(primary_key) do
-    {prefix, transforms_and_source} = split_at_delivery(path)
-    signature = compute_signature(transforms_and_source, primary_key)
-    "#{prefix}/s--#{signature}--/#{transforms_and_source}"
+    {signed_path, query} = split_query(path)
+    {prefix, rest} = split_at_delivery(signed_path)
+    {transformation, version, source} = rest |> String.split("/") |> URL.split_segments()
+    source = Enum.map(source, &escape/1)
+    signature = compute_signature(Enum.join(transformation ++ source, "/"), primary_key)
+
+    Enum.join([prefix, "s--#{signature}--"] ++ transformation ++ version ++ source, "/") <> query
   end
 
   @doc """
@@ -107,27 +110,38 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
   @spec verify(String.t(), [String.t(), ...], keyword()) :: :ok | {:error, Error.t()}
   def verify(path, keys, options \\ [])
       when is_binary(path) and is_list(keys) do
+    {signed_path, _query} = split_query(path)
+    {_prefix, rest} = split_at_delivery(signed_path)
+    verify_segments(String.split(rest, "/"), keys, options)
+  end
+
+  # Verifies the segments after the delivery type, as they stand in the URL.
+  # The provider knows where those start, whatever it is mounted under.
+  @doc false
+  def verify_segments(segments, keys, options) do
     required? = Keyword.get(options, :required?, false)
 
-    case extract_signature(path) do
-      {nil, _} when required? ->
+    case URL.pop_signature(segments) do
+      {nil, _segments} when required? ->
         {:error,
          Error.new(
            :signature_required,
            "request must carry a Cloudinary `s--<sig>--` segment"
          )}
 
-      {nil, _} ->
+      {nil, _segments} ->
         :ok
 
-      {provided, transforms_and_source} ->
-        check_signature(transforms_and_source, provided, keys)
+      {"s--" <> signature, signed_segments} ->
+        signature
+        |> String.replace_suffix("--", "")
+        |> check_signature(to_sign(signed_segments), keys)
     end
   end
 
   @doc """
-  Splits a Cloudinary path at its delivery type, the part signing and
-  verification canonicalise.
+  Splits a Cloudinary path after its delivery type, where the part that is
+  signed starts.
 
   ### Arguments
 
@@ -135,65 +149,78 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
 
   ### Returns
 
-  * `{prefix, transforms_and_source}`, where `prefix` is
-    `/<account>/<resource-type>/<delivery>` and the remainder is the
-    rest of the path with no leading `/`. A path with fewer than four
-    segments gives an empty prefix.
+  * `{prefix, transforms_and_source}`, where `prefix` ends with the
+    resource and delivery type, `image/upload`, with the account and any
+    other path before them, and the remainder has no leading `/`. A path
+    with no resource and delivery type gives an empty prefix.
 
-  ### Example
+  ### Examples
 
       iex> Image.Plug.Provider.Cloudinary.Signing.split_at_delivery("/demo/image/upload/w_200/sample.jpg")
       {"/demo/image/upload", "w_200/sample.jpg"}
 
+      iex> Image.Plug.Provider.Cloudinary.Signing.split_at_delivery("/img/demo/image/upload/sample.jpg")
+      {"/img/demo/image/upload", "sample.jpg"}
+
   """
   @spec split_at_delivery(String.t()) :: {String.t(), String.t()}
   def split_at_delivery(path) when is_binary(path) do
-    segments = String.split(String.trim_leading(path, "/"), "/")
+    segments = String.split(path, "/")
+    delivery = delivery_index(segments, 0)
 
-    case segments do
-      [account, resource_type, delivery | rest] ->
-        prefix = "/" <> account <> "/" <> resource_type <> "/" <> delivery
-        {prefix, Enum.join(rest, "/")}
-
-      _ ->
-        {"", String.trim_leading(path, "/")}
+    if is_nil(delivery) do
+      {"", String.replace_prefix(path, "/", "")}
+    else
+      {prefix, rest} = Enum.split(segments, delivery + 1)
+      {Enum.join(prefix, "/"), Enum.join(rest, "/")}
     end
   end
 
-  defp extract_signature(path) do
-    {prefix, after_prefix} = split_at_delivery(path)
+  defp delivery_index([resource_type, delivery_type | _rest], index)
+       when resource_type in @resource_types and delivery_type in @delivery_types do
+    index + 1
+  end
 
-    case String.split(after_prefix, "/", parts: 2) do
-      [first, rest] ->
-        case Regex.run(@signature_re, first) do
-          [_, sig] -> {sig, rest}
-          _ -> {nil, prefix <> "/" <> after_prefix}
-        end
+  defp delivery_index([_segment | rest], index) do
+    delivery_index(rest, index + 1)
+  end
 
-      _ ->
-        {nil, prefix <> "/" <> after_prefix}
+  defp delivery_index([], _index) do
+    nil
+  end
+
+  defp split_query(path) do
+    case String.split(path, "?", parts: 2) do
+      [signed_path, query] -> {signed_path, "?" <> query}
+      [signed_path] -> {signed_path, ""}
     end
   end
 
-  defp check_signature(transforms_and_source, provided, keys) do
-    matches? =
-      Enum.any?(keys, fn key ->
-        expected = compute_signature(transforms_and_source, key)
-        Plug.Crypto.secure_compare(provided, expected)
-      end)
+  # The transformation as written and the source escaped, without the version.
+  defp to_sign(segments) do
+    {transformation, _version, source} = URL.split_segments(segments)
+    Enum.join(transformation ++ Enum.map(source, &escape/1), "/")
+  end
 
-    if matches? do
+  # As `encodeURIComponent/1` of the decoded source with `:` kept, which is
+  # what the SDKs write and sign.
+  defp escape(segment) do
+    segment
+    |> URI.decode()
+    |> URI.encode(&(URI.char_unreserved?(&1) or &1 in ~c"!*'():/"))
+  end
+
+  defp check_signature(provided, to_sign, keys) do
+    if Enum.any?(keys, &Plug.Crypto.secure_compare(provided, compute_signature(to_sign, &1))) do
       :ok
     else
       {:error, Error.new(:invalid_signature, "request signature does not match")}
     end
   end
 
-  # The canonical string is `<transforms>/<source><api-secret>`. The
-  # SHA-256 digest is truncated to 32 url-safe-base64 characters
-  # (Cloudinary's default; matches `signature_algorithm: 'sha256'`).
-  defp compute_signature(transforms_and_source, key) do
-    :crypto.hash(:sha256, transforms_and_source <> key)
+  defp compute_signature(to_sign, secret) do
+    :sha256
+    |> :crypto.hash(to_sign <> secret)
     |> Base.url_encode64(padding: false)
     |> String.slice(0, @digest_length)
   end

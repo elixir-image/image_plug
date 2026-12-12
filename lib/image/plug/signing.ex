@@ -156,6 +156,21 @@ defmodule Image.Plug.Signing do
     end
   end
 
+  # The request path up to the end of the segments before a provider's own URL:
+  # where the plug is forwarded to, and `skipped`, the segments of the mount and
+  # any endpoint. Both parts are as they stand in the URL.
+  @doc false
+  def split_request_path(%Plug.Conn{request_path: path, script_name: script_name}, skipped) do
+    count = length(script_name) + length(skipped)
+
+    ~r"\A(?:/+[^/]+){#{count}}"
+    |> Regex.run(path)
+    |> case do
+      [prefix] -> {prefix, String.replace_prefix(path, prefix, "")}
+      nil -> {"", path}
+    end
+  end
+
   defp encode_expiry(nil), do: nil
   defp encode_expiry(value) when is_integer(value), do: "#{@expiry_param}=#{value}"
 
@@ -208,7 +223,7 @@ defmodule Image.Plug.Signing do
            details: %{expired_at: expiry, now: now}
          )}
 
-      _ ->
+      :error ->
         {:error, Error.new(:invalid_signature, "could not parse `?exp` parameter")}
     end
   end
@@ -233,7 +248,7 @@ defmodule Image.Plug.Signing do
   defp parse_integer(value) do
     case Integer.parse(value) do
       {integer, ""} -> integer
-      _ -> nil
+      _other -> :error
     end
   end
 

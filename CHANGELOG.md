@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ## [v0.5.0] — 2026-12-11
 
+### Breaking changes
+
+* imgix, ImageKit and Cloudinary signatures are those of the vendors, so URLs signed by their SDKs verify and URLs signed by earlier versions of image_plug or image_components do not. Upgrade both together and sign stored URLs again.
+
+* The seeded `"public"` variant needs a signature when signing is required. Store it with `never_require_signed_urls?: true` to serve it unsigned.
+
 ### Added
 
 * `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:margin`, `:anchor`, `:min_base`, `repeat: :grid`, any-angle `:rotate`, and fractional sizes and offsets resolved against the base.
@@ -41,6 +47,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 * ImageKit JPEGs are black behind transparency, with white rotation corners, as on the live CDN; both were white. `Ops.Format` gains `:matte`, and `Ops.Rotate` `:jpeg_corners`.
 
 * Sizes round as the live CDNs' do: a side worked out with `dpr` is rounded once, not doubled, and Cloudflare's are rounded down, with a new `:rounding` field on `Ops.Resize`.
+
+* Cloudinary signatures are checked when the plug has a `:mount` or is forwarded to; a forged one was accepted there when signing was not required.
+
+* A version in a Cloudinary URL (`v1234/cat.jpg`) is dropped, as Cloudinary does; it was read as a folder.
 
 * Rounded corners on a 16-bit image left it almost transparent.
 

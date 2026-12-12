@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.Imgix do
   Imgix URL provider.
 
   Wires `Image.Plug.Provider.Imgix.URL` (URL recognition),
-  `Image.Plug.Provider.Imgix.Signing` (optional HMAC verification),
+  `Image.Plug.Provider.Imgix.Signing` (optional signature verification),
   and `Image.Plug.Provider.Imgix.Options` (option parsing) into the
   `Image.Plug.Provider` behaviour.
 
@@ -22,8 +22,8 @@ defmodule Image.Plug.Provider.Imgix do
 
   * `:signing` — `nil` (default; no signing) or
     `%{keys: [...], required?: bool}`. When set, every request
-    URL must carry a valid `?s=<hex>` parameter. Wire format
-    matches imgix's hosted signed URLs. See
+    URL must carry a valid `?s=<hex>` parameter, the one imgix's
+    SDKs write. It covers the whole path, `:mount` included. See
     `Image.Plug.Provider.Imgix.Signing`.
 
   ### URL forms recognised

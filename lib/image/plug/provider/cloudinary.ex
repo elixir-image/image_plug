@@ -3,13 +3,13 @@ defmodule Image.Plug.Provider.Cloudinary do
   Cloudinary URL provider.
 
   Wires `Image.Plug.Provider.Cloudinary.URL` (URL recognition),
-  `Image.Plug.Provider.Cloudinary.Signing` (optional HMAC verification),
+  `Image.Plug.Provider.Cloudinary.Signing` (optional signature verification),
   and `Image.Plug.Provider.Cloudinary.Options` (option parsing) into
   the `Image.Plug.Provider` behaviour.
 
   Mount under any path. The expected URL shape is:
 
-      <mount>/<account>/image/<delivery>/[s--<sig>--/]<transforms>/<source>
+      <mount>/<account>/image/<delivery>/[s--<sig>--/]<transforms>/[v<version>/]<source>
 
   where `<transforms>` may be a single comma-separated stage or
   multiple stages joined with `/`.
@@ -29,9 +29,8 @@ defmodule Image.Plug.Provider.Cloudinary do
 
   * `:signing` — `nil` (default; no signing) or
     `%{keys: [...], required?: bool}`. When set, every request URL
-    must carry a valid `s--<sig>--` segment. Wire format matches
-    Cloudinary's hosted signed URLs (SHA-256, 32 url-safe-base64
-    characters). See `Image.Plug.Provider.Cloudinary.Signing`.
+    must carry a valid `s--<sig>--` segment, the 32-character SHA-256
+    signature Cloudinary's SDKs write with `long_url_signature`. See `Image.Plug.Provider.Cloudinary.Signing`.
 
   ### Conformance
 
@@ -84,11 +83,9 @@ defmodule Image.Plug.Provider.Cloudinary do
         :ok
 
       %{keys: [_ | _] = keys} = signing ->
-        Signing.verify(
-          request_path_with_query(conn),
-          keys,
-          required?: Map.get(signing, :required?, false)
-        )
+        conn
+        |> segments_after_delivery(options)
+        |> Signing.verify_segments(keys, required?: Map.get(signing, :required?, false))
 
       other ->
         {:error,
@@ -100,8 +97,14 @@ defmodule Image.Plug.Provider.Cloudinary do
     end
   end
 
-  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: ""}), do: path
+  # `URL.parse/2` has found an account, resource type and delivery type after
+  # the mount.
+  defp segments_after_delivery(conn, options) do
+    mount = options |> Keyword.get(:mount, "") |> String.split("/", trim: true)
 
-  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: q}),
-    do: "#{path}?#{q}"
+    {_prefix, "/" <> rest} =
+      Image.Plug.Signing.split_request_path(conn, mount ++ [:account, :resource_type, :delivery])
+
+    String.split(rest, "/")
+  end
 end

@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.ImageKit do
   ImageKit URL provider.
 
   Wires `Image.Plug.Provider.ImageKit.URL` (URL recognition),
-  `Image.Plug.Provider.ImageKit.Signing` (optional HMAC verification),
+  `Image.Plug.Provider.ImageKit.Signing` (optional signature verification),
   and `Image.Plug.Provider.ImageKit.Options` (option parsing) into
   the `Image.Plug.Provider` behaviour.
 
@@ -24,8 +24,9 @@ defmodule Image.Plug.Provider.ImageKit do
 
   * `:signing` — `nil` (default; no signing) or
     `%{keys: [...], required?: bool}`. When set, every request URL
-    must carry a valid `?ik-s=<hex>` parameter. Wire format matches
-    ImageKit's hosted signed URLs (HMAC-SHA1, hex-encoded). See
+    must carry a valid `?ik-s=<hex>` parameter, the one ImageKit's
+    SDKs write. It covers the URL after the mount and `:endpoint`, so
+    set `:endpoint` when URLs have one. See
     `Image.Plug.Provider.ImageKit.Signing`.
 
   ### URL forms recognised
@@ -86,7 +87,8 @@ defmodule Image.Plug.Provider.ImageKit do
         Signing.verify(
           request_path_with_query(conn),
           keys,
-          required?: Map.get(signing, :required?, false)
+          required?: Map.get(signing, :required?, false),
+          endpoint: endpoint(conn, options)
         )
 
       other ->
@@ -97,6 +99,19 @@ defmodule Image.Plug.Provider.ImageKit do
            details: %{got: inspect(other)}
          )}
     end
+  end
+
+  # ImageKit does not sign the URL endpoint, which here is everything before the
+  # transformation: where the plug is mounted, and `:endpoint`.
+  defp endpoint(conn, options) do
+    segments =
+      for key <- [:mount, :endpoint],
+          segment <- options |> Keyword.get(key, "") |> String.split("/", trim: true) do
+        segment
+      end
+
+    {endpoint, _rest} = Image.Plug.Signing.split_request_path(conn, segments)
+    endpoint
   end
 
   defp request_path_with_query(%Plug.Conn{request_path: path, query_string: ""}), do: path

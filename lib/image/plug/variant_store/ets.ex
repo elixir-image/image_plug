@@ -41,7 +41,8 @@ defmodule Image.Plug.VariantStore.ETS do
 
   The implicit `"public"` variant is always seeded and represents
   Cloudflare's default "no transforms" behaviour. It can be overridden
-  by adding an explicit `"public"` entry to the seeds.
+  by adding an explicit `"public"` entry to the seeds. When the plug
+  requires signed URLs, it needs a signature as any variant does.
 
   ### Per-call options
 

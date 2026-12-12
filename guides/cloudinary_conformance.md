@@ -11,7 +11,8 @@ The reference is [Cloudinary's published transformation reference](https://cloud
 | `<host>/<account>/image/upload/<transforms>/<source>` (single stage) | ✅ | ✅ | The everyday delivery URL. Source resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<account>/image/upload/<stage1>/<stage2>/<source>` (chained transforms) | ✅ | ✅ | Each stage is applied to the result of the one before, as Cloudinary does; see [Chained transforms](#chained-transforms). |
 | `<host>/<account>/image/fetch/<transforms>/<https-url>` (web proxy) | ✅ | ✅ | Cloudinary accepts the absolute URL either fully percent-encoded or in the natural form (split across path segments); both work. Source kind is `:url`. |
-| `<host>/<account>/image/upload/s--<sig>--/<transforms>/<source>` (signed) | ✅ | ✅ | SHA-256 truncated to 32 url-safe-base64 characters. Wire-format-compatible with Cloudinary's hosted signed URLs. |
+| `<host>/<account>/image/upload/s--<sig>--/<transforms>/<source>` (signed) | ✅ | ✅ | The 32-character SHA-256 signature, which Cloudinary's SDKs write with `long_url_signature: true`. Their default 8-character signature is refused. |
+| `<host>/<account>/image/upload/<transforms>/v<version>/<source>` | ✅ | ✅ | The version is dropped: it only tells Cloudinary's caches apart. |
 | Eager / named / responsive transformations (`t_<name>`) | ✅ | ❌ | Server-side aliases; not modelled by the IR. Returns `:unsupported_option`. |
 | Conditional transformations (`if_...`) | ✅ | ❌ | Not supported. |
 | Video / raw resource types | ✅ | ❌ | We're an image server. `<resource-type>` is parsed but only `image` is exercised. |
@@ -34,7 +35,7 @@ plug Image.Plug,
 
 * `:strict?` — `true` (default) rejects unknown Cloudinary option keys with `:unknown_option`. `false` logs and ignores.
 
-* `:signing` — `nil` or `%{keys: [...], required?: bool}`. Wire format matches Cloudinary's hosted SHA-256 signed URLs (32 url-safe-base64 characters).
+* `:signing` — `nil` or `%{keys: [...], required?: bool}`, the keys being Cloudinary API secrets.
 
 ## Option-key conformance
 
@@ -138,7 +139,7 @@ Cloudinary chains transforms with `/`: `c_crop,w_400,h_400/c_scale,w_200`. Each 
 
 ### Canonical-string for signing
 
-Cloudinary's HMAC payload is `<transforms>/<source><api_secret>` — secret appended to the canonical string (not used as the HMAC key). The result is hashed with SHA-256 (we ship SHA-256 only; SHA-1 is legacy) and truncated to 32 url-safe-base64 characters. We replicate this exactly. URLs signed by Cloudinary's hosted service verify against an `image_plug` deployment with the same secret, and vice-versa. No wire-level translation needed.
+The signature is the SHA-256 digest of `<transforms>/<source><api_secret>`, in URL-safe base64 cut to 32 characters. The version and any query are left out, and the source is signed escaped as the SDKs escape it (`cat%402x.png`), however the URL writes it. It is tested against URLs signed by Cloudinary's SDK.
 
 ### Account segment is required
 
@@ -159,7 +160,7 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 | Geometry (`a_`/`bo_`) | Medium | `a_` takes any angle; `a_ignore` keeps the stored orientation; the compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`) and `r_` and `o_` not implemented. |
 | Overlays (`l_`) | Partial | Base layer form only. |
 | Colour-space (`cs_`) | High | Named colorspaces (`srgb`, `tinysrgb`, `cmyk`, `no_cmyk`) supported; arbitrary ICC profiles deferred. |
-| Signed URLs | Full | Wire-format-compatible with Cloudinary's hosted service (SHA-256 / 32 url-safe-base64 chars). |
+| Signed URLs | High | URLs signed by Cloudinary's SDKs with `long_url_signature: true` verify, and the reverse. The 8-character signature is refused. |
 
 ## Reporting gaps
 

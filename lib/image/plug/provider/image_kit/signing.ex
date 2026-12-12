@@ -1,20 +1,17 @@
 defmodule Image.Plug.Provider.ImageKit.Signing do
   @moduledoc """
-  ImageKit-flavoured HMAC URL signing.
+  ImageKit URL signing, as
+  [ImageKit specifies it](https://imagekit.io/docs/media-delivery-basic-security#signed-urls).
 
-  Per [ImageKit's docs](https://imagekit.io/docs/security#how-to-create-signed-urls):
+  The signature is the HMAC-SHA1, in lowercase hex and keyed with the
+  account's private key, of the URL after its URL endpoint, without a
+  leading slash, followed directly by the expiry in unix seconds. It is
+  appended as `ik-s=<hex>`, after `ik-t=<expiry>`. A URL that does not
+  expire is signed with the expiry `9999999999`, as ImageKit's own SDKs
+  do, and has no `ik-t`.
 
-  * HMAC-SHA1 over the canonical-string `<path-without-host><expiry-or-empty>`
-    where `<path-without-host>` is the request path-and-query
-    **excluding** the `ik-s` parameter and `<expiry-or-empty>` is
-    the value of the `ik-t` parameter (or empty when absent).
-
-  * Hex digest, lowercase.
-
-  * Parameters: appended as `ik-s=<hex>` and optionally
-    `ik-t=<unix-seconds>`.
-
-  The signature is HMAC-SHA1, ImageKit's documented default.
+  URLs signed by ImageKit's own SDKs verify here with the same key, and
+  URLs signed here verify on ImageKit.
 
   """
 
@@ -22,6 +19,9 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
 
   @signature_param "ik-s"
   @expiry_param "ik-t"
+
+  # The expiry ImageKit assumes for a signed URL with no `ik-t`.
+  @no_expiry 9_999_999_999
 
   @doc """
   Signs a request path with the first key in `keys`.
@@ -41,28 +41,35 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
     `ik-t=<unix>` parameter; the verifier refuses the URL after that
     time.
 
+  * `:endpoint` — the path of the URL endpoint, which is not signed,
+    such as `"/demo"` for `https://ik.imagekit.io/demo`, or `""` for a
+    custom domain. Defaults to the path's first segment, or to `""`
+    when that is the transformation (`tr:…`) or the source.
+
   ### Returns
 
-  * The path with `?ik-s=<hex>` appended, or `&ik-s=<hex>` when it
-    already has a query.
+  * The path with `?ik-s=<hex>` appended, or `?ik-t=<unix>&ik-s=<hex>`
+    with an expiry.
 
-  ### Example
+  ### Examples
 
-      iex> Image.Plug.Provider.ImageKit.Signing.sign("/demo/tr:w-200/sample.jpg", ["secret"])
-      "/demo/tr:w-200/sample.jpg?ik-s=7cb3c6b5d84c98ed4d1e191eaae9e666d5f0b5c5"
+      iex> Image.Plug.Provider.ImageKit.Signing.sign("/demo/tr:w-200/cat.jpg", ["k"])
+      "/demo/tr:w-200/cat.jpg?ik-s=3b6e1d43a6aa706d166338f25333e7137ffdf215"
+
+      iex> Image.Plug.Provider.ImageKit.Signing.sign("/demo/cat.jpg", ["k"], expires_at: 1_900_000_000)
+      "/demo/cat.jpg?ik-t=1900000000&ik-s=096766c8ee23c014ec7423915c30c8ead1c0d760"
 
   """
   @spec sign(String.t(), [String.t(), ...], keyword()) :: String.t()
   def sign(path_with_query, [primary_key | _] = _keys, options \\ [])
       when is_binary(path_with_query) and is_binary(primary_key) do
-    base =
-      case encode_expiry(Keyword.get(options, :expires_at)) do
-        nil -> path_with_query
-        param -> append_query(path_with_query, param)
-      end
+    expiry = expiry(Keyword.get(options, :expires_at))
+    to_sign = to_sign(path_with_query, Keyword.get(options, :endpoint))
+    signature = hmac(primary_key, to_sign, expiry)
 
-    signature = hmac(primary_key, canonical_string(base))
-    append_query(base, "#{@signature_param}=#{signature}")
+    path_with_query
+    |> append_expiry(expiry)
+    |> append_query("#{@signature_param}=#{signature}")
   end
 
   @doc """
@@ -82,6 +89,8 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
 
   * `:required?` — when `true`, a path with no `ik-s` parameter is
     refused. Defaults to `false`.
+
+  * `:endpoint` — the path of the URL endpoint, as for `sign/3`.
 
   * `:now` — the current time in unix seconds, for the expiry check.
     Defaults to `System.system_time(:second)`; meant for tests.
@@ -112,115 +121,134 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
     now = Keyword.get(options, :now, System.system_time(:second))
 
     case extract_signature(path_with_query) do
-      {nil, _} when required? ->
+      {nil, _expiry, _path} when required? ->
         {:error, Error.new(:signature_required, "request must carry an `ik-s` query parameter")}
 
-      {nil, _} ->
+      {nil, _expiry, _path} ->
         :ok
 
-      {provided, path_without_sig} ->
-        with :ok <- check_expiry(path_without_sig, now) do
-          check_signature(path_without_sig, provided, keys)
+      {provided, expiry, path} ->
+        with {:ok, expiry} <- check_expiry(expiry, now) do
+          to_sign = to_sign(path, Keyword.get(options, :endpoint))
+          check_signature(to_sign, expiry, provided, keys)
         end
     end
   end
 
-  defp encode_expiry(nil), do: nil
-  defp encode_expiry(value) when is_integer(value), do: "#{@expiry_param}=#{value}"
+  defp expiry(%DateTime{} = expires_at) do
+    DateTime.to_unix(expires_at)
+  end
 
-  defp encode_expiry(%DateTime{} = dt) do
-    "#{@expiry_param}=#{DateTime.to_unix(dt)}"
+  defp expiry(expires_at) when is_integer(expires_at) or is_nil(expires_at) do
+    expires_at
+  end
+
+  defp append_expiry(path, nil) do
+    path
+  end
+
+  defp append_expiry(path, expiry) do
+    append_query(path, "#{@expiry_param}=#{expiry}")
   end
 
   defp append_query(path, param) do
-    case String.contains?(path, "?") do
-      true -> "#{path}&#{param}"
-      false -> "#{path}?#{param}"
+    if String.contains?(path, "?") do
+      "#{path}&#{param}"
+    else
+      "#{path}?#{param}"
     end
   end
 
+  # The URL after its endpoint, without a leading slash.
+  defp to_sign(path, endpoint) do
+    path
+    |> String.replace_prefix(endpoint(path, endpoint), "")
+    |> String.replace_prefix("/", "")
+  end
+
+  defp endpoint(path, endpoint) when is_binary(endpoint) do
+    endpoint = String.trim_trailing(endpoint, "/")
+
+    if String.starts_with?(path, endpoint <> "/") do
+      endpoint
+    else
+      endpoint(path, nil)
+    end
+  end
+
+  defp endpoint(path, _endpoint) do
+    case String.split(path, "/", parts: 3) do
+      ["", "tr:" <> _transformation, _source] -> ""
+      ["", endpoint, _rest] -> "/" <> endpoint
+      _other -> ""
+    end
+  end
+
+  # The signature and the expiry, and the path and query without them.
   defp extract_signature(path_with_query) do
     case String.split(path_with_query, "?", parts: 2) do
       [path] ->
-        {nil, path}
+        {nil, nil, path}
 
       [path, query] ->
-        {sig, kept_params} =
+        {signing, kept} =
           query
           |> String.split("&")
-          |> Enum.reduce({nil, []}, fn entry, {sig_acc, kept_acc} ->
-            case String.split(entry, "=", parts: 2) do
-              [@signature_param, value] -> {value, kept_acc}
-              _ -> {sig_acc, kept_acc ++ [entry]}
-            end
-          end)
+          |> Enum.split_with(&(parameter(&1) in [@signature_param, @expiry_param]))
 
-        {sig, rebuild(path, kept_params)}
+        {value(signing, @signature_param), value(signing, @expiry_param), rebuild(path, kept)}
     end
+  end
+
+  defp parameter(entry) do
+    entry
+    |> String.split("=", parts: 2)
+    |> hd()
+  end
+
+  defp value(entries, name) do
+    Enum.find_value(entries, fn entry ->
+      case String.split(entry, "=", parts: 2) do
+        [^name, value] -> value
+        _other -> nil
+      end
+    end)
   end
 
   defp rebuild(path, []), do: path
   defp rebuild(path, params), do: "#{path}?#{Enum.join(params, "&")}"
 
-  defp check_expiry(path_without_sig, now) do
-    case extract_expiry(path_without_sig) do
-      nil ->
-        :ok
+  defp check_expiry(nil, _now) do
+    {:ok, nil}
+  end
 
-      expiry when is_integer(expiry) and expiry >= now ->
-        :ok
+  defp check_expiry(expiry, now) do
+    case Integer.parse(expiry) do
+      {seconds, ""} when seconds >= now ->
+        {:ok, expiry}
 
-      expiry when is_integer(expiry) ->
+      {seconds, ""} ->
         {:error,
          Error.new(:signature_expired, "signed URL has expired",
-           details: %{expired_at: expiry, now: now}
+           details: %{expired_at: seconds, now: now}
          )}
 
-      _ ->
+      _other ->
         {:error, Error.new(:invalid_signature, "could not parse `ik-t` parameter")}
     end
   end
 
-  defp extract_expiry(path_with_query) do
-    case String.split(path_with_query, "?", parts: 2) do
-      [_path] ->
-        nil
-
-      [_path, query] ->
-        query
-        |> String.split("&")
-        |> Enum.find_value(fn entry ->
-          case String.split(entry, "=", parts: 2) do
-            [@expiry_param, value] -> parse_integer(value)
-            _ -> nil
-          end
-        end)
-    end
-  end
-
-  defp parse_integer(value) do
-    case Integer.parse(value) do
-      {integer, ""} -> integer
-      _ -> nil
-    end
-  end
-
-  defp check_signature(path_without_sig, provided, keys) do
-    canonical = canonical_string(path_without_sig)
-
-    if Enum.any?(keys, fn key -> Plug.Crypto.secure_compare(provided, hmac(key, canonical)) end) do
+  defp check_signature(to_sign, expiry, provided, keys) do
+    if Enum.any?(keys, &Plug.Crypto.secure_compare(provided, hmac(&1, to_sign, expiry))) do
       :ok
     else
       {:error, Error.new(:invalid_signature, "request signature does not match")}
     end
   end
 
-  # ImageKit's canonical string is just the path-and-query (sans
-  # `ik-s`). The expiry parameter, when present, is part of the
-  # canonical-string by virtue of remaining in the query.
-  defp canonical_string(path_with_query), do: path_with_query
-
-  defp hmac(key, payload) when is_binary(key) and is_binary(payload) do
-    :crypto.mac(:hmac, :sha, key, payload) |> Base.encode16(case: :lower)
+  defp hmac(key, to_sign, expiry) do
+    :hmac
+    |> :crypto.mac(:sha, key, "#{to_sign}#{expiry || @no_expiry}")
+    |> Base.encode16(case: :lower)
   end
 end

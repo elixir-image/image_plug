@@ -153,7 +153,7 @@ defmodule Image.Plug.VariantStore.ETS.Server do
       pipeline: Pipeline.new(provider: Image.Plug.Provider.Cloudflare),
       options: nil,
       metadata: %{},
-      never_require_signed_urls?: true,
+      never_require_signed_urls?: false,
       inserted_at: DateTime.utc_now(),
       updated_at: DateTime.utc_now()
     }
