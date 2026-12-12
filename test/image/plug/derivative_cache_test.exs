@@ -240,6 +240,31 @@ defmodule Image.Plug.DerivativeCacheTest do
       end
     end
 
+    # The ETag once covered only the first seven overlays, so the second
+    # URL was answered with the first one's image.
+    test "gives URLs that differ in the last of many overlays their own entries", context do
+      extra = [source_resolver: {OverlayResolver, root: context.root}]
+      first = call(many_overlays_path(5), context, extra)
+      assert first.status == 200
+      await_entries(context.cache_dir, 1)
+
+      second = call(many_overlays_path(100), context, extra)
+
+      assert header(second, "x-image-plug-cache") == "miss"
+      refute header(second, "etag") == header(first, "etag")
+      refute second.resp_body == first.resp_body
+    end
+
+    defp many_overlays_path(last_top) do
+      draws =
+        Enum.map_join(List.duplicate(1, 9) ++ [last_top], ",", fn top ->
+          overlay = "url(https://example.com/wm.png);width=40;left=1;top=#{top}"
+          "draw=" <> URI.encode(overlay, &URI.char_unreserved?/1)
+        end)
+
+      "/cdn-cgi/image/width=200,format=webp,#{draws}/sample.jpg"
+    end
+
     test "answers an If-None-Match from before the overlay changed with the new body", context do
       extra = [source_resolver: {OverlayResolver, root: context.root}]
       stale = header(call(context.draw_path, context, extra), "etag")

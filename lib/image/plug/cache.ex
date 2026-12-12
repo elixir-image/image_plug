@@ -44,6 +44,10 @@ defmodule Image.Plug.Cache do
 
   @rendering_version_key {__MODULE__, :rendering_version}
 
+  # By default `inspect/2` leaves out what comes after 50 items, which eight
+  # overlays reach, and the end of a string over 4096 characters.
+  @inspect_options [limit: :infinity, printable_limit: :infinity]
+
   @typedoc """
   The shape returned by `compute/4`. The plug attaches these to the
   conn before the body is sent.
@@ -205,7 +209,7 @@ defmodule Image.Plug.Cache do
       op
       |> Map.from_struct()
       |> Enum.sort_by(fn {k, _} -> Atom.to_string(k) end)
-      |> Enum.map(fn {k, v} -> [Atom.to_string(k), "=", inspect(v)] end)
+      |> Enum.map(fn {k, v} -> [Atom.to_string(k), "=", inspect(v, @inspect_options)] end)
       |> Enum.intersperse(";")
 
     [inspect(struct), "{", fields, "}"]

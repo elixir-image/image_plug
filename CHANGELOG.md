@@ -42,6 +42,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* The ETag covers every overlay. Past the seventh, a change of overlay left it the same, so a cache, the derivative cache included, could answer with another URL's image.
+
 * A streamed response that cannot be finished, because the client is too slow for `:request_timeout` or the encode fails, is aborted. It ended as a complete 200 with an ETag, so caches kept the cut-off image. See `Image.Plug.IncompleteResponseError`.
 
 * An encode that fails before its first byte, such as a WebP wider than 16383 pixels, is answered as an error, not an empty 200. HTTP/1.0 clients get the whole body with a `content-length`.

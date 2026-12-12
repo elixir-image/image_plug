@@ -287,7 +287,10 @@ defmodule Image.Plug.Admin do
   defp inspect_value(value) when is_atom(value), do: Atom.to_string(value)
   defp inspect_value(value) when is_number(value), do: value
   defp inspect_value(value) when is_binary(value), do: value
-  defp inspect_value(value), do: inspect(value)
+
+  defp inspect_value(value) do
+    inspect(value, limit: :infinity, printable_limit: :infinity)
+  end
 
   defp datetime_to_iso(nil), do: nil
   defp datetime_to_iso(%DateTime{} = dt), do: DateTime.to_iso8601(dt)

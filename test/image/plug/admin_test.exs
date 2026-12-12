@@ -57,6 +57,19 @@ defmodule Image.Plug.AdminTest do
     assert is_list(decoded["ops"])
   end
 
+  test "a variant is shown with all of its overlays", %{plug_options: plug_options} do
+    draws = Enum.map_join(1..12, ",", &"draw=url(https://example.com/#{&1}.png)")
+    body = %{"name" => "overlays", "options" => draws}
+    conn = call(:post, "/", body, plug_options)
+    assert conn.status == 201
+
+    assert %{"ops" => [%{"kind" => "Draw", "fields" => %{"layers" => layers}}]} = decode(conn)
+
+    for n <- 1..12 do
+      assert layers =~ "https://example.com/#{n}.png"
+    end
+  end
+
   test "POST / errors 409 on conflict", %{plug_options: plug_options} do
     body = %{"name" => "dup", "options" => "width=100"}
     assert call(:post, "/", body, plug_options).status == 201

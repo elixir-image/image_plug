@@ -55,6 +55,39 @@ defmodule Image.Plug.CacheTest do
     end
   end
 
+  describe "fingerprint/1" do
+    defp drawing(layers) do
+      Pipeline.new()
+      |> Pipeline.append(%Ops.Draw{layers: layers})
+      |> Cache.fingerprint()
+    end
+
+    defp layer(ref, top) do
+      {:ok, source} = Image.Plug.Source.path(ref)
+      %Ops.Draw.Layer{source: source, position: {:offset, [top: top]}}
+    end
+
+    # `inspect/2` leaves out what comes after 50 items, which eight layers
+    # reach, and the end of a long string, unless told not to.
+    test "covers every overlay, however many there are" do
+      for count <- [1, 2, 7, 8, 9, 60, 500] do
+        before = for n <- 2..count//1, do: layer("/a.png", n)
+        base = drawing(before ++ [layer("/a.png", 1)])
+
+        refute {count, drawing(before ++ [layer("/a.png", 2)])} == {count, base}
+        refute {count, drawing(before ++ [layer("/b.png", 1)])} == {count, base}
+        refute {count, drawing(before)} == {count, base}
+        assert {count, drawing(before ++ [layer("/a.png", 1)])} == {count, base}
+      end
+    end
+
+    test "covers the whole of a long value" do
+      long = "/" <> String.duplicate("a", 10_000)
+
+      refute drawing([layer(long <> "1.png", 1)]) == drawing([layer(long <> "2.png", 1)])
+    end
+  end
+
   describe "compute/4" do
     test "Cache-Control: the resolver's own, then immutable for an immutable source, then the default" do
       pipeline = Image.Plug.Pipeline.new(provider: Image.Plug.Provider.Cloudflare)
