@@ -42,6 +42,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* `Vary: Accept` is sent only when `Accept` chooses the format, and no longer replaces a `Vary` the host has set, such as `Origin`.
+
+* The `ETag` header is in double quotes, as HTTP requires, `If-None-Match: *` answers 304, and `format=auto` reads every `Accept` header and does not send a type it refuses with `q=0`.
+
 * The ETag covers every overlay. Past the seventh, a change of overlay left it the same, so a cache, the derivative cache included, could answer with another URL's image.
 
 * A streamed response that cannot be finished, because the client is too slow for `:request_timeout` or the encode fails, is aborted. It ended as a complete 200 with an ETag, so caches kept the cut-off image. See `Image.Plug.IncompleteResponseError`.

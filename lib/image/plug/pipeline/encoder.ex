@@ -189,12 +189,16 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   AVIF is chosen when the `Accept` header names `image/avif` and libvips
   can write it, WebP when it names `image/webp`, and otherwise the
-  source's own format, as `source_format/1` gives it. Wildcards such as `*/*` and `image/*` choose neither: a
-  browser that cannot decode AVIF still sends them.
+  source's own format, as `source_format/1` gives it. A type with a
+  quality of 0 (`image/avif;q=0`) is refused, so it is not chosen; any
+  other quality is ignored, as the CDNs ignore it. Wildcards such as
+  `*/*` and `image/*` choose neither: a browser that cannot decode AVIF
+  still sends them.
 
   ### Arguments
 
-  * `accept` is the request's `Accept` header, or `nil`.
+  * `accept` is the request's `Accept` header, or `nil`. Several headers
+    are joined with commas.
 
   * `source_content_type` is the source image's content type, or `nil`
     for JPEG.
@@ -208,19 +212,33 @@ defmodule Image.Plug.Pipeline.Encoder do
       iex> Image.Plug.Pipeline.Encoder.auto_format("image/webp,*/*", "image/jpeg")
       :webp
 
-      iex> Image.Plug.Pipeline.Encoder.auto_format("*/*", "image/png")
+      iex> Image.Plug.Pipeline.Encoder.auto_format("image/webp;q=0,*/*", "image/png")
       :png
 
   """
   @spec auto_format(String.t() | nil, String.t() | nil) :: :avif | :webp | :png | :gif | :jpeg
   def auto_format(accept, source_content_type) do
-    accept = accept || ""
+    accepted = accepted_types(accept || "")
 
     cond do
-      Capabilities.avif_write?() and String.contains?(accept, "image/avif") -> :avif
-      String.contains?(accept, "image/webp") -> :webp
+      Capabilities.avif_write?() and "image/avif" in accepted -> :avif
+      "image/webp" in accepted -> :webp
       true -> source_format(source_content_type)
     end
+  end
+
+  # The media types an `Accept` header names, less those it refuses with a
+  # quality of 0.
+  defp accepted_types(accept) do
+    for entry <- String.split(accept, ","),
+        [type | parameters] = entry |> String.downcase() |> String.split(";"),
+        not Enum.any?(parameters, &zero_quality?/1) do
+      String.trim(type)
+    end
+  end
+
+  defp zero_quality?(parameter) do
+    Regex.match?(~r/\A\s*q=0(\.0*)?\s*\z/, parameter)
   end
 
   @doc """

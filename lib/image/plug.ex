@@ -639,8 +639,8 @@ defmodule Image.Plug do
 
   defp accept_header(conn) do
     case Plug.Conn.get_req_header(conn, "accept") do
-      [value | _] -> value
       [] -> nil
+      [_ | _] = values -> Enum.join(values, ", ")
     end
   end
 
@@ -764,14 +764,19 @@ defmodule Image.Plug do
 
   defp put_cache_headers(conn, cache) do
     conn
-    |> Plug.Conn.put_resp_header("etag", cache.etag)
+    |> Plug.Conn.put_resp_header("etag", ~s("#{cache.etag}"))
     |> Plug.Conn.put_resp_header("cache-control", cache.cache_control)
     |> put_vary(cache)
     |> put_last_modified(cache)
   end
 
+  defp put_vary(conn, %{vary: []}) do
+    conn
+  end
+
+  # Added beside a `Vary` the host has set, such as `Origin` for CORS.
   defp put_vary(conn, %{vary: [_ | _] = vary}) do
-    Plug.Conn.put_resp_header(conn, "vary", Enum.join(vary, ", "))
+    Plug.Conn.prepend_resp_headers(conn, [{"vary", Enum.join(vary, ", ")}])
   end
 
   defp put_last_modified(conn, %{last_modified: %DateTime{} = ts}) do

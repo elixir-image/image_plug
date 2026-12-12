@@ -41,7 +41,7 @@ Every successful response carries:
 
 * `Content-Type: image/<format>` for the chosen output format.
 
-Conditional GET via `If-None-Match` returns `304 Not Modified` without invoking libvips at all — the ETag is computed from the source meta and the pipeline fingerprint, neither of which requires opening the image.
+Conditional GET via `If-None-Match` (a list of ETags, weak or strong, or `*`) returns `304 Not Modified` without invoking libvips at all — the ETag is computed from the source meta and the pipeline fingerprint, neither of which requires opening the image.
 
 When the encoder couldn't satisfy the requested format (e.g. AVIF without `libaom`), the response also carries `x-image-plug-format-fallback: avif->webp`. This is informational; CDNs key on URL, not on this header.
 

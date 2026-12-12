@@ -549,7 +549,7 @@ defmodule Image.PlugTest do
   end
 
   describe "cache headers (M6)" do
-    test "successful response carries ETag, Cache-Control, and Vary" do
+    test "successful response carries ETag and Cache-Control" do
       options = build_options()
 
       conn =
@@ -557,9 +557,38 @@ defmodule Image.PlugTest do
         |> Image.Plug.call(options)
 
       assert conn.status == 200
-      assert [<<_::binary>>] = Plug.Conn.get_resp_header(conn, "etag")
+      assert [etag] = Plug.Conn.get_resp_header(conn, "etag")
+      assert etag =~ ~r/\A"[A-Za-z0-9_-]+"\z/
       assert [_] = Plug.Conn.get_resp_header(conn, "cache-control")
-      assert ["Accept"] = Plug.Conn.get_resp_header(conn, "vary")
+    end
+
+    test "Vary names Accept only when Accept chooses the format, beside the host's own Vary" do
+      options = build_options()
+
+      for {format, vary} <- [
+            {"format=auto", ["Accept", "Origin"]},
+            {"format=webp", ["Origin"]},
+            {"height=50", ["Origin"]}
+          ] do
+        conn =
+          conn(:get, "/cdn-cgi/image/width=100,#{format}/sample.jpg")
+          |> Plug.Conn.put_resp_header("vary", "Origin")
+          |> Image.Plug.call(options)
+
+        assert conn.status == 200
+        assert {format, Enum.sort(Plug.Conn.get_resp_header(conn, "vary"))} == {format, vary}
+
+        [etag] = Plug.Conn.get_resp_header(conn, "etag")
+
+        again =
+          conn(:get, "/cdn-cgi/image/width=100,#{format}/sample.jpg")
+          |> Plug.Conn.put_req_header("if-none-match", etag)
+          |> Plug.Conn.put_resp_header("vary", "Origin")
+          |> Image.Plug.call(options)
+
+        assert again.status == 304
+        assert {format, Enum.sort(Plug.Conn.get_resp_header(again, "vary"))} == {format, vary}
+      end
     end
 
     test "If-None-Match matching ETag returns 304" do
@@ -578,6 +607,44 @@ defmodule Image.PlugTest do
 
       assert second.status == 304
       assert second.resp_body == ""
+    end
+
+    test "If-None-Match takes a list, a weak ETag and an asterisk" do
+      options = build_options()
+      url = "/cdn-cgi/image/width=100,format=jpeg/sample.jpg"
+      [etag] = conn(:get, url) |> Image.Plug.call(options) |> Plug.Conn.get_resp_header("etag")
+
+      for {value, status} <- [
+            {"W/" <> etag, 304},
+            {~s("other", ) <> etag, 304},
+            {"*", 304},
+            {~s("other"), 200},
+            {~s("*"), 200}
+          ] do
+        conn =
+          conn(:get, url)
+          |> Plug.Conn.put_req_header("if-none-match", value)
+          |> Image.Plug.call(options)
+
+        assert {value, conn.status} == {value, status}
+        assert Plug.Conn.get_resp_header(conn, "etag") == [etag]
+      end
+    end
+
+    test "format=auto reads every Accept header and does not send a type it refuses" do
+      options = build_options()
+
+      for {headers, expected} <- [
+            {["image/avif;q=0, image/webp"], "image/webp"},
+            {["image/avif;q=0, image/webp;q=0"], "image/jpeg"},
+            {["text/html", "image/webp"], "image/webp"}
+          ] do
+        conn = conn(:get, "/cdn-cgi/image/width=100,format=auto/sample.jpg")
+        accept = Enum.map(headers, &{"accept", &1})
+        conn = Image.Plug.call(%{conn | req_headers: accept}, options)
+
+        assert {headers, Plug.Conn.get_resp_header(conn, "content-type")} == {headers, [expected]}
+      end
     end
 
     test "ETag is stable across option ordering" do

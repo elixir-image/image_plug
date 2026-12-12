@@ -211,7 +211,7 @@ Every successful response carries:
 
 * `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` by default. The source resolver can override via `meta.cache_control`.
 
-* `Vary: Accept` so the cache differentiates between content-negotiated formats.
+* `Vary: Accept` when the `Accept` header chooses the format (`format=auto`), so the cache keeps the formats apart.
 
 Conditional GET via `If-None-Match` returns 304 without invoking libvips.
 

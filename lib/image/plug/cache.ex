@@ -7,7 +7,9 @@ defmodule Image.Plug.Cache do
   code, evaluates `If-None-Match` for conditional GETs, and produces a
   default `Cache-Control` directive.
 
-  The ETag is a strong validator computed as:
+  The ETag is a strong validator. `compute/4` returns it bare, as it is
+  used for the key of a derivative cache, and `Image.Plug` puts it in
+  double quotes in the `ETag` header. It is computed as:
 
       base64url(sha256(meta.etag_seed <> "|" <> pipeline_fingerprint <> "|" <> chosen_format <> "|" <> rendering_version <> layer_seeds))
 
@@ -97,7 +99,8 @@ defmodule Image.Plug.Cache do
 
   ### Returns
 
-  * A `t:cache_info/0` map.
+  * A `t:cache_info/0` map. `:vary` is `["Accept"]` when the request's
+    `Accept` header chooses the format, and otherwise empty.
 
   ### Example
 
@@ -127,18 +130,22 @@ defmodule Image.Plug.Cache do
   Returns whether the request's `If-None-Match` header matches the
   computed ETag, so the response can be a 304.
 
-  Accepts the bare ETag form and the `W/"..."` weak form, since some
-  intermediaries strip the surrounding quotes.
+  `If-None-Match: *` matches any ETag, since a request that gets this
+  far has an image to answer with. Also accepts the weak form,
+  `W/"..."`, and the ETag without its quotes, since some intermediaries
+  weaken or strip them.
 
   ### Arguments
 
   * `conn` is a `t:Plug.Conn.t/0`.
 
-  * `etag` is the response's ETag, quoted or bare.
+  * `etag` is the response's ETag without quotes, as `compute/4` returns
+    it.
 
   ### Returns
 
-  * `true` when any entry of any `If-None-Match` header matches, or
+  * `true` when any entry of any `If-None-Match` header matches or is
+    `*`, or
 
   * `false` otherwise.
 
@@ -163,8 +170,12 @@ defmodule Image.Plug.Cache do
       header
       |> String.split(",", trim: true)
       |> Enum.any?(fn entry ->
-        normalised = entry |> String.trim() |> String.replace_prefix("W/", "")
-        normalised == etag or normalised == quoted
+        normalised =
+          entry
+          |> String.trim()
+          |> String.replace_prefix("W/", "")
+
+        normalised in ["*", etag, quoted]
       end)
     end)
   end
@@ -323,5 +334,12 @@ defmodule Image.Plug.Cache do
     @default_cache_control
   end
 
-  defp vary(_pipeline), do: ["Accept"]
+  # The `Accept` header chooses the format only of an `:auto` output.
+  defp vary(%Pipeline{output: %{type: :auto}}) do
+    ["Accept"]
+  end
+
+  defp vary(%Pipeline{}) do
+    []
+  end
 end

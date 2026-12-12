@@ -112,7 +112,7 @@ As on Cloudflare, a `/cdn-cgi/image/` URL with no `format` keeps the source's fo
 
 ### Output format negotiation: `image/*` and `*/*` in `Accept`
 
-AVIF and WebP are chosen only when the `Accept` header names them. `image/*` and `*/*` choose neither, because browsers that cannot decode AVIF send them too (Safari before version 16 sends `image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5`). A request whose `Accept` header names neither gets the source's own format. The ETag, and the derivative-cache key, name the negotiated format, so a cache never serves one client's format to another.
+AVIF and WebP are chosen only when the `Accept` header names them. `image/*` and `*/*` choose neither, because browsers that cannot decode AVIF send them too (Safari before version 16 sends `image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5`). A type with a quality of 0 (`image/avif;q=0`) is refused and not chosen, as HTTP defines it; Cloudflare sends AVIF all the same. Any other quality is ignored, here and on Cloudflare. A request whose `Accept` header names neither gets the source's own format. The ETag, and the derivative-cache key, name the negotiated format, so a cache never serves one client's format to another.
 
 ### Option-cardinality
 

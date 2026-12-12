@@ -140,6 +140,20 @@ defmodule Image.Plug.Pipeline.EncoderTest do
             {"*/*", "image/jpeg", :jpeg},
             {"image/*", "image/png", :png},
             {nil, nil, :jpeg},
+            # A quality of 0 refuses a type (RFC 9110).
+            {"image/avif;q=0", "image/jpeg", :jpeg},
+            {"image/avif ; q=0.000, image/webp", "image/jpeg", :webp},
+            {"image/avif;Q=0,image/webp;q=0", "image/png", :png},
+            {"image/webp, image/avif;q=0.001", "image/jpeg", avif},
+            {"image/avif;v=1;q=0, image/webp;q=1", "image/jpeg", :webp},
+            # Type names are matched whole and in any case.
+            {"IMAGE/WEBP", "image/jpeg", :webp},
+            {"image/avif-sequence, image/webpx", "image/jpeg", :jpeg},
+            # A quality that cannot be read refuses nothing.
+            {"image/webp;q=", "image/jpeg", :webp},
+            {"image/webp;q=zero", "image/jpeg", :webp},
+            {"", "image/jpeg", :jpeg},
+            {",;,;q=0", "image/jpeg", :jpeg},
             {"*/*", "image/gif", :gif},
             {"*/*", "image/svg+xml", :png},
             {"*/*", "image/webp", :webp}

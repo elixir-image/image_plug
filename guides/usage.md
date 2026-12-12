@@ -281,7 +281,7 @@ Every successful response carries:
 
 * `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` by default. Override per-request by having the source resolver populate `meta.cache_control`.
 
-* `Vary: Accept` so caches differentiate content-negotiated formats.
+* `Vary: Accept` when the `Accept` header chooses the format (`format=auto`), so caches keep the formats apart.
 
 * `Last-Modified` when the source resolver provides one.
 

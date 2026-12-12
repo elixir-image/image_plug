@@ -179,7 +179,7 @@ defmodule Image.Plug.DerivativeCacheTest do
     conn = call(@path, context, renderer: :not_running)
 
     assert header(conn, "x-image-plug-cache") == "hit"
-    assert header(conn, "etag") == key
+    assert header(conn, "etag") == ~s("#{key}")
     assert conn.resp_body == "stored body"
   end
 
@@ -191,8 +191,8 @@ defmodule Image.Plug.DerivativeCacheTest do
 
     assert conn.status == 200
     assert header(conn, "x-image-plug-cache") == "miss"
-    assert header(conn, "etag") == key_for(@path, :webp, context, [])
-    refute header(conn, "etag") == key
+    assert header(conn, "etag") == ~s("#{key_for(@path, :webp, context, [])}")
+    refute header(conn, "etag") == ~s("#{key}")
     refute conn.resp_body == "stored body"
   end
 
