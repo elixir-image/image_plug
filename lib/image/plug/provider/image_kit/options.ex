@@ -27,7 +27,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   separated by `:`. Each stage is applied to the result of the one
   before: the pipeline holds the stages in order, separated by
   `Image.Plug.Pipeline.Ops.Stage`. Within a stage a rotation runs
-  before the resize, as ImageKit's does. The output settings belong to
+  before the resize, as ImageKit's does. When a stage repeats a
+  parameter, or an effect, the first one applies, as on ImageKit, and the
+  others are ignored. The output settings belong to
   the whole delivery, whichever stage carries them.
 
   ImageKit-only features that don't fit the canonical IR
@@ -165,6 +167,19 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       {key, value} = parse_entry(entry)
       {key, value, index}
     end)
+    |> Enum.uniq_by(&repeat_key/1)
+  end
+
+  # Within a stage the first entry of a key applies and the later ones are
+  # ignored. Each effect is a key of its own (measured on the live CDN,
+  # 2026-12-12).
+  defp repeat_key({"e", value, _index}) do
+    [effect | _arguments] = String.split(value, "-", parts: 2)
+    {"e", effect}
+  end
+
+  defp repeat_key({key, _value, _index}) do
+    key
   end
 
   # An entry is `<prefix>-<value>` where prefix is a short token.

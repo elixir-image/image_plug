@@ -429,6 +429,36 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
   end
 
+  # Measured on ik.imagekit.io, 2026-12-12.
+  describe "repeated parameters" do
+    test "the first of a stage applies" do
+      for {repeated, first} <- [
+            {"w-100,w-200", "w-100"},
+            {"w-200,w-abc", "w-200"},
+            {"bl-5,bl-20", "bl-5"},
+            {"rt-90,rt-180", "rt-90"},
+            {"q-10,q-90", "q-10"},
+            {"t-25,t-false", "t-25"},
+            {"t-false,t-25", "t-false"},
+            {"w-200,h-100,fo-top,fo-bottom", "w-200,h-100,fo-top"},
+            {"e-sharpen-5,e-sharpen-20", "e-sharpen-5"},
+            {"e-usm-2-2-0.8-0.024,e-usm-6-6-3-0.1", "e-usm-2-2-0.8-0.024"}
+          ] do
+        assert {repeated, Options.parse(repeated)} == {repeated, Options.parse(first)}
+      end
+    end
+
+    test "different effects all apply, and so do stages" do
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: +0.0, contrast: contrast}]}} =
+               Options.parse("e-grayscale,e-contrast")
+
+      assert contrast > 1.0
+
+      assert {:ok, %Pipeline{ops: [%Ops.Blur{}, %Ops.Stage{}, %Ops.Blur{}]}} =
+               Options.parse("bl-5:bl-20")
+    end
+  end
+
   describe "unsupported / unknown" do
     test "n- (named transform) returns :unsupported_option" do
       assert {:error, %Error{tag: :unsupported_option}} = Options.parse("n-my_named")
@@ -439,7 +469,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Options.parse("t-true")
 
       assert {:ok, %Pipeline{ops: [%Ops.Trim{threshold: 25}]}} = Options.parse("t-25")
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("t-25,t-false")
+      assert {:ok, %Pipeline{ops: []}} = Options.parse("t-false")
 
       for value <- ["0", "100", "-5", "abc", ""] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("t-" <> value)

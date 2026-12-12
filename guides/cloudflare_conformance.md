@@ -114,9 +114,9 @@ As on Cloudflare, a `/cdn-cgi/image/` URL with no `format` keeps the source's fo
 
 AVIF and WebP are chosen only when the `Accept` header names them. `image/*` and `*/*` choose neither, because browsers that cannot decode AVIF send them too (Safari before version 16 sends `image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5`). A type with a quality of 0 (`image/avif;q=0`) is refused and not chosen, as HTTP defines it; Cloudflare sends AVIF all the same. Any other quality is ignored, here and on Cloudflare. A request whose `Accept` header names neither gets the source's own format. The ETag, and the derivative-cache key, name the negotiated format, so a cache never serves one client's format to another.
 
-### Option-cardinality
+### Repeated options
 
-Cloudflare's docs are silent on what happens when an option key appears twice (`width=200,width=400`). We treat duplicates as last-wins through the parser, then the normaliser enforces "at most one" cardinality per op kind and raises `:invalid_option` if multiple op-emitting keys collide after parsing (e.g. two `width=` entries that produce two `Resize` ops would fail normalisation). In practice the parser already de-duplicates inside one Resize op so this only matters for the few keys that emit a fresh op each time. Behaviour is consistent and predictable; it may differ from Cloudflare's edge.
+When an option is repeated, the last one applies and the others are ignored, as on Cloudflare: `width=100,width=200` is 200 wide, and so is `w=100,width=200`. An ignored value is not checked, so `width=abc,width=200` is 200 wide too. The exception is `draw`, whose URL form is ours: each one adds a layer.
 
 ### ETag derivation
 

@@ -141,6 +141,10 @@ A path segment is a transformation when each of its comma-separated parts is low
 
 Cloudinary chains transforms with `/`: `c_crop,w_400,h_400/c_scale,w_200`. Each stage is applied to the result of the one before, so that URL crops a 400×400 region and then scales it to 200×200, and `e_sharpen/w_200/e_sharpen` sharpens at both resolutions. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Ops.Stage`, and orders the ops of each stage on their own. The output settings (`f_`, `q_`, `fl_`, `dpr_`) belong to the whole delivery, whichever stage carries them, except that `dpr_` also scales the stage it is in; without its own, a stage is scaled only if it is the last with a size, or comes after that. The results were checked against the live CDN for chained crops, scales, pads and rotations.
 
+### Repeated parameters
+
+When a component repeats a parameter, the last one applies and the others are ignored, as on Cloudinary. All effects are one parameter, `e_`, so `e_sepia,e_blur:400` is the blur alone, and `e_brightness:50,e_contrast:50` the contrast alone. Put each effect in a component of its own to apply them all: `e_sepia/e_blur:400`. An ignored value is not checked, so `w_0,w_100` is 100 wide. Flags (`fl_`) are the exception: they add up.
+
 ### Canonical-string for signing
 
 The signature is the SHA-256 digest of `<transforms>/<source><api_secret>`, in URL-safe base64 cut to 32 characters. The version and any query are left out, and the source is signed escaped as the SDKs escape it (`cat%402x.png`), however the URL writes it. It is tested against URLs signed by Cloudinary's SDK.

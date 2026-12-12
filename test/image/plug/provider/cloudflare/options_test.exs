@@ -141,6 +141,26 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     end
   end
 
+  # Measured on developers.cloudflare.com, 2026-12-12.
+  describe "repeated options" do
+    test "the last applies, under either name, and the others are not checked" do
+      for {repeated, last} <- [
+            {"width=100,width=200", "width=200"},
+            {"w=100,width=200", "width=200"},
+            {"width=200,w=100", "width=100"},
+            {"width=abc,width=200", "width=200"},
+            {"blur=5,blur=20", "blur=20"},
+            {"brightness=0.5,brightness=1.5", "brightness=1.5"},
+            {"width=200,height=200,fit=cover,fit=pad", "width=200,height=200,fit=pad"}
+          ] do
+        assert {:ok, pipeline} = Options.parse(repeated)
+        assert {:ok, ^pipeline} = Options.parse(last)
+      end
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("width=200,width=abc")
+    end
+  end
+
   describe "empty input" do
     test "empty string yields an empty pipeline" do
       assert {:ok, %Pipeline{ops: []}} = Options.parse("")

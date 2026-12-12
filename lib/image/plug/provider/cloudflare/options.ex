@@ -18,7 +18,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   * Misc: `segment`, `onerror`.
 
-  Aliases normalise to the canonical key before dispatch. Unknown
+  Aliases normalise to the canonical key before dispatch. When a key is
+  repeated the last one applies, as on Cloudflare, and the others are
+  ignored, except that each `draw` adds a layer. Unknown
   keys return an `:unknown_option` error by default; pass `strict?: false` to
   log and ignore them. Drawing/overlays via the URL `draw=` grammar
   (`url(...)`, `width`, `height`, `fit`, `gravity`, `opacity`, `top`,
@@ -157,12 +159,33 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     options_string
     |> String.split(",", trim: true)
     |> Enum.map(&split_kv/1)
+    |> keep_last()
+  end
+
+  # The last entry of a key, under either of its names, replaces the earlier
+  # ones, which are not even checked (measured on the live CDN, 2026-12-12).
+  # Each `draw` adds a layer: that grammar is image_plug's own.
+  defp keep_last(entries) do
+    entries
+    |> Enum.with_index()
+    |> Enum.reverse()
+    |> Enum.uniq_by(&repeat_key/1)
+    |> Enum.reverse()
+    |> Enum.map(fn {entry, _index} -> entry end)
+  end
+
+  defp repeat_key({{"draw", _value}, index}) do
+    {"draw", index}
+  end
+
+  defp repeat_key({{key, _value}, _index}) do
+    key
   end
 
   defp split_kv(entry) do
     case String.split(entry, "=", parts: 2) do
-      [key] -> {String.trim(key), nil}
-      [key, value] -> {String.trim(key), String.trim(value)}
+      [key] -> {canonical_key(String.trim(key)), nil}
+      [key, value] -> {canonical_key(String.trim(key)), String.trim(value)}
     end
   end
 
@@ -178,7 +201,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
        }}
 
     Enum.reduce_while(entries, initial, fn {key, value}, {:ok, acc} ->
-      case apply_entry(canonical_key(key), value, acc, strict?) do
+      case apply_entry(key, value, acc, strict?) do
         {:ok, acc} -> {:cont, {:ok, acc}}
         {:error, _} = error -> {:halt, error}
       end

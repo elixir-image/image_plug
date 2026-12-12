@@ -29,7 +29,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   separated by `/`. Each stage is applied to the result of the one
   before: the pipeline holds the stages in order, separated by
   `Image.Plug.Pipeline.Ops.Stage`. Within a stage a rotation runs
-  before the resize, as Cloudinary's does. The output settings
+  before the resize, as Cloudinary's does. When a stage repeats a
+  parameter the last one applies, as on Cloudinary, and the others are
+  ignored. All effects are one parameter, `e_`, so `e_sepia,e_blur:400`
+  is the blur alone; `e_sepia/e_blur:400` is both. Flags (`fl_`) add up.
+  The output settings
   (`f_`, `q_`, `fl_`, `dpr_`) belong to the whole delivery, whichever
   stage carries them.
 
@@ -223,6 +227,25 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       {key, value} = parse_entry(entry)
       {key, value, index}
     end)
+    |> keep_last()
+  end
+
+  # Within a stage the last entry of a key replaces the earlier ones, which
+  # are not even checked, and `e_` is one key whichever effect it names. Only
+  # flags add up (measured on the live CDN, 2026-12-12).
+  defp keep_last(entries) do
+    entries
+    |> Enum.reverse()
+    |> Enum.uniq_by(&repeat_key/1)
+    |> Enum.reverse()
+  end
+
+  defp repeat_key({"fl", value, _index}) do
+    {"fl", value}
+  end
+
+  defp repeat_key({key, _value, _index}) do
+    key
   end
 
   # An entry is `<prefix>_<value>` where prefix is a short letter

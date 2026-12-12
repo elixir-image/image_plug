@@ -127,6 +127,10 @@ Every source, and every overlay, is turned upright from its EXIF orientation bef
 
 ImageKit chains transforms with `:`: `tr:w-400,h-200,cm-extract:w-200`. Each stage is applied to the result of the one before, so that URL extracts a 400×200 region and then scales it to 200×100. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Ops.Stage`, and orders the ops of each stage on their own. The output settings (`f-`, `q-`, `lo-`, `pr-`, `cs-`, `dpr-`) belong to the whole delivery, whichever stage carries them. The results were checked against the live CDN for chained extracts, resizes, pads and rotations.
 
+### Repeated parameters
+
+When a stage repeats a parameter, the first one applies and the others are ignored, as on ImageKit: `w-100,w-200` is 100 wide. Each effect is a parameter of its own, so `e-grayscale,e-contrast` applies both, and `e-sharpen-5,e-sharpen-20` only the first.
+
 ### Path-prefix vs query-string
 
 ImageKit accepts both `tr:w-200/sample.jpg` and `sample.jpg?tr=w-200`. The provider recognises both — and even accepts a mix (`tr:w-200/sample.jpg?tr=q-80` produces the merged set `w-200,q-80`). The component-side adapter only emits the path-prefix form (the documented default). Mixing is permitted on inbound for compatibility with hand-rolled URLs.

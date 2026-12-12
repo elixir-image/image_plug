@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Breaking changes
 
+* Cloudinary `e_` is one parameter, as on the live CDN, so of several in a component only the last applies. Write `e_sepia/e_blur:400`, not `e_sepia,e_blur:400`, for both.
+
 * imgix, ImageKit and Cloudinary signatures are those of the vendors, so URLs signed by their SDKs verify and URLs signed by earlier versions of image_plug or image_components do not. Upgrade both together and sign stored URLs again.
 
 * The seeded `"public"` variant needs a signature when signing is required. Store it with `never_require_signed_urls?: true` to serve it unsigned.
@@ -35,6 +37,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * `c:Image.Plug.SourceResolver.etag_seed/2`, an optional callback that identifies a source without decoding it, implemented by the File, HTTP and Composite resolvers. `Image.Plug.Cache.rendering_version/0` names the library versions the ETag covers.
 
 ### Changed
+
+* On ImageKit the first of a repeated option applies, not the last. On Cloudinary and Cloudflare a value that a later one replaces is no longer checked, so `w_0,w_100` is not a 400.
 
 * A Cloudflare size with no `fit`, on the image or a `draw=` layer, is `scale-down` (never enlarged), Cloudflare's documented default, instead of `contain`.
 

@@ -252,18 +252,14 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "e_brightness/contrast/saturation/gamma adjustments" do
-      assert {:ok,
-              %Pipeline{
-                ops: [
-                  %Ops.Adjust{
-                    brightness: +1.2,
-                    contrast: +1.1,
-                    saturation: +0.5,
-                    gamma: +0.9
-                  }
-                ]
-              }} =
-               Options.parse("e_brightness:20,e_contrast:10,e_saturation:-50,e_gamma:-10")
+      for {options, adjust} <- [
+            {"e_brightness:20", %Ops.Adjust{brightness: 1.2}},
+            {"e_contrast:10", %Ops.Adjust{contrast: 1.1}},
+            {"e_saturation:-50", %Ops.Adjust{saturation: 0.5}},
+            {"e_gamma:-10", %Ops.Adjust{gamma: 0.9}}
+          ] do
+        assert {:ok, %Pipeline{ops: [^adjust]}} = Options.parse(options)
+      end
     end
 
     test "e_grayscale sets adjust.saturation to 0" do
@@ -539,6 +535,65 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
   end
 
+  # Measured on res.cloudinary.com, 2026-12-12.
+  describe "repeated parameters" do
+    test "the last of a component applies, and e_ is one parameter" do
+      for {repeated, last} <- [
+            {"e_sepia,e_blur:400", "e_blur:400"},
+            {"e_blur:400,e_sepia", "e_sepia"},
+            {"e_brightness:50,e_contrast:50", "e_contrast:50"},
+            {"e_trim,e_sepia", "e_sepia"},
+            {"e_blur:400,a_90,e_sepia", "a_90,e_sepia"},
+            {"w_200,w_100", "w_100"},
+            {"a_10,a_90", "a_90"},
+            {"r_10,r_60", "r_60"},
+            {"o_30,o_80", "o_80"},
+            {"q_10,q_90", "q_90"},
+            {"bo_5px_solid_red,bo_10px_solid_blue", "bo_10px_solid_blue"},
+            {"w_200,h_200,c_fill,c_pad", "w_200,h_200,c_pad"},
+            {"w_200,h_300,c_pad,b_red,b_blue", "w_200,h_300,c_pad,b_blue"},
+            {"l_woman,l_sample,w_100", "l_sample,w_100"}
+          ] do
+        assert {repeated, Options.parse(repeated)} == {repeated, Options.parse(last)}
+      end
+    end
+
+    test "a value that is replaced is not checked" do
+      for {repeated, last} <- [
+            {"e_bogus,e_sepia", "e_sepia"},
+            {"e_blur:abc,e_sepia", "e_sepia"},
+            {"w_0,w_100", "w_100"},
+            {"a_hflip,a_90", "a_90"},
+            {"r_abc,r_20", "r_20"}
+          ] do
+        assert {:ok, pipeline} = Options.parse(repeated)
+        assert {:ok, ^pipeline} = Options.parse(last)
+      end
+
+      assert {:error, %Error{tag: :unknown_option}} = Options.parse("e_sepia,e_bogus")
+    end
+
+    test "flags add up, and each is checked" do
+      {:ok, progressive} = Options.parse("f_jpg,fl_progressive")
+      {:ok, lossy} = Options.parse("f_jpg,fl_lossy")
+
+      for options <- ["f_jpg,fl_progressive,fl_lossy", "f_jpg,fl_lossy,fl_progressive"] do
+        {:ok, both} = Options.parse(options)
+        refute both == progressive
+        refute both == lossy
+      end
+
+      for options <- ["fl_bogus,fl_lossy", "fl_lossy,fl_bogus"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+      end
+    end
+
+    test "effects in components of their own all apply, in order" do
+      assert {:ok, %Pipeline{ops: [%Ops.Blur{}, %Ops.Stage{}, %Ops.Sepia{}]}} =
+               Options.parse("e_blur:400/e_sepia")
+    end
+  end
+
   describe "unsupported / unknown" do
     test "e_vignette emits a Vignette op" do
       assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: 0.2}]}} =
@@ -583,23 +638,18 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "round-trip canonical ordering" do
-    test "rotate -> resize -> background -> border -> adjust -> sharpen -> blur" do
-      {:ok, pipeline} =
-        Options.parse(
-          "e_blur:200,e_sharpen:20,e_brightness:10,bo_2px_solid_fff,b_rgb:000,w_200,c_fill,a_90"
-        )
+    test "rotate -> resize -> background -> border -> effect" do
+      for {effect, op} <- [
+            {"e_brightness:10", Ops.Adjust},
+            {"e_sharpen:20", Ops.Sharpen},
+            {"e_blur:200", Ops.Blur}
+          ] do
+        {:ok, pipeline} =
+          Options.parse("#{effect},bo_2px_solid_fff,b_rgb:000,w_200,c_fill,a_90")
 
-      kinds = Enum.map(pipeline.ops, & &1.__struct__)
-
-      assert kinds == [
-               Ops.Rotate,
-               Ops.Resize,
-               Ops.Background,
-               Ops.Border,
-               Ops.Adjust,
-               Ops.Sharpen,
-               Ops.Blur
-             ]
+        kinds = Enum.map(pipeline.ops, & &1.__struct__)
+        assert kinds == [Ops.Rotate, Ops.Resize, Ops.Background, Ops.Border, op]
+      end
     end
   end
 end
