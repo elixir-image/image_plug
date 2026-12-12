@@ -48,6 +48,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* An entry evicted from `Image.Plug.DerivativeCache.File` while it is being sent no longer causes a 500 or a response cut short: its body stays on disk for at least a minute.
+
+* The derivative cache's janitor takes time in proportion to the number of entries, not to its square.
+
 * Cloudinary `e_pixelate` and imgix `px` keep the size of the image and follow the live CDNs: blocks grow with `dpr`, stop at 200 and 100 pixels, and without a value are sized from the image.
 
 * An HTTP source that arrives but is not an image gets a 415 (`:unsupported_source_format`) rather than a 502.

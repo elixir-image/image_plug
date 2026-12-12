@@ -37,6 +37,18 @@ defmodule Image.Plug.DerivativeCache.FileTest do
       assert {:error, :not_found} = Cache.get(key(3), dir: dir)
     end
 
+    test "mark_used/1 does not create a file that has been deleted", %{tmp_dir: dir} do
+      path = Path.join(dir, "deleted.meta")
+      assert {:error, :enoent} = Cache.mark_used(path)
+      refute File.exists?(path)
+
+      File.write!(path, "image/png")
+      File.touch!(path, 1_000)
+      assert :ok = Cache.mark_used(path)
+      assert_in_delta File.stat!(path, time: :posix).mtime, System.os_time(:second), 2
+      assert File.read!(path) == "image/png"
+    end
+
     test "leaves no temporary files behind", %{tmp_dir: dir} do
       :ok = Cache.put(key(4), "body", @entry, dir: dir)
 
@@ -107,6 +119,81 @@ defmodule Image.Plug.DerivativeCache.FileTest do
 
       assert {:ok, _, _} = Cache.get(key(1), dir: dir)
       assert {:error, :not_found} = Cache.get(key(2), dir: dir)
+    end
+
+    # A web server opens the file after it has sent the headers, so the
+    # body must outlast the entry, whichever janitor sweeps next.
+    test "keeps the body of an evicted entry for the responses still reading it", context do
+      dir = context.tmp_dir
+      :ok = Cache.put(key(1), "body", @entry, dir: dir)
+      File.touch!(Cache.body_path(dir, key(1)), System.os_time(:second) - 3_600)
+      {:ok, {:file, path}, _entry} = Cache.get(key(1), dir: dir)
+
+      janitor = start_janitor(dir, 1)
+      assert %{evicted: 1, bytes: 0} = Janitor.sweep(janitor)
+      assert {:error, :not_found} = Cache.get(key(1), dir: dir)
+      assert File.read!(path) == "body"
+
+      assert %{evicted: 0, bytes: 0} = Janitor.sweep(janitor)
+      assert File.read!(path) == "body"
+
+      File.touch!(path, System.os_time(:second) - 50)
+      Janitor.sweep(janitor)
+      assert File.exists?(path)
+
+      File.touch!(path, System.os_time(:second) - 70)
+      Janitor.sweep(janitor)
+      refute File.exists?(path)
+    end
+
+    test "keeps bodies and temporary files for a minute when it sweeps more often", context do
+      shard = Path.join(context.tmp_dir, "ab")
+      File.mkdir_p!(shard)
+      names = ["abbody", "abwriting.1.tmp"]
+
+      for name <- names do
+        path = Path.join(shard, name)
+        File.write!(path, "left")
+        File.touch!(path, System.os_time(:second) - 30)
+      end
+
+      name = :"janitor_#{System.unique_integer([:positive])}"
+      options = [dir: context.tmp_dir, max_bytes: 1, interval: 1_000, name: name]
+      janitor = start_supervised!(Cache.child_spec(options))
+      Janitor.sweep(janitor)
+
+      assert Enum.sort(File.ls!(shard)) == names
+    end
+
+    test "stores an evicted entry again", %{tmp_dir: dir} do
+      :ok = Cache.put(key(1), "old", @entry, dir: dir)
+      janitor = start_janitor(dir, 1)
+      Janitor.sweep(janitor)
+
+      assert :ok = Cache.put(key(1), "new", @entry, dir: dir)
+      assert {:ok, {:file, path}, @entry} = Cache.get(key(1), dir: dir)
+      assert File.read!(path) == "new"
+    end
+
+    # 4 times the entries took 15 times the work when each entry's body was
+    # looked up in the list of every file.
+    test "does work in proportion to the number of entries", %{tmp_dir: dir} do
+      [small, large] =
+        for count <- [500, 2_000] do
+          counted_dir = Path.join(dir, "#{count}")
+
+          for n <- 1..count do
+            :ok = Cache.put(key(n), "body", @entry, dir: counted_dir)
+          end
+
+          janitor = start_janitor(counted_dir, 1_000_000)
+          {:reductions, before} = Process.info(janitor, :reductions)
+          Janitor.sweep(janitor)
+          {:reductions, later} = Process.info(janitor, :reductions)
+          later - before
+        end
+
+      assert large / small < 8
     end
 
     test "does nothing under the limit", %{tmp_dir: dir} do

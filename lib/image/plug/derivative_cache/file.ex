@@ -41,6 +41,12 @@ defmodule Image.Plug.DerivativeCache.File do
   that were killed mid-write. Without a janitor the directory grows
   without bound.
 
+  The body of a deleted entry stays on disk for one more `:interval`,
+  and for at least a minute, because a response may still be reading it.
+  The directory can hold that much more than `:max_bytes`. To empty a
+  cache that is in use, delete the `.meta` files and leave the bodies to
+  the janitor.
+
   When `config :image_plug, :derivative_cache` names a `:dir`, the
   `:image_plug` application starts the janitor for it. A host that
   sets the dependency to `runtime: false`, or that runs more than one
@@ -55,7 +61,14 @@ defmodule Image.Plug.DerivativeCache.File do
 
   @behaviour Image.Plug.DerivativeCache
 
+  require Record
+
   alias Image.Plug.Error
+
+  Record.defrecordp(
+    :file_info,
+    Record.extract(:file_info, from_lib: "kernel/include/file.hrl")
+  )
 
   @default_max_bytes 1_073_741_824
   @default_interval 60_000
@@ -111,7 +124,7 @@ defmodule Image.Plug.DerivativeCache.File do
          {:ok, meta} <- read_meta(meta_path(dir, key)),
          {:ok, entry} <- parse_meta(meta),
          {:ok, body_path} <- existing(body_path(dir, key)) do
-      _ = File.touch(meta_path(dir, key))
+      _ = mark_used(meta_path(dir, key))
       {:ok, {:file, body_path}, entry}
     end
   end
@@ -232,6 +245,15 @@ defmodule Image.Plug.DerivativeCache.File do
         _ = File.rm(temporary)
         error
     end
+  end
+
+  # Sets a file's modification time to now. `File.touch/1` would create a
+  # file that the janitor has just deleted.
+  @doc false
+  @spec mark_used(Path.t()) :: :ok | {:error, File.posix()}
+  def mark_used(path) do
+    now = System.os_time(:second)
+    :file.write_file_info(path, file_info(mtime: now), [:raw, time: :posix])
   end
 
   @doc false

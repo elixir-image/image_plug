@@ -61,6 +61,12 @@ defmodule Image.Plug.DerivativeCache do
   Returns `{:ok, body, entry}` on a hit and `{:error, :not_found}` on
   a miss. Any other error is treated as a miss by `Image.Plug`.
 
+  The file of a `{:file, path}` body must stay in place until the
+  response has been sent: the web server opens it by name, after it has
+  sent the headers. A cache that deletes files must therefore first stop
+  returning them, and delete them some time later, as
+  `Image.Plug.DerivativeCache.File` does.
+
   """
   @callback get(key(), options :: keyword()) ::
               {:ok, body(), entry()} | {:error, :not_found | term()}

@@ -6,9 +6,16 @@ defmodule Image.Plug.DerivativeCache.File.Janitor do
   Every `:interval` milliseconds the janitor totals the entries in the
   directory. When they exceed `:max_bytes` it deletes entries, least
   recently used first, until they total no more than 90% of the limit,
-  so that it is not evicting on every sweep. It also removes temporary
-  files, and bodies without a `.meta` file, that are older than
-  `:interval`: those are left by renders killed while writing.
+  so that it is not evicting on every sweep.
+
+  An entry is deleted in two steps, because a web server opens the body
+  by name after it has sent the response's headers. The sweep that evicts
+  an entry deletes its `.meta` file, after which no request finds it. A
+  later sweep deletes the body, once `:interval`, and at least a minute,
+  has passed.
+
+  The same rule removes the temporary files, and the bodies without a
+  `.meta` file, that renders killed while writing leave behind.
 
   Start it with `Image.Plug.DerivativeCache.File.child_spec/1`, or let
   the `:image_plug` application start it from
@@ -18,8 +25,14 @@ defmodule Image.Plug.DerivativeCache.File.Janitor do
 
   use GenServer
 
+  alias Image.Plug.DerivativeCache.File, as: Cache
+
   # Fraction of `:max_bytes` an over-limit sweep evicts down to.
   @low_watermark 0.9
+
+  # The least time, in seconds, that the body of an evicted entry is kept
+  # for the responses that are still reading it.
+  @shortest_grace 60
 
   @doc false
   def child_spec(options) do
@@ -64,7 +77,7 @@ defmodule Image.Plug.DerivativeCache.File.Janitor do
 
   @impl GenServer
   def init(options) do
-    case Image.Plug.DerivativeCache.File.fetch_dir(options) do
+    case Cache.fetch_dir(options) do
       {:ok, dir} ->
         state = %{
           dir: dir,
@@ -97,16 +110,16 @@ defmodule Image.Plug.DerivativeCache.File.Janitor do
   end
 
   defp do_sweep(state) do
-    now = System.os_time(:second)
-    stale_before = now - div(state.interval, 1_000)
+    grace = max(div(state.interval, 1_000), @shortest_grace)
     files = list_files(state.dir)
+    sizes = Map.new(files, &{&1.path, &1.size})
 
-    remove_leftovers(files, stale_before)
+    remove_leftovers(files, sizes, System.os_time(:second) - grace)
 
     entries =
       files
       |> Enum.filter(&String.ends_with?(&1.path, ".meta"))
-      |> Enum.map(&entry(&1, files))
+      |> Enum.map(&entry(&1, sizes))
 
     total =
       entries
@@ -134,37 +147,42 @@ defmodule Image.Plug.DerivativeCache.File.Janitor do
     {:halt, acc}
   end
 
+  # The body's grace period starts now, not when it was written.
   defp evict_entry(entry, acc, _target) do
+    _ = Cache.mark_used(entry.body)
     _ = File.rm(entry.meta)
-    _ = File.rm(entry.body)
     {:cont, %{evicted: acc.evicted + 1, bytes: acc.bytes - entry.bytes}}
   end
 
-  defp entry(meta_file, files) do
+  defp entry(meta_file, sizes) do
     body = String.replace_suffix(meta_file.path, ".meta", "")
-    body_size = Enum.find_value(files, 0, fn file -> file.path == body && file.size end)
 
     %{
       meta: meta_file.path,
       body: body,
       used_at: meta_file.mtime,
-      bytes: meta_file.size + body_size
+      bytes: meta_file.size + Map.get(sizes, body, 0)
     }
   end
 
-  # Temporary files, and bodies whose `.meta` was never written, older
-  # than one interval belong to renders that were killed mid-write.
-  defp remove_leftovers(files, stale_before) do
-    metas = MapSet.new(files, & &1.path)
-
-    for file <- files, file.mtime < stale_before, leftover?(file.path, metas) do
-      File.rm(file.path)
+  # Removes the temporary files and the bodies without a `.meta` that are
+  # older than `stale_before`: an entry was evicted, or the render that
+  # wrote it was killed. A large directory takes a while to list, and an
+  # entry may be written again meanwhile, so each is looked at once more.
+  defp remove_leftovers(files, sizes, stale_before) do
+    for %{path: path, mtime: mtime} <- files,
+        mtime < stale_before,
+        leftover?(path, &is_map_key(sizes, &1)),
+        [%{mtime: mtime}] <- [stat(path)],
+        mtime < stale_before,
+        leftover?(path, &File.exists?/1) do
+      File.rm(path)
     end
   end
 
-  defp leftover?(path, metas) do
+  defp leftover?(path, exists?) do
     String.ends_with?(path, ".tmp") or
-      (not String.ends_with?(path, ".meta") and not MapSet.member?(metas, path <> ".meta"))
+      (not String.ends_with?(path, ".meta") and not exists?.(path <> ".meta"))
   end
 
   defp list_files(dir) do
