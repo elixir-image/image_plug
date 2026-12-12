@@ -184,6 +184,8 @@ Reads from a configured root directory.
 
 * Streaming-friendly decode: passes the file path to `Image.open/2` via `File.stream!(path, 2048, [])`.
 
+* `:fail_on` — how damaged a source may be before it is refused with a 415, as for `Image.open/2`. The default, `:truncated`, refuses a JPEG, PNG or GIF that is cut short, such as one whose upload was interrupted. With `:none` it is served, and cached, with the missing part blank. A JPEG or GIF that lacks only its end marker counts as cut short although it looks whole, so use `:none` if the root holds many of those.
+
 ### `Image.Plug.SourceResolver.HTTP`
 
 Streams from `http(s)://` URLs via `Image.from_req_stream_with_response/2`. Requires the optional `:req` dependency.

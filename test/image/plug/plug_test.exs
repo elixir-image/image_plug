@@ -523,6 +523,115 @@ defmodule Image.PlugTest do
     end
   end
 
+  describe "a source that is cut short" do
+    @describetag :tmp_dir
+
+    # Serves the overlay a `draw=` URL names from the files as well.
+    defmodule FilesResolver do
+      @behaviour Image.Plug.SourceResolver
+
+      @impl true
+      def load(source, options) do
+        Image.Plug.SourceResolver.File.load(path(source), options)
+      end
+
+      @impl true
+      def etag_seed(source, options) do
+        Image.Plug.SourceResolver.File.etag_seed(path(source), options)
+      end
+
+      defp path(%Image.Plug.Source{kind: :url, ref: url}) do
+        %Image.Plug.Source{kind: :path, ref: URI.parse(url).path}
+      end
+
+      defp path(source) do
+        source
+      end
+    end
+
+    # Each format, whole and cut to 60% of its bytes.
+    setup %{tmp_dir: tmp_dir} do
+      File.cp!(Path.join(@fixtures, "landscape.jpg"), Path.join(tmp_dir, "whole.jpg"))
+      image = Image.open!(Path.join(tmp_dir, "whole.jpg"))
+
+      writers = [
+        {"cut.jpg", ".jpg", []},
+        {"progressive.jpg", ".jpg", [progressive: true]},
+        {"cut.png", ".png", []},
+        {"cut.gif", ".gif", []},
+        {"cut.webp", ".webp", []}
+      ]
+
+      for {name, suffix, options} <- writers do
+        bytes = Image.write!(image, :memory, [suffix: suffix] ++ options)
+        part = binary_part(bytes, 0, div(byte_size(bytes) * 6, 10))
+        File.write!(Path.join(tmp_dir, name), part)
+      end
+
+      %{files: Enum.map(writers, &elem(&1, 0))}
+    end
+
+    defp call_cut(path, tmp_dir, extra \\ []) do
+      {resolver_options, extra} = Keyword.pop(extra, :resolver_options, [])
+      resolver = {FilesResolver, [root: tmp_dir] ++ resolver_options}
+
+      :get
+      |> conn("/cdn-cgi/image/" <> path)
+      |> Image.Plug.call(build_options([source_resolver: resolver] ++ extra))
+    end
+
+    test "is refused with a 415 that is not cached", %{files: files, tmp_dir: tmp_dir} do
+      cache_dir = Path.join(tmp_dir, "cache")
+      cache = [derivative_cache: {Image.Plug.DerivativeCache.File, dir: cache_dir}]
+
+      for file <- files, options <- ["width=100,format=jpeg", "format=webp"] do
+        conn = call_cut("#{options}/#{file}", tmp_dir, cache)
+
+        assert {file, conn.status} == {file, 415}
+
+        assert Plug.Conn.get_resp_header(conn, "x-image-plug-error") == [
+                 "unsupported_source_format"
+               ]
+
+        assert Plug.Conn.get_resp_header(conn, "cache-control") == ["no-store"]
+        assert Plug.Conn.get_resp_header(conn, "etag") == []
+      end
+
+      assert Path.wildcard(Path.join(cache_dir, "**/*")) == []
+      assert call_cut("width=100,format=jpeg/whole.jpg", tmp_dir).status == 200
+    end
+
+    test "is not served by :fallback_to_source", %{files: files, tmp_dir: tmp_dir} do
+      for file <- files do
+        conn = call_cut("width=100/#{file}", tmp_dir, on_error: :fallback_to_source)
+        assert {file, conn.status} == {file, 415}
+      end
+    end
+
+    test "is refused as an overlay", %{files: files, tmp_dir: tmp_dir} do
+      for file <- ["whole.jpg" | files] do
+        status =
+          if file == "whole.jpg" do
+            200
+          else
+            415
+          end
+
+        overlay = URI.encode("url(https://example.com/#{file})", &URI.char_unreserved?/1)
+        conn = call_cut("draw=#{overlay},format=jpeg/whole.jpg", tmp_dir)
+
+        assert {file, conn.status} == {file, status}
+      end
+    end
+
+    test "still describes itself, and is served with :fail_on set to :none", %{tmp_dir: tmp_dir} do
+      assert call_cut("format=json/cut.jpg", tmp_dir).status == 200
+
+      conn = call_cut("width=100/cut.jpg", tmp_dir, resolver_options: [fail_on: :none])
+      assert conn.status == 200
+    end
+  end
+
   describe ":auto policy resolution" do
     # `Image.Plug.__auto_policy__/1` is the pure mapping that `:auto`
     # uses once the env has been detected. Testing it directly covers

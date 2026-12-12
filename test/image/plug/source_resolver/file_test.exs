@@ -1,7 +1,7 @@
 defmodule Image.Plug.SourceResolver.FileTest do
   use ExUnit.Case, async: true
 
-  alias Image.Plug.{Error, Source}
+  alias Image.Plug.{Error, Source, SourceFormat}
   alias Image.Plug.SourceResolver.File, as: FileResolver
 
   @fixtures Path.expand("../../../fixtures/images", __DIR__)
@@ -16,6 +16,33 @@ defmodule Image.Plug.SourceResolver.FileTest do
       assert is_binary(meta.etag_seed) and byte_size(meta.etag_seed) > 0
       assert meta.byte_size > 0
       assert %DateTime{} = meta.last_modified
+    end
+
+    @tag :tmp_dir
+    test "opens a file that is cut short only as far as :fail_on allows", %{tmp_dir: tmp_dir} do
+      bytes = File.read!(Path.join(@fixtures, "landscape.jpg"))
+      half = binary_part(bytes, 0, div(byte_size(bytes), 2))
+      File.write!(Path.join(tmp_dir, "cut.jpg"), half)
+      {:ok, source} = Source.path("/cut.jpg")
+
+      for options <- [[], [fail_on: :truncated], [fail_on: :error]] do
+        {:ok, image, _meta} = FileResolver.load(source, [root: tmp_dir] ++ options)
+
+        assert {:error, %Error{tag: :unsupported_source_format}} =
+                 SourceFormat.ensure_readable(image)
+      end
+
+      {:ok, image, _meta} = FileResolver.load(source, root: tmp_dir, fail_on: :none)
+      assert SourceFormat.ensure_readable(image) == :ok
+    end
+
+    test "rejects an unknown :fail_on" do
+      {:ok, source} = Source.path("/sample.jpg")
+
+      for fail_on <- [nil, "none", :never] do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 FileResolver.load(source, root: @fixtures, fail_on: fail_on)
+      end
     end
 
     test "rejects a non-existent file with :source_not_found" do

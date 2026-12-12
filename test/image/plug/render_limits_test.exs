@@ -13,13 +13,15 @@ defmodule Image.Plug.RenderLimitsTest do
   defmodule SlowOverlayResolver do
     @behaviour Image.Plug.SourceResolver
 
+    # A source cut short and read as it is encoded, so that the encode
+    # fails part-way.
     @impl true
-    # A source cut short, opened so that reading its pixels fails.
     def load(%Image.Plug.Source{kind: :path, ref: "/cut.jpg"}, options) do
-      bytes = File.read!(Path.join(Keyword.fetch!(options, :root), "sample.jpg"))
-      half = binary_part(bytes, 0, div(byte_size(bytes), 2))
+      bytes = File.read!(Path.join(Keyword.fetch!(options, :root), "landscape.jpg"))
+      most = binary_part(bytes, 0, div(byte_size(bytes) * 19, 20))
+      stream = Stream.map([most], & &1)
 
-      with {:ok, image} <- Image.from_binary(half, fail_on: :error) do
+      with {:ok, image} <- Image.open(stream, fail_on: :error, access: :sequential) do
         {:ok, image, %{content_type: "image/jpeg", etag_seed: "cut"}}
       end
     end

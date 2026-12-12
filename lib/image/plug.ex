@@ -86,7 +86,7 @@ defmodule Image.Plug do
 
   @behaviour Plug
 
-  alias Image.Plug.{Error, IncompleteResponseError, Pipeline, Renderer, Variant}
+  alias Image.Plug.{Error, IncompleteResponseError, Pipeline, Renderer, SourceFormat, Variant}
   alias Image.Plug.Options
 
   require Logger
@@ -591,7 +591,8 @@ defmodule Image.Plug do
     # Runs in a render task: the interpreter, the encode, and the
     # enumeration of the encoded stream all happen there.
     render = fn ->
-      with {:ok, transformed} <-
+      with :ok <- ensure_readable(image, normalised.output),
+           {:ok, transformed} <-
              Pipeline.Interpreter.execute(normalised, image, interpreter_options) do
         normalise_encode(Pipeline.Encoder.encode(transformed, normalised.output, encode_options))
       end
@@ -601,6 +602,15 @@ defmodule Image.Plug do
            render(render, conn, options, on_complete: cache_writer(options, cache.etag)) do
       {:ok, send_body(conn, body, content_type, extra_headers, cache)}
     end
+  end
+
+  # A JSON document is made from the header, so the pixels are not read.
+  defp ensure_readable(_image, %Pipeline.Ops.Format{type: :json}) do
+    :ok
+  end
+
+  defp ensure_readable(image, _output) do
+    SourceFormat.ensure_readable(image)
   end
 
   # HTTP/1.0 has no chunks: a streamed body ends where the connection

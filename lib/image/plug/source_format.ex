@@ -204,6 +204,58 @@ defmodule Image.Plug.SourceFormat do
   end
 
   @doc """
+  Checks that the pixels of an opened image can be read.
+
+  libvips reads only the header when it opens an image, so a file that
+  is damaged or cut short can fail later, in whichever operation first
+  needs a pixel. Reading one pixel here makes libvips decode the image,
+  which it keeps in memory, so the render that follows does not decode
+  it again.
+
+  It finds a file that is cut short only when the image was opened with
+  `fail_on: :truncated`, as the resolvers here open it. An image opened
+  with `access: :sequential` is decoded as it is read, so damage further
+  down such an image is not found.
+
+  ### Arguments
+
+  * `image` is a `t:Vix.Vips.Image.t/0` returned by a libvips loader.
+
+  ### Returns
+
+  * `:ok` when the pixels can be read, or
+
+  * `{:error, %Image.Plug.Error{tag: :unsupported_source_format}}`
+    when they cannot.
+
+  ### Examples
+
+      iex> image = Image.open!("test/fixtures/images/sample.jpg", fail_on: :truncated)
+      iex> Image.Plug.SourceFormat.ensure_readable(image)
+      :ok
+
+      iex> <<half::binary-size(400), _rest::binary>> = File.read!("test/fixtures/images/sample.png")
+      iex> image = Image.from_binary!(half, fail_on: :truncated)
+      iex> {:error, error} = Image.Plug.SourceFormat.ensure_readable(image)
+      iex> error.tag
+      :unsupported_source_format
+
+  """
+  @spec ensure_readable(Vix.Vips.Image.t()) :: :ok | {:error, Error.t()}
+  def ensure_readable(%Vix.Vips.Image{} = image) do
+    case Vix.Vips.Operation.getpoint(image, 0, 0) do
+      {:ok, _pixel} ->
+        :ok
+
+      {:error, reason} ->
+        {:error,
+         Error.new(:unsupported_source_format, "the source image is damaged or cut short",
+           details: %{reason: inspect(reason)}
+         )}
+    end
+  end
+
+  @doc """
   Checks a format against an allow-list.
 
   ### Arguments

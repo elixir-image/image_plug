@@ -9,7 +9,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   """
 
-  alias Image.Plug.{Error, Pipeline}
+  alias Image.Plug.{Error, Pipeline, SourceFormat}
   alias Image.Plug.Pipeline.Ops
 
   # libvips' largest coordinate, which it uses itself for the side of a
@@ -725,9 +725,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # The resolver may return an `Image.Plug.Error` or a library error.
   defp resolve_layer(resolver, source) do
     case resolver.(source) do
-      {:ok, overlay} -> orient_upright(overlay, nil)
+      {:ok, overlay} -> open_layer(overlay)
       {:error, %Error{}} = error -> error
       {:error, reason} -> {:error, op_error("draw", reason)}
+    end
+  end
+
+  defp open_layer(overlay) do
+    with :ok <- SourceFormat.ensure_readable(overlay) do
+      orient_upright(overlay, nil)
     end
   end
 

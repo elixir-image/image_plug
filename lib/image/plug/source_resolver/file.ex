@@ -39,6 +39,14 @@ defmodule Image.Plug.SourceResolver.File do
     format, including SVG and PDF, is refused with
     `:unsupported_source_format` (415).
 
+  * `:fail_on` — how damaged a source may be before it is refused, as
+    for `Image.open/2`: `:none`, `:truncated`, `:error` or `:warning`.
+    Defaults to `:truncated`, which refuses a JPEG, PNG or GIF that is
+    cut short with `:unsupported_source_format` (415). With `:none`,
+    such an image is served, and cached, with whatever is missing left
+    blank. That includes a JPEG or GIF that lacks only its end marker and so
+    looks whole: set `:none` if the root holds many of those.
+
   ### Security
 
   Path traversal is blocked at three levels: `Image.Plug.Source.path/1`
@@ -63,12 +71,15 @@ defmodule Image.Plug.SourceResolver.File do
   # Bytes read to identify the source format before libvips opens it.
   @sniff_bytes 4096
 
+  @failure_modes [:none, :truncated, :error, :warning]
+
   @impl Image.Plug.SourceResolver
   def load(%Source{kind: :path, ref: ref} = _source, options) when is_binary(ref) do
     allowed_formats = Keyword.get(options, :allowed_formats, SourceFormat.default_formats())
 
     with {:ok, absolute_path, %{mtime: mtime, size: size}} <- locate(ref, options),
-         {:ok, image} <- open(absolute_path),
+         {:ok, fail_on} <- fetch_fail_on(options),
+         {:ok, image} <- open(absolute_path, fail_on),
          {:ok, format} <- SourceFormat.loaded(image),
          :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
       meta = %{
@@ -148,6 +159,21 @@ defmodule Image.Plug.SourceResolver.File do
      Error.new(:invalid_option, "SourceResolver.File only handles :path and :hosted sources",
        details: %{got_kind: kind}
      )}
+  end
+
+  defp fetch_fail_on(options) do
+    fail_on = Keyword.get(options, :fail_on, :truncated)
+
+    if fail_on in @failure_modes do
+      {:ok, fail_on}
+    else
+      {:error,
+       Error.new(
+         :invalid_option,
+         "SourceResolver.File :fail_on must be :none, :truncated, :error or :warning",
+         details: %{fail_on: fail_on}
+       )}
+    end
   end
 
   defp fetch_root(options) do
@@ -361,10 +387,10 @@ defmodule Image.Plug.SourceResolver.File do
   # The 2048-byte chunk size matches Image's documented examples;
   # libvips reads from the enum on demand, so memory use stays
   # bounded regardless of source size.
-  defp open(absolute_path) do
+  defp open(absolute_path, fail_on) do
     stream = File.stream!(absolute_path, 2048, [])
 
-    case Image.open(stream) do
+    case Image.open(stream, fail_on: fail_on) do
       {:ok, image} ->
         {:ok, image}
 
