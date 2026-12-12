@@ -104,6 +104,8 @@ A `saturation` over `1` turns the Okhsl saturation `s` of a pixel into `1 - (1 -
 
 A source with an ICC colour profile of its own, such as a Display P3 photo from a phone or an Adobe RGB one from a camera, is converted to sRGB, and the response has no profile, or one of sRGB with `metadata=keep`. This has not been compared with the live CDN. A CMYK source is converted to sRGB too.
 
+An UltraHDR photo keeps its gain map in a JPEG, so it stays bright on an HDR screen. The map follows resizes, crops and rotations, and is left out where it no longer fits the picture, such as after an overlay, or where the photo is converted to sRGB.
+
 ### EXIF orientation
 
 Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. Cloudflare documents the same.

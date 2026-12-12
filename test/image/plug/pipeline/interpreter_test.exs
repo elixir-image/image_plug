@@ -247,6 +247,87 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   # Every colour here is the one that the live CDNs give, measured 2026-12-12.
+  describe "the gain map of an UltraHDR source" do
+    # A fixture that Image generates: a picture of 480x260 in Display P3 with a
+    # map of 240x130 that brightens all of the picture but its darkest parts.
+    @ultra_hdr Path.expand("../../../fixtures/images/gain_map.jpg", __DIR__)
+    @red_sides %{color: "#ff0000", top: 20, right: 20, bottom: 20, left: 20}
+
+    defp gain_map_after(operation, source \\ Image.open!(@ultra_hdr)) do
+      pipeline = %Pipeline{ops: List.wrap(operation), output: %Ops.Format{color_profile: :keep}}
+      resolve = fn _source -> Image.new(40, 40, color: [0, 0, 255]) end
+      options = [output_format: :jpeg, resolve_layer_source: resolve]
+
+      assert {:ok, output} = Interpreter.execute(pipeline, source, options)
+      assert {:ok, gain_map} = Image.GainMap.gain_map(output)
+      gain_map
+    end
+
+    defp red_border(sides) do
+      struct!(Ops.Border, Map.merge(@red_sides, sides))
+    end
+
+    test "adds no light under a border drawn inside the image" do
+      for color <- ["#ff0000", "#ff000080"] do
+        map = gain_map_after(red_border(%{placement: :inside, color: color}))
+
+        for {x, y} <- [{4, 60}, {235, 60}, {120, 4}, {120, 125}] do
+          assert Image.get_pixel!(map, x, y) == [0]
+        end
+      end
+    end
+
+    test "stays in line with the image inside that border" do
+      before = gain_map_after(nil)
+      map = gain_map_after(red_border(%{placement: :inside}))
+
+      # A bright rectangle, its edge and the ground below it.
+      for {x, y} <- [{50, 40}, {22, 40}, {28, 40}, {120, 100}] do
+        [expected] = Image.get_pixel!(before, x, y)
+        [actual] = Image.get_pixel!(map, x, y)
+        assert_in_delta actual, expected, 3
+      end
+    end
+
+    test "goes where a border covers everything, or a colour shows through the image" do
+      for operation <- [
+            red_border(%{placement: :inside, top: 130, bottom: 130}),
+            %Ops.Opacity{factor: 0.5},
+            %Ops.Fade{edges: [:top], length: 0.2},
+            %Ops.ReplaceColor{to: "#00ff00", from: "#e8e8e8"},
+            %Ops.Draw{layers: [%Ops.Draw.Layer{source: :layer}]}
+          ] do
+        assert is_nil(gain_map_after(operation)), inspect(operation)
+      end
+    end
+
+    test "follows the geometry of the image, and is dark around it" do
+      for {operation, size} <- [
+            {%Ops.Resize{width: 240}, {120, 65}},
+            {%Ops.Crop{x: 0, y: 0, width: 200, height: 100}, {100, 50}},
+            {%Ops.Rotate{angle: 90}, {130, 240}}
+          ] do
+        {width, height, 1} = Image.shape(gain_map_after(operation))
+        assert_in_delta width, elem(size, 0), 1
+        assert_in_delta height, elem(size, 1), 1
+      end
+
+      for operation <- [
+            red_border(%{placement: :outside}),
+            %Ops.Resize{width: 400, height: 400, fit: :pad, background: "red"},
+            %Ops.Rotate{angle: 20}
+          ] do
+        assert Image.get_pixel!(gain_map_after(operation), 2, 2) == [0]
+      end
+    end
+
+    test "is left out of an image that has none" do
+      image = Image.new!(60, 60, color: [10, 20, 30])
+      assert is_nil(gain_map_after(red_border(%{placement: :inside}), image))
+      assert is_nil(gain_map_after(%Ops.Opacity{factor: 0.5}, image))
+    end
+  end
+
   describe "Background with a translucent colour" do
     @half_red "#ff000080"
 

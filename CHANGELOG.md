@@ -70,6 +70,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * A URL with many stages or layers, or a few costly effects on a transparent image, no longer ends the Erlang VM. The image is computed into memory every few steps, or refused with a 413 if it is over `:max_pixels`.
 
+* A JPEG made from an UltraHDR photo keeps its gain map with the default `metadata` setting as well. A border or a colour drawn over the photo no longer glows on an HDR screen.
+
 * A translucent background colour leaves the image translucent instead of filling it with the opaque colour, also behind an overlay. A JPEG gets what each live CDN makes of it.
 
 * ImageKit `bg-` colours the corners of `rt-`, as on the live CDN. They were transparent, or white in a JPEG.

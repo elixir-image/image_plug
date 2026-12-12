@@ -424,7 +424,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_op(%Ops.ReplaceColor{} = replace, image, _options) do
     with {:ok, image} <- in_color_for_replacement(image, replace) do
       case Image.replace_color(image, replace_color_options(replace)) do
-        {:ok, _} = success -> success
+        {:ok, replaced} -> without_gain_map(replaced, "replace_color")
         {:error, reason} -> {:error, op_error("replace_color", reason)}
       end
     end
@@ -489,7 +489,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp apply_op(%Ops.Opacity{factor: factor}, image, _options) do
     case Image.multiply_alpha(image, factor) do
-      {:ok, _} = success -> success
+      {:ok, translucent} -> without_gain_map(translucent, "opacity")
       {:error, reason} -> {:error, op_error("opacity", reason)}
     end
   end
@@ -565,7 +565,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp apply_op(%Ops.Fade{edges: edges, length: length}, image, _options) do
     case Image.fade(image, edges: edges, length: length) do
-      {:ok, _} = success -> success
+      {:ok, faded} -> without_gain_map(faded, "fade")
       {:error, reason} -> {:error, op_error("fade", reason)}
     end
   end
@@ -1280,6 +1280,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
     in_color(image, colored)
   end
 
+  # The gain map of an UltraHDR image says how much brighter each part of the
+  # picture is on an HDR screen. Where a plain colour takes the place of the
+  # picture, or shows through it, that colour would glow, so the map goes.
+  defp without_gain_map(image, operation) do
+    case Image.GainMap.remove(image) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error(operation, reason)}
+    end
+  end
+
   # ---------- Border helpers ----------
 
   defp do_border(%Ops.Border{placement: :outside, radius: nil} = border, image) do
@@ -1420,17 +1430,27 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {:ok, shape}
   end
 
-  # A border that meets itself covers the whole image.
+  # A border that meets itself covers the whole image, and no gain map of an
+  # UltraHDR image is left to brighten.
   defp border_inside(image, opacity, border, {width, height}) when width < 1 or height < 1 do
-    cover(image, border.color, opacity)
+    with {:ok, covered} <- cover(image, border.color, opacity) do
+      Image.GainMap.remove(covered)
+    end
   end
 
+  # `framed` is the image with a gain map that adds no light under the border,
+  # which would glow on an HDR screen. The result takes its metadata from it.
   defp border_inside(image, opacity, border, {width, height}) do
+    {full_width, full_height, _bands} = Image.shape(image)
+
     with {:ok, covered} <- cover(image, border.color, opacity),
-         {:ok, outside} <- Image.new(Image.width(image), Image.height(image), bands: 1, color: 0),
+         {:ok, inner} <- Image.crop(image, border.left, border.top, width, height),
+         {:ok, framed} <-
+           Image.embed(inner, full_width, full_height, x: border.left, y: border.top),
+         {:ok, outside} <- Image.new(full_width, full_height, bands: 1, color: 0),
          {:ok, interior} <-
            Image.Draw.rect(outside, border.left, border.top, width, height, color: 255) do
-      Image.if_then_else(interior, image, covered)
+      Image.if_then_else(interior, framed, covered)
     end
   end
 

@@ -143,6 +143,8 @@ The contrast is `(s(v) - s(0)) / (s(1) - s(0))` for a channel `v` from 0 to 1, w
 
 A source with an ICC colour profile of its own, such as a Display P3 photo from a phone or an Adobe RGB one from a camera, stays in its own colours, and its profile is written with it even when the rest of the metadata is removed. The live CDN does the same. A colour in the URL is written as it is, in the colours of the source. `cs_srgb`, `cs_tinysrgb` and `fl_strip_profile` convert to sRGB and remove the profile. A CMYK source is converted to sRGB. An overlay is converted to the colours of the image it is drawn on, where Cloudinary writes its values unconverted, so that its colours change.
 
+An UltraHDR photo keeps its gain map in a JPEG, so it stays bright on an HDR screen. The map follows resizes, crops and rotations, and is left out where it no longer fits the picture, such as after an overlay.
+
 ### EXIF orientation
 
 Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. Cloudinary does the same by default; `a_ignore` turns it off.
