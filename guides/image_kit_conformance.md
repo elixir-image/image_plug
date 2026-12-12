@@ -55,6 +55,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `cm-extract` | ✅ | Maps to `Resize{fit: :extract}`: the requested size is cut out of the original without resizing, placed by `fo-`, `x`/`y` or `xc`/`yc`; a dimension not given is the image's own. Where ImageKit fails a box that runs past the image, image_plug clamps it to the image. |
 | `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad_extract}`: never scaled; the canvas is the box, with a centred section cut where the image is larger and padding where it is smaller. Matches live ImageKit. |
 | `cm-pad_resize` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `c-` and `cm-` together | ✅ | The crop mode (`cm-`) applies and the crop strategy (`c-`) is ignored, whichever comes first, as on ImageKit. |
 | `c-` with a crop mode, `cm-` with a crop strategy | ✅ | Refused as an invalid option. ImageKit reads crop strategies only under `c-` and crop modes only under `cm-`, and ignores them elsewhere. |
 | `fo-<position>` | ✅ | `top`, `bottom`, `left`, `right`, `top_left`, etc. → compass gravities. |
 | `fo-face` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
@@ -130,6 +131,10 @@ ImageKit chains transforms with `:`: `tr:w-400,h-200,cm-extract:w-200`. Each sta
 ### Repeated parameters
 
 When a stage repeats a parameter, the first one applies and the others are ignored, as on ImageKit: `w-100,w-200` is 100 wide. Each effect is a parameter of its own, so `e-grayscale,e-contrast` applies both, and `e-sharpen-5,e-sharpen-20` only the first.
+
+### Order of effects
+
+The order of the effects in a stage makes no difference, as on ImageKit. They are applied in this order: `e-grayscale`, `bl-`, `e-sharpen`, the overlay, `e-contrast`, `e-usm`. So `e-sharpen` and `e-usm` can be used together, and `e-contrast` and `e-usm` change the overlay as well as the image. To apply them in another order, put them in stages of their own: `e-usm-2-2-0.8-0.024:e-sharpen-5`.
 
 ### Path-prefix vs query-string
 

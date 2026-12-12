@@ -29,12 +29,14 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   `Image.Plug.Pipeline.Ops.Stage`. Within a stage a rotation runs
   before the resize, as ImageKit's does. When a stage repeats a
   parameter, or an effect, the first one applies, as on ImageKit, and the
-  others are ignored. The output settings belong to
-  the whole delivery, whichever stage carries them.
+  others are ignored. Whatever their order in the URL, the effects of a
+  stage are applied as ImageKit applies them: `e-grayscale`, `bl`,
+  `e-sharpen`, the overlay, `e-contrast`, then `e-usm`. A crop mode
+  (`cm`) replaces a crop strategy (`c`) in the same stage. The output
+  settings belong to the whole delivery, whichever stage carries them.
 
   ImageKit-only features that don't fit the canonical IR
-  (`e-shadow`, `e-gradient`, AI tags) return an `:unsupported_option`
-  error.
+  (`e-gradient`, AI tags) return an `:unsupported_option` error.
 
   """
 
@@ -168,6 +170,18 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       {key, value, index}
     end)
     |> Enum.uniq_by(&repeat_key/1)
+    |> prefer_crop_mode()
+  end
+
+  # A crop mode (`cm-`) replaces the crop strategy (`c-`) of its stage,
+  # whichever comes first, and the strategy is not even checked (measured
+  # on the live CDN, 2026-12-12).
+  defp prefer_crop_mode(entries) do
+    if List.keymember?(entries, "cm", 0) do
+      Enum.reject(entries, fn {key, _value, _index} -> key == "c" end)
+    else
+      entries
+    end
   end
 
   # Within a stage the first entry of a key applies and the later ones are
@@ -218,6 +232,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
        %{
          resize: nil,
          adjust: nil,
+         contrast: nil,
+         unsharp_mask: nil,
          output: output,
          draw_layer: nil,
          appended: [],
@@ -254,7 +270,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
     pipeline =
       stages
-      |> Enum.map(&stage_ops(pad_background(order_rotation(&1))))
+      |> Enum.flat_map(&stage_groups(pad_background(order_rotation(&1))))
       |> Enum.filter(&match?([_ | _], &1))
       |> Enum.intersperse([%Ops.Stage{}])
       |> Enum.concat()
@@ -355,8 +371,42 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     {:ok, nil}
   end
 
-  defp stage_ops(acc) do
-    [
+  # The ops of a stage, in groups that run one after the other.
+  #
+  # Whatever the order in the URL, ImageKit applies grayscale, blur and
+  # sharpen, draws the overlay, and then applies `e-contrast` and `e-usm`,
+  # which change the overlay too (measured on the live CDN, 2026-12-12).
+  # The canonical order puts contrast first and allows one sharpen, so
+  # those two get a group of their own when there is anything to follow.
+  defp stage_groups(acc) do
+    middle =
+      compact([
+        find_one(acc.appended, Ops.Blur),
+        find_one(acc.appended, Ops.Sharpen),
+        acc.draw_layer
+      ])
+
+    last = compact([contrast(acc, nil), acc.unsharp_mask])
+    shadow = compact([find_one(acc.appended, Ops.DropShadow)])
+
+    if Enum.empty?(middle) or Enum.empty?(last) do
+      first = stage_start(%{acc | adjust: contrast(acc, acc.adjust)})
+      [first ++ middle ++ compact([acc.unsharp_mask]) ++ shadow]
+    else
+      [stage_start(acc) ++ middle, last ++ shadow]
+    end
+  end
+
+  defp contrast(%{contrast: nil}, adjust) do
+    adjust
+  end
+
+  defp contrast(%{contrast: contrast}, adjust) do
+    %{ensure_adjust(adjust) | contrast: contrast}
+  end
+
+  defp stage_start(acc) do
+    compact([
       find_one(acc.appended, Ops.Trim),
       find_one(acc.appended, Ops.Rotate),
       find_one(acc.appended, Ops.Flip),
@@ -364,13 +414,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       find_one(acc.appended, Ops.Background),
       find_one(acc.appended, Ops.Border),
       acc.adjust,
-      find_one(acc.appended, Ops.Enhance),
-      find_one(acc.appended, Ops.Sharpen),
-      find_one(acc.appended, Ops.Blur),
-      find_one(acc.appended, Ops.DropShadow),
-      acc.draw_layer
-    ]
-    |> Enum.reject(&is_nil/1)
+      find_one(acc.appended, Ops.Enhance)
+    ])
+  end
+
+  defp compact(ops) do
+    Enum.reject(ops, &is_nil/1)
   end
 
   defp find_one(appended, module) do
@@ -1004,7 +1053,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp apply_effect("usm", value, acc) do
     with {:ok, numbers} <- parse_usm_numbers(value),
          {:ok, op} <- unsharp_mask(numbers, value) do
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      {:ok, %{acc | unsharp_mask: op}}
     end
   end
 
@@ -1013,8 +1062,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     # on the input). Approximate by setting Adjust contrast to 1.1
     # (a mild boost). Not exact; documented as ⚠️ in the conformance
     # guide.
-    adjust = ensure_adjust(acc.adjust) |> Map.put(:contrast, 1.1)
-    {:ok, %{acc | adjust: adjust}}
+    {:ok, %{acc | contrast: 1.1}}
   end
 
   defp apply_effect(grayscale, _, acc) when grayscale in ~w(grayscale greyscale) do

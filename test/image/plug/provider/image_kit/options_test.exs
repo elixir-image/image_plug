@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   doctest Image.Plug.Provider.ImageKit.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.{Normaliser, Ops}
   alias Image.Plug.Provider.ImageKit.Options
 
   describe "sizing" do
@@ -459,6 +459,100 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
   end
 
+  # Measured on ik.imagekit.io, 2026-12-12.
+  describe "cm- with c-" do
+    test "the crop mode replaces the crop strategy, in either order" do
+      for mode <- ~w(extract pad_resize pad_extract),
+          strategy <- ~w(maintain_ratio force at_least at_max at_max_enlarge bogus) do
+        alone = Options.parse("w-300,h-100,cm-#{mode}")
+        assert {:ok, %Pipeline{}} = alone
+
+        for options <- ["c-#{strategy},cm-#{mode}", "cm-#{mode},c-#{strategy}"] do
+          assert {options, Options.parse("w-300,h-100,#{options}")} == {options, alone}
+        end
+      end
+    end
+
+    test "each stage keeps its own" do
+      assert {:ok,
+              %Pipeline{
+                ops: [%Ops.Resize{fit: :extract}, %Ops.Stage{}, %Ops.Resize{fit: :squeeze}]
+              }} = Options.parse("w-300,h-100,cm-extract:w-200,h-50,c-force")
+    end
+
+    test "an unknown crop mode is refused" do
+      for options <- ["c-force,cm-bogus", "cm-bogus,c-force"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-300,h-100,#{options}")
+      end
+    end
+  end
+
+  # Measured on ik.imagekit.io, 2026-12-12: the order of the URL is of no
+  # matter.
+  describe "the order of effects" do
+    defp permutations([]) do
+      [[]]
+    end
+
+    defp permutations(list) do
+      for first <- list, rest <- permutations(list -- [first]) do
+        [first | rest]
+      end
+    end
+
+    test "e-sharpen is applied before e-usm, and both apply" do
+      for options <- ["e-sharpen-5,e-usm-6-6-3-0.1", "e-usm-6-6-3-0.1,e-sharpen-5"] do
+        assert {:ok,
+                %Pipeline{
+                  ops: [
+                    %Ops.Sharpen{method: :lightness, sigma: 5.0},
+                    %Ops.Stage{},
+                    %Ops.Sharpen{method: :unsharp_mask, sigma: 6.0}
+                  ]
+                }} = Options.parse(options)
+      end
+    end
+
+    test "grayscale, blur, sharpen, overlay, contrast, then unsharp mask" do
+      effects = [
+        "e-usm-2-2-0.8-0.024",
+        "e-contrast",
+        "oi-logo.png",
+        "e-sharpen-5",
+        "bl-3",
+        "e-grayscale"
+      ]
+
+      for order <- permutations(effects) do
+        options = Enum.join(order, ",")
+        assert {:ok, pipeline} = Options.parse(options)
+        assert {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(pipeline)
+
+        assert {^options,
+                [
+                  %Ops.Adjust{saturation: +0.0, contrast: 1.0},
+                  %Ops.Blur{},
+                  %Ops.Sharpen{method: :lightness},
+                  %Ops.Draw{},
+                  %Ops.Stage{},
+                  %Ops.Adjust{saturation: 1.0, contrast: 1.1},
+                  %Ops.Sharpen{method: :unsharp_mask}
+                ]} = {options, ops}
+      end
+    end
+
+    test "nothing is split when there is nothing to follow" do
+      for {options, kinds} <- [
+            {"e-contrast,e-grayscale", [Ops.Adjust]},
+            {"e-usm-2-2-0.8-0.024,e-contrast", [Ops.Adjust, Ops.Sharpen]},
+            {"e-sharpen-5,bl-3", [Ops.Blur, Ops.Sharpen]}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert {options, Enum.map(ops, & &1.__struct__)} == {options, kinds}
+      end
+    end
+  end
+
   describe "unsupported / unknown" do
     test "n- (named transform) returns :unsupported_option" do
       assert {:error, %Error{tag: :unsupported_option}} = Options.parse("n-my_named")
@@ -486,7 +580,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   end
 
   describe "round-trip canonical ordering" do
-    test "rotate -> resize -> background -> border -> adjust -> sharpen -> blur" do
+    test "rotate -> resize -> background -> border -> blur -> sharpen -> contrast" do
       {:ok, pipeline} =
         Options.parse("bl-2,e-sharpen-20,e-contrast,b-2_ffffff,bg-000000,w-200,cm-extract,rt-90")
 
@@ -497,9 +591,10 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Ops.Resize,
                Ops.Background,
                Ops.Border,
-               Ops.Adjust,
+               Ops.Blur,
                Ops.Sharpen,
-               Ops.Blur
+               Ops.Stage,
+               Ops.Adjust
              ]
     end
   end

@@ -52,6 +52,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* ImageKit's `e-sharpen` and `e-usm` in one stage both apply. `e-contrast` and `e-usm` come after blur, sharpen and the overlay, as on the live CDN.
+
+* ImageKit's `cm-` applies over `c-` in the same stage whichever comes first, as on the live CDN. The last one written used to apply.
+
 * An HTTP source requested while `Image.Supervisor` is not running is a 500 (`:internal`) that says so, and a wrong `:timeout` is named as one, rather than either being a 415.
 
 * An entry evicted from `Image.Plug.DerivativeCache.File` while it is being sent no longer causes a 500 or a response cut short: its body stays on disk for at least a minute.
