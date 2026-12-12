@@ -26,7 +26,7 @@ plug Image.Plug,
 
 * `:mount` — path prefix to strip before treating the rest as the source. Defaults to `""` (root). Most imgix deployments live at the root of their (sub)domain.
 
-* `:strict?` — `true` (default) rejects unknown imgix option keys with `:unknown_option`. `false` logs and ignores.
+* `:strict?` — `true` (default) rejects an imgix parameter that isn't implemented, such as `txt`, with `:unsupported_option`. `false` logs and ignores it. Parameters that aren't imgix's, such as `?vsn=d` from Phoenix or `utm_source`, are ignored either way, as imgix does. So a misspelled name is ignored too.
 
 * `:signing` — `nil` or `%{keys: [...], required?: bool}`, the keys being imgix secure URL tokens.
 
@@ -88,8 +88,8 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `flip=h/v/hv` | ✅ | |
 | `rot` | ✅ | Any angle, counter-clockwise. The image keeps its frame and is zoomed so no corner shows, as imgix does. |
 | `orient` / `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration, or `90`, `180`, `270`. Replaces the image's own orientation before it is turned upright, as imgix does. |
-| `trim=auto` | ⚠️ | Maps to `Trim{mode: :border}`, trimming edges matching the top-left pixel. `trimmd` and `trimsd` are refused as unknown options. |
-| `trim=color` + `trimcolor` | ⚠️ | Trims edges matching `trimcolor` (or the top-left pixel without it). `trimtol` is refused as an unknown option, so the tolerance is always 10 per channel. |
+| `trim=auto` | ⚠️ | Maps to `Trim{mode: :border}`, trimming edges matching the top-left pixel. `trimmd` and `trimsd` are refused with `:unsupported_option`. |
+| `trim=color` + `trimcolor` | ⚠️ | Trims edges matching `trimcolor` (or the top-left pixel without it). `trimtol` is refused with `:unsupported_option`, so the tolerance is always 10 per channel. |
 | `border=W,<color>` | ✅ | Uniform-width border in the colours of `bg`, drawn over the edges of the image, which keeps its size, after its effects and scaled by `dpr`, as imgix does. A translucent colour is blended as light, as imgix does, except over a transparent image. A colour that is not one is refused; imgix draws it black. Per-side border not supported in imgix's grammar. |
 
 ### Overlays
@@ -113,6 +113,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `expires` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
 | `s` | ✅ | The signature. |
 | `ixlib` / `ixid` | ✅ | imgix client-identification keys. Recognised and silently ignored. |
+| Other names (`width`, `height`, `f`, `fillcolor`, `mono`, `trim-color`, `m`, `mw`, …) | ✅ | Every name imgix has for a supported parameter. If both names are given, the usual one counts. |
 
 ## Behavioural differences
 

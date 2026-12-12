@@ -305,12 +305,87 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       assert {:error, %Error{tag: :unsupported_option}} = Options.parse("cs=adobergb1998")
     end
 
-    test "unknown key strict=true returns :unknown_option" do
-      assert {:error, %Error{tag: :unknown_option}} = Options.parse("notarealkey=1")
+    # Every parameter and alias of https://github.com/imgix/imgix-url-params
+    # 11.36.0 that is not implemented.
+    @unimplemented ~w(
+      annotation ar b ba background-removal-semi-transparency background-remove
+      background-replace background-replace-negative-prompt balph bc bf bg-remove
+      bg-remove-fallback bg-remove-fg-type bg-remove-semi-transparency
+      bg-remove-transparency-threshold bg-replace bg-replace-fallback
+      bg-replace-neg-prompt bh blend blend-align blend-alpha blend-clr blend-color
+      blend-crop blend-fit blend-h blend-mode blend-pad blend-size blend-w blend-x
+      blend-y blendalign blendalpha blendclr blendcolor blendcrop blendfit blendh
+      blendmode blendpad blendsize blendw blendx blendy bm border-bottom border-left
+      border-radius border-radius-inner border-right border-stroke-color
+      border-stroke-size border-top bp bs bw bx by ch chromasub colorquant colors
+      corner-radius dl dpi duotone duotone-alpha exp face-blur face-pixel
+      face-pixelate faceindex facepad faces fill-gen-fallback fill-gen-neg-prompt
+      fill-gen-pos fill-gen-prompt fill-gen-seed fill-generative-fallback
+      fill-generative-negative-prompt fill-generative-position fill-generative-prompt
+      fill-generative-seed fill-gradient-cs fill-gradient-linear
+      fill-gradient-linear-direction fill-gradient-radial fill-gradient-radial-radius
+      fill-gradient-radial-x fill-gradient-radial-y fill-gradient-type fp-debug fp-z
+      fps frame grid-colors grid-size high htn hue interval inv invert iptc
+      jpeg-progressive jpg-progressive license-plate-blur loop lossless lp-blur mask
+      mask-bg maskbg max-h max-height max-w max-width min-h min-height min-w min-width
+      nr nrs object-removal-negative-prompt object-removal-prompt object-removal-rect
+      object-removal-seed pad pad-bottom pad-left pad-right pad-top page palette
+      pdf-annotation prefix rasterize-bypass rect reverse rot-type rott rottype shad
+      skip svg-sanitize t ta tc tcl tf tl tp transparency trim-alpha trim-md trim-pad
+      trim-sd trim-tol trimmd trimpad trimsd trimtol tsh tsz tt txt txt-align txt-clip
+      txt-clr txt-color txt-fit txt-font txt-lead txt-line txt-line-clr txt-line-color
+      txt-pad txt-shad txt-size txt-track txt-width txt-x txt-y txtalign txtclip
+      txtclr txtcolor txtfit txtfont txtlead txtline txtlineclr txtlinecolor txtpad
+      txtshad txtsize txttrack txtwidth txtx txty upscale upscale-fallback usm usmrad
+      vib video-bitrate video-clip-duration video-clip-end video-clip-start
+      video-codec video-generate-subtitles video-renditions video-spritesheet-columns
+      video-spritesheet-format video-spritesheet-h video-spritesheet-interval
+      video-spritesheet-smart-crop video-spritesheet-w video-subtitle-translations
+      video-thumbnail video-wave video-wave-align video-wave-amplitude
+      video-wave-bg-color video-wave-color video-wave-h video-wave-mode video-wave-pad
+      video-wave-scale video-wave-split video-wave-thickness video-wave-w video-wave-x
+      video-wave-y
+    )
+
+    test "a parameter imgix defines that is not implemented is refused unless strict? is false" do
+      for name <- @unimplemented ++ ["mark[4]", "mark-foo", "txt-later"] do
+        query = URI.encode_query([{name, "1"}])
+
+        assert {:error, %Error{tag: :unsupported_option, details: %{key: ^name}}} =
+                 Options.parse(query)
+
+        assert {:ok, %Pipeline{ops: []}} = Options.parse(query, strict?: false)
+      end
     end
 
-    test "unknown key strict=false ignored" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("notarealkey=1", strict?: false)
+    # imgix serves the same image with any of these.
+    test "a parameter that is not imgix's is ignored" do
+      for query <-
+            ["vsn=d", "v=3", "utm_source=x", "fbclid=1", "W=50", "foo[]=1", "[=1"] ++
+              ["=1", "", "&", "vsn", "_=123", "markup=1", "textile=1"],
+          strict? <- [true, false] do
+        {:ok, expected} = Options.parse("w=100")
+        assert Options.parse("w=100&" <> query, strict?: strict?) == {:ok, expected}
+      end
+    end
+
+    test "the other names of a parameter are read" do
+      for {other, usual} <- [
+            {"width=100&height=50&f=crop", "w=100&h=50&fit=crop"},
+            {"w=9&h=9&fit=fill&fillcolor=f00", "w=9&h=9&fit=fill&fill-color=f00"},
+            {"mono=ff0000", "monochrome=ff0000"},
+            {"trim=color&trim-color=f00", "trim=color&trimcolor=f00"},
+            {"m=https://a.co/a.png&mw=20&mh=10&mf=crop&ma=top,left&mp=3&malph=30",
+             "mark=https://a.co/a.png&mark-w=20&mark-h=10&mark-fit=crop&mark-align=top,left&mark-pad=3&mark-alpha=30"},
+            {"m=a.png&mb=https://example.com&ms=20&mx=3&my=4",
+             "mark=a.png&mark-base=https://example.com&mark-scale=20&mark-x=3&mark-y=4"},
+            {"m=https://a.co/a.png&mtile=grid", "mark=https://a.co/a.png&mark-tile=grid"},
+            {"mark[1]=https://a.co/a.png&mw[1]=20", "mark[1]=https://a.co/a.png&mark-w[1]=20"},
+            {"width=50&w=100", "w=100"}
+          ] do
+        assert {:ok, pipeline} = Options.parse(usual)
+        assert Options.parse(other) == {:ok, pipeline}
+      end
     end
 
     test "ixlib / ixid client identification keys are silently ignored" do

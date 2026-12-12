@@ -305,7 +305,7 @@ The `:on_error` config value picks the policy:
 
 A request refused for its size or its time budget (413, 503, 504) gets a `:status_text` response under either `:render_error_image` or `:fallback_to_source`, so the refusal reaches the client and caches.
 
-Error tags map to status codes via `Image.Plug.Error.status/1`: `:malformed_url`/`:invalid_option`/`:unknown_option` → 400, `:variant_not_found`/`:source_not_found` → 404, `:variant_already_exists` → 409, `:source_too_large` → 413, `:unsupported_*_format` → 415, `:source_fetch_error` → 502, `:overloaded` → 503, `:request_timeout` → 504.
+Error tags map to status codes via `Image.Plug.Error.status/1`: `:malformed_url`/`:invalid_option`/`:unknown_option`/`:unsupported_option` → 400, `:variant_not_found`/`:source_not_found` → 404, `:variant_already_exists` → 409, `:source_too_large` → 413, `:unsupported_*_format` → 415, `:source_fetch_error` → 502, `:overloaded` → 503, `:request_timeout` → 504.
 
 ## Telemetry
 

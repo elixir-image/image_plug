@@ -17,8 +17,10 @@ defmodule Image.Plug.Provider.Imgix do
     Stripped before treating the rest as the source path. Defaults
     to `""`.
 
-  * `:strict?` — `true` (default) rejects unknown imgix option
-    keys with `:unknown_option`. `false` logs and ignores them.
+  * `:strict?` — `true` (default) rejects an imgix parameter that is
+    not implemented, such as `txt`, with `:unsupported_option`.
+    `false` logs and ignores it. Parameters that are not imgix's,
+    such as the `vsn` of a Phoenix static path, are always ignored.
 
   * `:signing` — `nil` (default; no signing) or
     `%{keys: [...], required?: bool}`. When set, every request

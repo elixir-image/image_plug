@@ -36,6 +36,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix URLs with a parameter that is not imgix's, such as the `?vsn=d` of a Phoenix static path, are served; they gave a 400. Parameters imgix defines and image_plug does not implement are still refused, now as `:unsupported_option`.
+
+* The other names imgix has for its parameters, such as `width` for `w` and `mono` for `monochrome`, are read.
+
 * A colour that is not one is an `:invalid_option` error (400) in every provider; borders, backgrounds and replaced colours gave a 500, as did every named border colour on Cloudinary, imgix and ImageKit.
 
 * Borders match the live CDNs: imgix draws inside the image, `dpr` scales those of imgix and Cloudinary, and translucent colours keep their opacity. `Image.Plug.Pipeline.Ops.Border` gains `:placement`, `:order` and `:radius`.

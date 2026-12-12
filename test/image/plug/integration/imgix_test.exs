@@ -81,11 +81,19 @@ defmodule Image.Plug.Integration.ImgixTest do
     end
   end
 
-  test "unknown key returns 400 :unknown_option", %{base_url: base_url} do
-    {:ok, response} = request("/portrait.jpg?foo=bar", base_url: base_url)
+  test "an imgix parameter that is not implemented returns 400", %{base_url: base_url} do
+    {:ok, response} = request("/portrait.jpg?txt=hello", base_url: base_url)
 
     assert response.status == 400
-    assert response.headers["x-image-plug-error"] == ["unknown_option"]
+    assert response.headers["x-image-plug-error"] == ["unsupported_option"]
+  end
+
+  test "a parameter that is not imgix's changes nothing", %{base_url: base_url} do
+    {:ok, plain} = request("/portrait.jpg?w=40", base_url: base_url)
+    {:ok, versioned} = request("/portrait.jpg?w=40&vsn=d", base_url: base_url)
+
+    assert versioned.status == 200
+    assert versioned.body == plain.body
   end
 
   describe "signing (separate plug)" do

@@ -20,8 +20,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
   * Signing: `s`, `expires` — handled by
     `Image.Plug.Provider.Imgix.Signing`, not here.
 
-  Unknown keys return an `:unknown_option` error by default; pass
-  `strict?: false` to log and ignore.
+  Each of these can also be given under the other names imgix has
+  for it, such as `width` for `w` and `mono` for `monochrome`.
+
+  A parameter that imgix defines and this parser does not implement,
+  such as `txt` or `blend`, returns an `:unsupported_option` error by
+  default; pass `strict?: false` to log and ignore it. A parameter
+  that is not imgix's, such as the `vsn` that Phoenix adds to a static
+  path or a `utm_source`, is always ignored, as imgix does.
 
   Custom-ICC colourspaces (`cs=adobergb1998`, `cs=appleRGB`, etc.)
   return `:unsupported_option` — the parser does not synthesise
@@ -39,6 +45,44 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   @signing_keys ~w(s expires)
   @ignored_keys ~w(ixlib ixid)
+
+  # The other names imgix has for the parameters implemented here, from
+  # https://github.com/imgix/imgix-url-params. The short names without a
+  # hyphen that `Watermark` reads itself are not repeated.
+  @aliases %{
+    "f" => "fit",
+    "fillcolor" => "fill-color",
+    "height" => "h",
+    "m" => "mark",
+    "ma" => "mark-align",
+    "malph" => "mark-alpha",
+    "mb" => "mark-base",
+    "mf" => "mark-fit",
+    "mh" => "mark-h",
+    "mono" => "monochrome",
+    "mp" => "mark-pad",
+    "ms" => "mark-scale",
+    "mtile" => "mark-tile",
+    "mw" => "mark-w",
+    "mx" => "mark-x",
+    "my" => "mark-y",
+    "trim-color" => "trimcolor",
+    "width" => "w"
+  }
+
+  # The parameters imgix defines and this parser does not implement, from the
+  # same list: whole families by their prefix, then the names without one.
+  @family ~r/\A(?:background|bg|blend|border|corner|duotone|face|fill|fp|grid|jpe?g|license-plate|lp|mark|mask|max|min|object-removal|pad|pdf|rasterize|rot|svg|trim|txt|upscale|video)-/
+
+  @unimplemented ~w(annotation ar ch chromasub colorquant colors dl dpi duotone exp faceindex
+                    facepad faces fps frame high htn hue interval inv invert iptc loop lossless
+                    mark mask maskbg nr nrs pad page palette prefix rect reverse rott rottype shad
+                    skip transparency trimmd trimpad trimsd trimtol upscale usm usmrad vib
+                    b ba balph bc bf bh blend blendalign blendalpha blendclr blendcolor blendcrop
+                    blendfit blendh blendmode blendpad blendsize blendw blendx blendy bm bp bs bw
+                    bx by t ta tc tcl tf tl tp tsh tsz tt txt txtalign txtclip txtclr txtcolor
+                    txtfit txtfont txtlead txtline txtlineclr txtlinecolor txtpad txtshad txtsize
+                    txttrack txtwidth txtx txty)
 
   @fit_atoms %{
     "clip" => :contain,
@@ -110,8 +154,10 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   ### Options
 
-  * `:strict?` — when `true`, the default, an unknown key returns an
-    `:unknown_option` error; when `false` it is logged and ignored.
+  * `:strict?` — when `true`, the default, a parameter imgix defines
+    and this parser does not implement returns an `:unsupported_option`
+    error; when `false` it is logged and ignored. Parameters that are
+    not imgix's are ignored either way.
 
   ### Returns
 
@@ -138,9 +184,35 @@ defmodule Image.Plug.Provider.Imgix.Options do
       query_string
       |> URI.decode_query()
       |> Map.drop(@signing_keys ++ @ignored_keys)
+      |> rename_aliases()
 
     with {:ok, layers, others} <- Watermark.layers(params) do
       reduce_entries(others, draw_op(layers), strict?)
+    end
+  end
+
+  # A parameter given under both names has the value of the usual one.
+  defp rename_aliases(params) do
+    Enum.reduce(params, params, fn {key, value}, renamed ->
+      {name, index} = split_index(key)
+
+      case Map.fetch(@aliases, name) do
+        {:ok, usual} ->
+          renamed
+          |> Map.delete(key)
+          |> Map.put_new(usual <> index, value)
+
+        :error ->
+          renamed
+      end
+    end)
+  end
+
+  # `mark[1]` is the parameter `mark` of layer 1.
+  defp split_index(key) do
+    case String.split(key, "[", parts: 2) do
+      [name] -> {name, ""}
+      [name, index] -> {name, "[" <> index}
     end
   end
 
@@ -764,16 +836,20 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   # Overlays ---------------------------------------------------------
 
-  # Unknown keys -----------------------------------------------------
+  # Every other key ---------------------------------------------------
 
-  defp apply_entry(key, _value, acc, false) do
-    Logger.debug(fn -> "image_plug: ignoring unknown imgix option #{inspect(key)}" end)
-    {:ok, acc}
+  defp apply_entry(key, _value, acc, strict?) do
+    if strict? and imgix_parameter?(key) do
+      {:error, unsupported(key, "imgix `#{key}` is not supported")}
+    else
+      Logger.debug(fn -> "image_plug: ignoring query parameter #{inspect(key)}" end)
+      {:ok, acc}
+    end
   end
 
-  defp apply_entry(key, value, _acc, true) do
-    {:error,
-     Error.new(:unknown_option, "unknown imgix option key", details: %{key: key, value: value})}
+  defp imgix_parameter?(key) do
+    {name, _index} = split_index(key)
+    name in @unimplemented or Regex.match?(@family, name)
   end
 
   # ---------- helpers used by per-key clauses ----------
