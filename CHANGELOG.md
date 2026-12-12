@@ -52,6 +52,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudflare colours with commas, such as `background=rgb(255,0,0)`, work in `background`, `border` and `draw`. They were a 400, escaped or not, including the `rgba(…)` image_components writes.
+
+* A Cloudflare `draw` background that is not a colour is a 400, not a 500.
+
 * ImageKit's `e-sharpen` and `e-usm` in one stage both apply. `e-contrast` and `e-usm` come after blur, sharpen and the overlay, as on the live CDN.
 
 * ImageKit's `cm-` applies over `c-` in the same stage whichever comes first, as on the live CDN. The last one written used to apply.

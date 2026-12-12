@@ -340,6 +340,65 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     end
   end
 
+  # Accepted on developers.cloudflare.com, 2026-12-12.
+  describe "colours with commas" do
+    @colors [
+      "rgb(255,0,0)",
+      "rgb(255, 0, 0)",
+      "rgb(100%,0%,0%)",
+      "RGB(255,0,0)",
+      "rgb(300,0,0)",
+      "rgba(255,0,0,0.5)",
+      "rgba(255,0,0,50%)",
+      "hsl(0,100%,50%)",
+      "hsla(0,100%,50%,0.5)"
+    ]
+
+    test "background takes them, wherever it stands" do
+      for color <- @colors,
+          options <- [
+            "background=#{color}",
+            "width=200,background=#{color}",
+            "background=#{color},width=200",
+            "width=200,background=#{color},height=100"
+          ] do
+        assert {^options, {:ok, %Pipeline{ops: ops}}} = {options, Options.parse(options)}
+        assert %Ops.Background{color: ^color} = Enum.find(ops, &is_struct(&1, Ops.Background))
+      end
+    end
+
+    test "border and draw take them" do
+      for color <- @colors do
+        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^color, top: 2}, %Ops.Sharpen{}]}} =
+                 Options.parse("border=color=#{color};width=2,sharpen=1")
+
+        assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}} =
+                 Options.parse(
+                   "draw=url(https://example.com/a,b.png);background=#{color};width=9"
+                 )
+
+        assert %Ops.Draw.Layer{background: ^color, width: 9} = layer
+        assert layer.source.ref == "https://example.com/a,b.png"
+      end
+    end
+
+    test "a parenthesis that is not closed, or a colour that is not one, is refused" do
+      for options <- [
+            "background=rgb(255,0,0",
+            "background=rgb(255,0,0,width=200",
+            "background=rgb(255,0)",
+            "background=rgb()",
+            "background=(((((",
+            "border=color=rgb(1,2);width=2",
+            "draw=url(https://example.com/a.png);background=bogus",
+            "draw=url(https://example.com/a.png);background="
+          ] do
+        assert {^options, {:error, %Error{tag: :invalid_option}}} =
+                 {options, Options.parse(options)}
+      end
+    end
+  end
+
   describe "effects" do
     test "background appends a Background op" do
       assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#fff"}]}} =

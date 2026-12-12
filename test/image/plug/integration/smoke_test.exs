@@ -15,6 +15,23 @@ defmodule Image.Plug.Integration.SmokeTest do
     assert binary_part(response.body, 0, 3) == <<0xFF, 0xD8, 0xFF>>
   end
 
+  test "a Cloudflare colour with commas, escaped or not, colours the padding", %{
+    base_url: base_url
+  } do
+    for {color, pixel} <- [
+          {"rgb(0,128,0)", [0, 128, 0]},
+          {"rgb(0%2C128%2C0)", [0, 128, 0]},
+          {"rgba(255%2C0%2C0%2C0.5)", [255, 0, 0, 128]}
+        ] do
+      path =
+        "/cdn-cgi/image/width=60,height=200,fit=pad,background=#{color},format=png/portrait.jpg"
+
+      assert {:ok, response} = request(path, base_url: base_url)
+      assert response.status == 200
+      assert {color, Image.get_pixel!(Image.from_binary!(response.body), 1, 1)} == {color, pixel}
+    end
+  end
+
   test "malformed URL surfaces the error tag at the wire", %{base_url: base_url} do
     # A cdn-cgi/image URL missing its source segment is a genuine
     # malformed image request (a non-image path passes through instead).

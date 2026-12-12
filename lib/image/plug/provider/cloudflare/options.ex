@@ -18,6 +18,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   * Misc: `segment`, `onerror`.
 
+  A comma between parentheses is part of its value, so a colour may be
+  written `background=rgb(255,0,0)`, with or without escaped commas.
+
   Aliases normalise to the canonical key before dispatch. When a key is
   repeated the last one applies, as on Cloudflare, and the others are
   ignored, except that each `draw` adds a layer. Unknown
@@ -100,6 +103,10 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     "vh" => :both
   }
 
+  # One option. A comma between parentheses is part of the value, as in
+  # `background=rgb(255,0,0)`.
+  @entry_regex ~r/(?:[^,(]++|\([^()]*+\)|\()++/
+
   @metadata_atoms %{
     "copyright" => :copyright,
     "keep" => :keep,
@@ -156,9 +163,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp split_entries(""), do: []
 
   defp split_entries(options_string) do
-    options_string
-    |> String.split(",", trim: true)
-    |> Enum.map(&split_kv/1)
+    @entry_regex
+    |> Regex.scan(options_string)
+    |> Enum.map(fn [entry] -> split_kv(entry) end)
     |> keep_last()
   end
 
@@ -753,9 +760,8 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
          {:ok, bottom} <- optional_pos_int(fields, "bottom"),
          {:ok, left} <- optional_pos_int(fields, "left"),
          {:ok, rotate} <- optional_rotate(fields, "rotate"),
+         {:ok, background} <- optional_color(fields, "background"),
          :ok <- validate_position(top, bottom, left, right) do
-      background = Map.get(fields, "background")
-
       position =
         if Enum.any?([top, bottom, left, right], &(&1 != nil)) do
           {:offset, [top: top, right: right, bottom: bottom, left: left]}
@@ -783,6 +789,13 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     case Map.fetch(fields, key) do
       :error -> {:ok, nil}
       {:ok, value} -> parse_pos_integer("draw.#{key}", value)
+    end
+  end
+
+  defp optional_color(fields, key) do
+    case Map.fetch(fields, key) do
+      :error -> {:ok, nil}
+      {:ok, value} -> valid_color("draw.#{key}", value)
     end
   end
 
