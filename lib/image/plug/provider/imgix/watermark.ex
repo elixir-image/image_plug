@@ -48,6 +48,7 @@ defmodule Image.Plug.Provider.Imgix.Watermark do
 
   alias Image.Plug.Error
   alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Provider.Number
 
   # A watermark key: `mark`, `mark-<name>` or `mark<name>`, then an
   # optional layer index.
@@ -410,14 +411,14 @@ defmodule Image.Plug.Provider.Imgix.Watermark do
   end
 
   defp parse_number(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} -> {:integer, integer}
       _not_integer -> parse_float(value)
     end
   end
 
   defp parse_float(value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {float, ""} -> {:float, float}
       _not_number -> :error
     end

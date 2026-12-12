@@ -63,6 +63,33 @@ defmodule Image.Plug.MaxPixelsTest do
       end
     end
 
+    # Scaled until it covers the box, the image would be 90090x60000 pixels,
+    # which took libvips longer than a request is allowed.
+    for {provider, path} <- [
+          {Provider.Cloudflare,
+           "/cdn-cgi/image/width=100,height=60000,fit=cover,format=png/landscape.jpg"},
+          {Provider.Imgix, "/landscape.jpg?w=100&h=60000&fit=crop&fm=png"},
+          {Provider.ImageKit, "/tr:w-100,h-60000,f-png/landscape.jpg"},
+          {Provider.Cloudinary, "/demo/image/upload/w_100,h_60000,c_fill,f_png/landscape.jpg"}
+        ] do
+      test "#{inspect(provider)} crops a narrow box out of the image without scaling all of it" do
+        options = [max_pixels: 25_000_000, request_timeout: 5_000]
+        conn = call(unquote(path), unquote(provider), options)
+
+        assert conn.status == 200
+        {:ok, image} = Image.from_binary(conn.resp_body)
+        assert {Image.width(image), Image.height(image)} == {100, 60_000}
+      end
+    end
+
+    test "refuses a side longer than the output format takes with a 413" do
+      path = "/demo/image/upload/w_100,h_65501,c_scale/landscape.jpg"
+      conn = call(path, Provider.Cloudinary, max_pixels: 25_000_000)
+
+      assert conn.status == 413
+      assert error_tag(conn) == "output_too_large"
+    end
+
     test "serves a resize within the limit" do
       conn = call("/cdn-cgi/image/width=1200,format=jpeg/landscape.jpg", Provider.Cloudflare)
 
@@ -81,6 +108,36 @@ defmodule Image.Plug.MaxPixelsTest do
         assert conn.status == 413
         assert error_tag(conn) == "output_too_large"
         assert Plug.Conn.get_resp_header(conn, "content-type") == ["text/plain; charset=utf-8"]
+      end
+    end
+  end
+
+  # Each of these answered 500, or raised out of the plug.
+  describe "a number far too large" do
+    @paths [
+      {Provider.Cloudflare, "/cdn-cgi/image/N/landscape.jpg",
+       ["width=N", "blur=N", "sharpen=N", "brightness=N", "contrast=N", "saturation=N"] ++
+         ["width=9,height=9,fit=cover,gravity=0.5xN", "trim=N%3B1%3B1%3B1"]},
+      {Provider.Imgix, "/landscape.jpg?N",
+       ["w=N", "blur=N", "fp-x=N", "border=N,red", "mark=https://e.com/o.png&mark-scale=N"]},
+      {Provider.ImageKit, "/tr:N/landscape.jpg",
+       ["w-N", "w-50,ar-N-1", "w-9,h-9,cm-extract,xc-N,yc-N", "e-shadow-x-N", "e-usm-N-N-N-N"]},
+      {Provider.Cloudinary, "/demo/image/upload/N/landscape.jpg",
+       ["w_N", "h_N", "a_N", "e_pixelate:N", "e_replace_color:red:N"] ++
+         ["w_9,h_9,c_crop,g_xy_center,x_N,y_N"]},
+      {Provider.IIIF, "/iiif/3/landscape.jpg/full/N/0/default.jpg",
+       ["N,", ",N", "!N,N", "%5E!N,N", "pct:N"]}
+    ]
+
+    for {provider, path, forms} <- @paths, form <- forms do
+      test "#{inspect(provider)} #{form}" do
+        for number <- [String.duplicate("9", 400), "99999999999999999999"] do
+          option = String.replace(unquote(form), "N", number)
+          path = String.replace(unquote(path), "N", option, global: false)
+          conn = call(path, unquote(provider))
+
+          assert conn.status in [200, 400, 413]
+        end
       end
     end
   end

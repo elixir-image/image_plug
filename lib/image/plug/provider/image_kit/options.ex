@@ -373,14 +373,14 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # Degrees as an unsigned integer or decimal: ImageKit writes the sign
   # as an `N` prefix, never `-`.
   defp parse_unsigned_degrees(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer >= 0 -> {:ok, integer}
       _other -> parse_unsigned_decimal_degrees(key, value)
     end
   end
 
   defp parse_unsigned_decimal_degrees(key, value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {float, ""} when float >= 0 -> {:ok, float}
       _other -> {:error, invalid(key, value)}
     end
@@ -460,14 +460,14 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer > 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
   end
 
   defp parse_non_neg_number(key, value) when is_binary(value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {number, ""} when number >= 0 -> {:ok, number}
       _ -> {:error, invalid(key, value)}
     end
@@ -541,7 +541,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer >= 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
@@ -551,7 +551,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # without wrapping in a typed error so callers can produce
   # context-specific messages.
   defp parse_int_in_range_value(value, range) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {n, ""} -> if n in range, do: {:ok, n}, else: :error
       _ -> :error
     end
@@ -613,11 +613,15 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp apply_shadow_pair("x", val, acc) do
-    with {:ok, n} <- parse_int("e-shadow:x", val), do: {:ok, %{acc | dx: n}}
+    with {:ok, n} <- parse_shadow_offset("e-shadow:x", val) do
+      {:ok, %{acc | dx: n}}
+    end
   end
 
   defp apply_shadow_pair("y", val, acc) do
-    with {:ok, n} <- parse_int("e-shadow:y", val), do: {:ok, %{acc | dy: n}}
+    with {:ok, n} <- parse_shadow_offset("e-shadow:y", val) do
+      {:ok, %{acc | dy: n}}
+    end
   end
 
   defp apply_shadow_pair("c", val, acc) do
@@ -632,15 +636,20 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_shadow_pair(_key, _val, acc), do: {:ok, acc}
 
-  defp parse_int(key, value) when is_binary(value) do
-    case Integer.parse(value) do
-      {integer, ""} -> {:ok, integer}
-      _ -> {:error, invalid(key, value)}
+  # From -100 to 100. A negative offset is written `N5` or `-5`.
+  defp parse_shadow_offset(key, "N" <> digits) do
+    parse_shadow_offset(key, "-" <> digits)
+  end
+
+  defp parse_shadow_offset(key, value) do
+    case parse_int_in_range_value(value, -100..100) do
+      {:ok, offset} -> {:ok, offset}
+      :error -> {:error, invalid(key, value)}
     end
   end
 
   defp parse_unit_float(key, value) when is_binary(value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {float, ""} when float >= 0.0 and float <= 1.0 -> {:ok, float}
       _ -> {:error, invalid(key, value)}
     end
@@ -648,7 +657,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # An integer is a coordinate in pixels; a decimal in 0..1 is relative.
   defp parse_coordinate(key, value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer >= 0 -> {:ok, {:pixel, integer}}
       {_integer, "." <> _fraction} -> relative_coordinate(key, value)
       _ -> {:error, invalid(key, value)}
@@ -698,7 +707,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # behaviour). Parsed so users with `z-` in URLs aren't
   # rejected.
   defp apply_entry("z", value, acc, _strict?) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {f, ""} when f >= 0.0 and f <= 1.0 ->
         resize = ensure_resize(acc.resize) |> Map.put(:face_zoom, f)
         {:ok, %{acc | resize: resize}}
@@ -924,7 +933,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp apply_entry("t", value, acc, _strict?) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {threshold, ""} when threshold in 1..99 ->
         op = %Ops.Trim{mode: :border, threshold: threshold}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}

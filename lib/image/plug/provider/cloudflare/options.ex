@@ -497,7 +497,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer > 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
@@ -506,7 +506,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp parse_pos_integer(key, value), do: {:error, invalid(key, value)}
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer >= 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
@@ -515,15 +515,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp parse_non_neg_integer(key, value), do: {:error, invalid(key, value)}
 
   defp parse_non_neg_float(key, value) when is_binary(value) do
-    case Float.parse(value) do
-      {float, ""} when float >= 0.0 ->
-        {:ok, float}
-
-      :error ->
-        case Integer.parse(value) do
-          {integer, ""} when integer >= 0 -> {:ok, integer / 1}
-          _ -> {:error, invalid(key, value)}
-        end
+    case Number.parse_float(value) do
+      {float, ""} when float >= 0.0 -> {:ok, float}
+      _ -> {:error, invalid(key, value)}
     end
   end
 
@@ -590,15 +584,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp parse_unit_float(value) do
-    case Float.parse(value) do
-      {float, ""} ->
-        {:ok, float}
-
-      _ ->
-        case Integer.parse(value) do
-          {integer, ""} -> {:ok, integer / 1}
-          _ -> :error
-        end
+    case Number.parse_float(value) do
+      {float, ""} -> {:ok, float}
+      _ -> :error
     end
   end
 
@@ -639,7 +627,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp trim_side(side, value) do
-    case Integer.parse(side) do
+    case Number.parse_integer(side) do
       {integer, ""} when integer >= 0 -> {:ok, integer}
       _ -> {:error, invalid("trim", value)}
     end

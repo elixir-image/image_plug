@@ -101,6 +101,31 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     assert Image.height(flipped) == Image.height(image)
   end
 
+  test "Trim explicit leaves at least a pixel, and refuses to remove the whole image", %{
+    image: image
+  } do
+    width = Image.width(image)
+    trim = %Ops.Trim{mode: :explicit, top: 0, right: 0, bottom: 0, left: width - 1}
+
+    run = fn op ->
+      Pipeline.new()
+      |> Pipeline.append(op)
+      |> Interpreter.execute(image)
+    end
+
+    assert {:ok, column} = run.(trim)
+    assert Image.width(column) == 1
+
+    for op <- [
+          %{trim | left: width},
+          %{trim | right: 1},
+          %{trim | left: 0, top: 999_999_999},
+          %{trim | left: 0, top: 300, bottom: 300}
+        ] do
+      assert {:error, %Error{tag: :invalid_option}} = run.(op)
+    end
+  end
+
   test "Trim explicit removes the requested border", %{image: image} do
     pipeline =
       Pipeline.new()
@@ -1843,6 +1868,21 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.width(resized) == 200
     end
 
+    test "refuses a side longer than libvips takes, with no :max_pixels" do
+      for options <- [[], [max_pixels: 100_000_000]] do
+        assert {:error, %Error{tag: :output_too_large, details: %{max_side: 10_000_000}}} =
+                 run(%Ops.Resize{width: 20_000_000, height: 1, fit: :squeeze}, options)
+      end
+    end
+
+    test "allows a fit that never enlarges with a box larger than libvips takes" do
+      for fit <- [:scale_down, :crop],
+          {width, height} <- [{999_999_999, 999_999_999}, {999_999_999, nil}, {nil, 999_999_999}] do
+        assert {:ok, resized} = run(%Ops.Resize{width: width, height: height, fit: fit})
+        assert {Image.width(resized), Image.height(resized)} == {640, 480}
+      end
+    end
+
     test "refuses a border that grows past the limit" do
       border = %Ops.Border{color: "#000000", top: 200, right: 200, bottom: 200, left: 200}
 
@@ -1873,6 +1913,24 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       assert {:error, %Error{tag: :output_too_large, details: %{op: "Draw"}}} =
                run(%Ops.Draw{layers: [layer]}, options)
+    end
+
+    # watermark.png is 100x50, so 2000 wide is 2000x1000.
+    test "refuses an overlay whose other side follows from its aspect ratio" do
+      watermark = Path.expand("../../../fixtures/images/watermark.png", __DIR__)
+      options = Keyword.put(@limit, :resolve_layer_source, fn _ -> Image.open(watermark) end)
+
+      layer = %Ops.Draw.Layer{
+        source: Image.Plug.Source.hosted("a", "b.png"),
+        width: 2000,
+        fit: :contain
+      }
+
+      assert {:error, %Error{tag: :output_too_large, details: %{width: 2000, height: 1000}}} =
+               run(%Ops.Draw{layers: [layer]}, options)
+
+      assert {:ok, _image} =
+               run(%Ops.Draw{layers: [%{layer | fit: :scale_down}]}, options)
     end
 
     test "applies no limit when :max_pixels is not given" do

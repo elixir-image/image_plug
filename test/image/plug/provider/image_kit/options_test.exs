@@ -377,6 +377,18 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       assert {:ok, %Pipeline{ops: [%Ops.DropShadow{}]}} = Options.parse("e-shadow")
     end
 
+    test "e-shadow offsets run from -100 to 100, and N is a minus sign" do
+      for {value, offset} <- [{"100", 100}, {"-100", -100}, {"N5", -5}] do
+        assert {:ok, %Pipeline{ops: [%Ops.DropShadow{dx: ^offset, dy: ^offset}]}} =
+                 Options.parse("e-shadow-x-#{value}_y-#{value}")
+      end
+
+      for value <- ["101", "-101", "N101", "NN5", "N", "5.5"], axis <- ["x", "y"] do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse("e-shadow-#{axis}-#{value}")
+      end
+    end
+
     test "e-shadow with bl-/st-/x-/y-/c- params populates the DropShadow fields" do
       assert {:ok,
               %Pipeline{

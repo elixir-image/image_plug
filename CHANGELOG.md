@@ -42,6 +42,14 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* A narrow crop of a much larger image, such as `w=100&h=60000&fit=crop`, is cropped before it is enlarged, so it renders in a fraction of a second instead of running out of time.
+
+* A result with a side longer than its format takes, such as 65500 pixels for JPEG, gets a 413 rather than a 500. With `format=auto` it falls back to a format that takes it.
+
+* Numbers too large to calculate with get a 400 or are limited in every provider, where they raised or gave a 500. So does a Cloudflare `trim` that removes the whole image.
+
+* `Draw` overlays given one side are checked against `:max_pixels` at their full size, and ImageKit `e-shadow` offsets run from -100 to 100, with `N` for a minus sign.
+
 * `Vary: Accept` is sent only when `Accept` chooses the format, and no longer replaces a `Vary` the host has set, such as `Origin`.
 
 * The `ETag` header is in double quotes, as HTTP requires, `If-None-Match: *` answers 304, and `format=auto` reads every `Accept` header and does not send a type it refuses with `q=0`.

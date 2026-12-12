@@ -14,6 +14,16 @@ defmodule Image.Plug.RenderLimitsTest do
     @behaviour Image.Plug.SourceResolver
 
     @impl true
+    # A source cut short, opened so that reading its pixels fails.
+    def load(%Image.Plug.Source{kind: :path, ref: "/cut.jpg"}, options) do
+      bytes = File.read!(Path.join(Keyword.fetch!(options, :root), "sample.jpg"))
+      half = binary_part(bytes, 0, div(byte_size(bytes), 2))
+
+      with {:ok, image} <- Image.from_binary(half, fail_on: :error) do
+        {:ok, image, %{content_type: "image/jpeg", etag_seed: "cut"}}
+      end
+    end
+
     def load(%Image.Plug.Source{kind: :path} = source, options) do
       Image.Plug.SourceResolver.File.load(source, Keyword.take(options, [:root]))
     end
@@ -87,11 +97,9 @@ defmodule Image.Plug.RenderLimitsTest do
     assert error_tag(conn) == "request_timeout"
   end
 
-  # WebP and AVIF hold at most 16383 and 16384 pixels a side, which libvips
-  # reports when it encodes.
   test "answers an encode that fails with an error, not an empty image", %{renderer: renderer} do
     for format <- ["webp", "avif"] do
-      path = "/cdn-cgi/image/width=17000,height=20,fit=squeeze,format=#{format}/sample.jpg"
+      path = "/cdn-cgi/image/format=#{format}/cut.jpg"
       conn = call(path, renderer, request_timeout: 10_000)
 
       assert {format, conn.status, error_tag(conn)} == {format, 500, "pipeline_failed"}

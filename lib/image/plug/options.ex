@@ -95,7 +95,9 @@ defmodule Image.Plug.Options do
     produce. A request whose resize, pad, border, rotation or overlay
     size would exceed it is refused with a 413 (`:output_too_large`)
     before libvips allocates the image. Transforms that keep or reduce
-    the size are never refused. Defaults to `25_000_000`.
+    the size are never refused. Defaults to `25_000_000`. Whatever the
+    limit, an image with a side longer than its output format takes
+    (see `Image.Plug.Pipeline.Encoder`) is refused in the same way.
 
   * `:max_source_pixels` — the largest source image, in pixels, that
     will be decoded, including overlay sources. A larger source is

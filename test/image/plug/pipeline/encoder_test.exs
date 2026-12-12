@@ -197,6 +197,65 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     end
   end
 
+  describe "the largest side a format takes" do
+    @max_sides [webp: 16_383, jpeg: 65_500, baseline_jpeg: 65_500, gif: 65_535]
+
+    test "an image at the limit is encoded, and one a pixel longer is refused" do
+      for {type, side} <- @max_sides, {width, height} <- [{side, 2}, {2, side}] do
+        {:ok, fits} = Image.new(width, height, color: :red)
+        {:ok, over} = Image.new(max(width, 2) + 1, max(height, 2) + 1, color: :red)
+
+        assert {:ok, {:bytes, _}, _} =
+                 Encoder.encode(fits, %Ops.Format{type: type}, buffer: :bytes)
+
+        assert {:error, %Image.Plug.Error{tag: :output_too_large, details: details}} =
+                 Encoder.encode(over, %Ops.Format{type: type})
+
+        assert %{type: ^type, max_side: ^side} = details
+      end
+    end
+
+    test "PNG has no limit that a render reaches" do
+      {:ok, image} = Image.new(200_000, 2, color: :red)
+
+      assert {:ok, {:bytes, _}, _} =
+               Encoder.encode(image, %Ops.Format{type: :png}, buffer: :bytes)
+    end
+
+    test ":auto falls back to a format that takes the image" do
+      {:ok, long} = Image.new(2, 20_000, color: :red)
+      accept = "image/avif,image/webp,*/*"
+
+      chosen =
+        if Image.Plug.Capabilities.avif_write?() do
+          "avif"
+        else
+          "webp"
+        end
+
+      for {source, type} <- [{"image/jpeg", "jpeg"}, {"image/png", "png"}] do
+        content_type = "image/#{type}"
+        header = {"x-image-plug-format-fallback", "#{chosen}->#{type}"}
+
+        assert {:ok, _body, ^content_type, [^header]} =
+                 Encoder.encode(long, %Ops.Format{type: :auto},
+                   accept: accept,
+                   source_content_type: source
+                 )
+      end
+    end
+
+    test ":auto is refused when no format it may use takes the image" do
+      {:ok, long} = Image.new(2, 70_000, color: :red)
+
+      assert {:error, %Image.Plug.Error{tag: :output_too_large}} =
+               Encoder.encode(long, %Ops.Format{type: :auto},
+                 accept: "image/webp",
+                 source_content_type: "image/jpeg"
+               )
+    end
+  end
+
   describe "avif fallback" do
     test "encodes WebP and adds the fallback header when libvips lacks AVIF", %{image: image} do
       unless Image.Plug.Capabilities.avif_write?() do

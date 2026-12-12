@@ -468,6 +468,14 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     end
   end
 
+  describe "decimal options" do
+    test "a decimal option refuses a negative number and one with text after it" do
+      for option <- ["brightness", "contrast", "gamma", "saturation"], value <- ["-1", "1x"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("#{option}=#{value}")
+      end
+    end
+  end
+
   describe "canonical ordering" do
     test "rotate -> trim -> flip -> resize -> background -> border -> adjust -> sharpen -> blur" do
       {:ok, pipeline} =

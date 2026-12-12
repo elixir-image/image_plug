@@ -51,10 +51,23 @@ defmodule Image.Plug.Pipeline.Encoder do
   forwards the header set by the encoder. Detection runs once, when
   `Image.Plug.Renderer` starts, via `Image.Plug.Capabilities.probe/0`.
 
+  ### The largest side a format takes
+
+  AVIF takes at most 16384 pixels a side, WebP 16383, JPEG 65500 and GIF
+  65535. An image with a longer side is refused with `:output_too_large`
+  when the request names the format. When `:auto` has chosen it, the image
+  is encoded to WebP or to the source's own format if that takes it, and
+  the response is tagged as above, for example `avif->jpeg`.
+
   """
 
   alias Image.Plug.{Capabilities, Error}
   alias Image.Plug.Pipeline.Ops
+
+  # The most pixels a side that each format's writer takes, found by trying
+  # with libvips 8.18. libjpeg stops short of the 65535 its format allows.
+  # A format not listed has no limit that a render can reach.
+  @max_sides %{avif: 16_384, webp: 16_383, jpeg: 65_500, baseline_jpeg: 65_500, gif: 65_535}
 
   @typedoc """
   The encoded body. Streaming form is preferred; the bytes form is
@@ -101,7 +114,11 @@ defmodule Image.Plug.Pipeline.Encoder do
   * `{:ok, body, content_type}` on success.
 
   * `{:ok, body, content_type, extra_headers}` when the encoder
-    needs to add response headers (currently only the AVIF fallback).
+    needs to add response headers (currently only the format it fell
+    back to).
+
+  * `{:error, %Image.Plug.Error{tag: :output_too_large}}` when the image
+    has a side longer than the format takes, or
 
   * `{:error, %Image.Plug.Error{}}` on encode failure.
 
@@ -125,13 +142,21 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # ---------- :auto and :source ----------
 
-  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: type} = format, encode_options)
-      when type in [:auto, :source] do
+  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :auto} = format, encode_options) do
     accept = Keyword.get(encode_options, :accept)
     source_content_type = Keyword.get(encode_options, :source_content_type)
-    chosen = output_type(type, accept, source_content_type)
+    chosen = auto_format(accept, source_content_type)
+    candidates = [chosen, :webp, source_format(source_content_type)]
+    type = Enum.find(candidates, chosen, &takes_sides?(&1, image))
 
-    encode(image, %{format | type: chosen}, encode_options)
+    image
+    |> encode(%{format | type: type}, encode_options)
+    |> tag_fallback(chosen, type)
+  end
+
+  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :source} = format, encode_options) do
+    type = source_format(Keyword.get(encode_options, :source_content_type))
+    encode(image, %{format | type: type}, encode_options)
   end
 
   # ---------- :avif (with soft fallback) ----------
@@ -300,7 +325,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   # The type an output is encoded to. `Image.Plug` puts it in the cache key,
-  # so the key always names the format of the body.
+  # so the key names the format of the body, or the one it fell back from.
   @doc false
   def output_type(:auto, accept, source_content_type) do
     auto_format(accept, source_content_type)
@@ -314,17 +339,51 @@ defmodule Image.Plug.Pipeline.Encoder do
     type
   end
 
+  defp tag_fallback({:ok, body, content_type}, chosen, type) when chosen != type do
+    {:ok, body, content_type, [{"x-image-plug-format-fallback", "#{chosen}->#{type}"}]}
+  end
+
+  defp tag_fallback(result, _chosen, _type) do
+    result
+  end
+
   defp do_encode_raster(image, %Ops.Format{} = format, encode_options) do
     buffer = Keyword.get(encode_options, :buffer, :stream)
     {suffix, content_type, write_options} = format_settings(format)
 
-    case flatten_and_prepare(image, suffix, format) do
-      {:ok, prepared} ->
-        encode_buffered_or_streamed(prepared, suffix, content_type, write_options, buffer)
+    with :ok <- check_sides(image, format.type) do
+      case flatten_and_prepare(image, suffix, format) do
+        {:ok, prepared} ->
+          encode_buffered_or_streamed(prepared, suffix, content_type, write_options, buffer)
 
-      {:error, reason} ->
-        {:error, encode_error(reason)}
+        {:error, reason} ->
+          {:error, encode_error(reason)}
+      end
     end
+  end
+
+  # Reads only the header, so it runs before libvips computes any pixels.
+  defp check_sides(image, type) do
+    if takes_sides?(type, image) do
+      :ok
+    else
+      width = Image.width(image)
+      height = Image.height(image)
+      max_side = Map.fetch!(@max_sides, type)
+
+      {:error,
+       Error.new(
+         :output_too_large,
+         "the requested output of #{width}x#{height} pixels is over the #{max_side} pixels " <>
+           "a side that #{type} takes",
+         details: %{width: width, height: height, max_side: max_side, type: type}
+       )}
+    end
+  end
+
+  # `:infinity`, like every atom, compares greater than any number.
+  defp takes_sides?(type, image) do
+    max(Image.width(image), Image.height(image)) <= Map.get(@max_sides, type, :infinity)
   end
 
   defp flatten_and_prepare(image, suffix, format) do

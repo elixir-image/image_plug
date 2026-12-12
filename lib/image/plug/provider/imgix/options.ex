@@ -329,14 +329,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   # Degrees as an integer or a decimal, either sign.
   defp parse_degrees(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} -> {:ok, integer}
       _other -> parse_decimal_degrees(key, value)
     end
   end
 
   defp parse_decimal_degrees(key, value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {float, ""} -> {:ok, float}
       _other -> {:error, invalid(key, value)}
     end
@@ -468,7 +468,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer > 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
@@ -478,7 +478,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # used by the existing helpers — callers wrap themselves so they
   # can vary the error message.
   defp parse_int_in_range_value(value, range) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {n, ""} -> if n in range, do: {:ok, n}, else: :error
       _ -> :error
     end
@@ -504,14 +504,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp parse_hex_rgb(_), do: :error
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer >= 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
   end
 
   defp parse_non_neg_number(key, value) when is_binary(value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {number, ""} when number >= 0 -> {:ok, number}
       _ -> {:error, invalid(key, value)}
     end
@@ -533,19 +533,19 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp parse_int(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
   end
 
   defp parse_unit_float(key, value) when is_binary(value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {float, ""} when float >= 0.0 and float <= 1.0 ->
         {:ok, float}
 
       :error ->
-        case Integer.parse(value) do
+        case Number.parse_integer(value) do
           {0, ""} -> {:ok, 0.0}
           {1, ""} -> {:ok, 1.0}
           _ -> {:error, invalid(key, value)}

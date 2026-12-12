@@ -541,7 +541,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       value
       |> String.trim_trailing(".")
       |> String.split(".")
-      |> Enum.map(&Integer.parse/1)
+      |> Enum.map(&Number.parse_integer/1)
 
     if Enum.all?(turns, &match?({_degrees, ""}, &1)) do
       degrees = Enum.map(turns, &elem(&1, 0))
@@ -597,7 +597,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer > 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
@@ -617,14 +617,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer >= 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
   end
 
   defp parse_int(key, value) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
@@ -634,7 +634,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # without wrapping in a typed error so callers can produce
   # context-specific messages.
   defp parse_int_in_range_value(value, range) when is_binary(value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {n, ""} -> if n in range, do: {:ok, n}, else: :error
       _ -> :error
     end
@@ -643,7 +643,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp parse_int_in_range_value(_value, _range), do: :error
 
   defp parse_unit_float(key, value) when is_binary(value) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {float, ""} when float >= 0.0 and float <= 1.0 -> {:ok, float}
       _ -> {:error, invalid(key, value)}
     end
@@ -652,7 +652,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # An integer is a coordinate in source pixels; a decimal in 0..1 is
   # relative to the image.
   defp parse_coordinate(key, value) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {integer, ""} when integer >= 0 -> {:ok, {:pixel, integer}}
       {_integer, "." <> _fraction} -> relative_coordinate(key, value)
       _ -> {:error, invalid(key, value)}
@@ -698,7 +698,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # `Resize.face_zoom` and the symmetric ImageKit `z-` /
   # Cloudflare `face-zoom=` parsers.
   defp apply_entry("z", value, acc, _strict?) do
-    case Float.parse(value) do
+    case Number.parse_float(value) do
       {f, ""} when f >= 0.0 and f <= 1.0 ->
         resize = ensure_resize(acc.resize) |> Map.put(:face_zoom, f)
         {:ok, %{acc | resize: resize}}
@@ -1053,7 +1053,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_effect("vignette", "", acc), do: apply_effect("vignette", "20", acc)
 
   defp apply_effect("vignette", value, acc) do
-    case Integer.parse(value) do
+    case Number.parse_integer(value) do
       {n, ""} ->
         op = %Ops.Vignette{strength: (n |> max(0) |> min(100)) / 100}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
@@ -1197,7 +1197,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp trim_tolerance(tolerance, value) do
-    case Integer.parse(tolerance) do
+    case Number.parse_integer(tolerance) do
       {percent, ""} when percent in 0..100 -> {:ok, percent}
       _other -> {:error, invalid("e_trim", value)}
     end

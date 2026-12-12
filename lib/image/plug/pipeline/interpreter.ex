@@ -16,6 +16,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # thumbnail box that is not constrained.
   @unbounded 10_000_000
 
+  # The largest image, in pixels, to scale up to and then crop. A larger one
+  # takes libvips seconds even when the crop is small, so the image is
+  # cropped first.
+  @crop_after_resize 25_000_000
+
   # Fits that pad the image to the box.
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
 
@@ -50,7 +55,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
     projected output is larger. Any other op is refused if its output
     grew past the limit. Ops that keep or reduce the size are never
     refused, so a large source can still be served or downscaled.
-    Omit it (the default) for no limit.
+    Omit it (the default) for no limit but that of libvips, which is
+    10 000 000 pixels a side.
 
   * `:output_format` — the format the result will be encoded in, such as
     `:jpeg`, for a rotation whose `:jpeg_corners` apply only to JPEG.
@@ -248,12 +254,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
        ) do
     width = Image.width(image)
     height = Image.height(image)
-    crop_w = max(width - left - right, 1)
-    crop_h = max(height - top - bottom, 1)
+    crop_w = width - left - right
+    crop_h = height - top - bottom
 
-    case Image.crop(image, left, top, crop_w, crop_h) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("trim", reason)}
+    if crop_w < 1 or crop_h < 1 do
+      {:error,
+       Error.new(:invalid_option, "the trim removes the whole image",
+         details: %{image: {width, height}, top: top, right: right, bottom: bottom, left: left}
+       )}
+    else
+      case Image.crop(image, left, top, crop_w, crop_h) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("trim", reason)}
+      end
     end
   end
 
@@ -809,12 +822,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
     pixels
   end
 
-  # An overlay is resized to fit inside its target box, so the box
-  # bounds what the resize allocates.
-  defp layer_dimensions(_overlay, %Ops.Draw.Layer{width: nil, height: nil}), do: :unchanged
-
-  defp layer_dimensions(overlay, %Ops.Draw.Layer{width: w, height: h}) do
-    {w || Image.width(overlay), h || Image.height(overlay)}
+  # A padded layer is fitted inside the box it is padded to, so `:pad` and
+  # `:pad_scale_down` project to the size of the box.
+  defp layer_dimensions(overlay, %Ops.Draw.Layer{fit: fit} = layer) do
+    layer
+    |> layer_resize(fit)
+    |> projected_dimensions(overlay)
   end
 
   defp size_layer(overlay, %Ops.Draw.Layer{width: nil, height: nil}) do
@@ -1391,7 +1404,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp do_resize(%Ops.Resize{width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
-    dimensions = "#{target_width}x#{target_height}"
+
+    # A fit that never enlarges takes a box of any size, and libvips does not.
+    dimensions = "#{min(target_width, @unbounded)}x#{min(target_height, @unbounded)}"
 
     # Face-aware pre-crop. When the caller asked for
     # `gravity: :face` and `:image_vision` is loaded, narrow
@@ -1404,25 +1419,107 @@ defmodule Image.Plug.Pipeline.Interpreter do
     # `:attention` saliency crop takes over.
     {prepared_image, prepared_resize} = maybe_face_aware_precrop(image, resize)
 
-    {dimensions, options} =
-      thumbnail_request(prepared_resize, prepared_image, target_width, target_height, dimensions)
+    if crop_first?(prepared_resize, prepared_image, {target_width, target_height}) do
+      crop_then_fill(prepared_resize, prepared_image, {target_width, target_height})
+    else
+      {dimensions, options} =
+        thumbnail_request(
+          prepared_resize,
+          prepared_image,
+          target_width,
+          target_height,
+          dimensions
+        )
 
-    case Image.thumbnail(prepared_image, dimensions, options) do
-      {:ok, thumbnailed} ->
-        thumbnailed
-        |> maybe_compass_crop(prepared_resize, target_width, target_height)
-        |> apply_then(&maybe_pad(prepared_resize, &1, target_width, target_height))
-
-      {:error, reason} ->
-        {:error,
-         Error.new(:pipeline_failed, "Image.thumbnail failed",
-           details: %{reason: format_reason(reason)}
-         )}
+      thumbnail_and_fit(prepared_image, dimensions, options, prepared_resize, {
+        target_width,
+        target_height
+      })
     end
   end
 
   defp do_resize(_resize, image) do
     {:ok, image}
+  end
+
+  defp thumbnail_and_fit(image, dimensions, options, resize, {target_width, target_height}) do
+    case Image.thumbnail(image, dimensions, options) do
+      {:ok, thumbnailed} ->
+        thumbnailed
+        |> maybe_compass_crop(resize, target_width, target_height)
+        |> apply_then(&maybe_pad(resize, &1, target_width, target_height))
+
+      {:error, reason} ->
+        {:error, thumbnail_error(reason)}
+    end
+  end
+
+  defp thumbnail_error(reason) do
+    Error.new(:pipeline_failed, "Image.thumbnail failed",
+      details: %{reason: format_reason(reason)}
+    )
+  end
+
+  # `:cover` scales the image until it covers the box and then crops it,
+  # so a narrow box makes a huge image: 100x60000 from 640x480 is cut out of
+  # 80000x60000.
+  defp crop_first?(%Ops.Resize{fit: :cover}, image, target) do
+    {width, height} = covering({Image.width(image), Image.height(image)}, target)
+    width * height > @crop_after_resize
+  end
+
+  defp crop_first?(_resize, _image, _target) do
+    false
+  end
+
+  # Cuts the part of the image that the box will show and scales that to
+  # the box. The part is at least a pixel a side, and of the box's aspect
+  # ratio to the nearest pixel.
+  defp crop_then_fill(%Ops.Resize{gravity: gravity}, image, {target_width, target_height}) do
+    source_width = Image.width(image)
+    source_height = Image.height(image)
+    scale = max(target_width / source_width, target_height / source_height)
+    width = source_side(target_width, scale, source_width)
+    height = source_side(target_height, scale, source_height)
+
+    with {:ok, part} <- crop_part(image, unscaled_gravity(gravity, scale), width, height) do
+      case Image.thumbnail(part, "#{target_width}x#{target_height}", fit: :fill) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, thumbnail_error(reason)}
+      end
+    end
+  end
+
+  defp source_side(target, scale, source) do
+    (target / scale)
+    |> round()
+    |> max(1)
+    |> min(source)
+  end
+
+  # The part is as wide or as high as the image, so a thumbnail of that size
+  # only crops.
+  defp crop_part(image, gravity, width, height) do
+    if compass_gravity?(gravity) do
+      compass_crop(image, gravity, width, height)
+    else
+      case Image.thumbnail(image, "#{width}x#{height}",
+             fit: :cover,
+             crop: gravity_to_crop(gravity)
+           ) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, thumbnail_error(reason)}
+      end
+    end
+  end
+
+  # An offset in pixels is one into the scaled image.
+  defp unscaled_gravity({form, x, y}, scale) when form in [:crop_offset, :crop_center] do
+    {form, round(x / scale), round(y / scale)}
+  end
+
+  defp unscaled_gravity(gravity, _scale) do
+    gravity
   end
 
   defp percent_resize(%Ops.Resize{size_pct: pct} = resize, image) do
@@ -1527,12 +1624,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # wide from 1000×666 would come out 399×266.
   defp thumbnail_request(%Ops.Resize{fit: fit, height: nil} = resize, _image, tw, _th, _dims)
        when fit in @fit_within do
-    {tw, [height: @unbounded] ++ thumbnail_options(resize)}
+    {min(tw, @unbounded), [height: @unbounded] ++ thumbnail_options(resize)}
   end
 
   defp thumbnail_request(%Ops.Resize{fit: fit, width: nil} = resize, _image, _tw, th, _dims)
        when fit in @fit_within do
-    {@unbounded, [height: th] ++ thumbnail_options(resize)}
+    {@unbounded, [height: min(th, @unbounded)] ++ thumbnail_options(resize)}
   end
 
   defp thumbnail_request(resize, _image, _target_width, _target_height, dimensions) do
@@ -1985,6 +2082,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp check_projected(:unchanged, _max_pixels, _op), do: :ok
+
+  defp check_projected({width, height}, _max_pixels, op)
+       when width > @unbounded or height > @unbounded do
+    {:error,
+     Error.new(
+       :output_too_large,
+       "the requested output of #{width}x#{height} pixels has a side over #{@unbounded} pixels",
+       details: %{op: op_name(op), width: width, height: height, max_side: @unbounded}
+     )}
+  end
+
   defp check_projected(_dimensions, nil, _op), do: :ok
 
   defp check_projected({width, height}, max_pixels, op) do

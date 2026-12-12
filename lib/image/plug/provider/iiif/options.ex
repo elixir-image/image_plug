@@ -21,6 +21,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Provider.Number
 
   @doc """
   Parses the four IIIF option segments into a `Pipeline`.
@@ -197,7 +198,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp parse_dim(string, size) do
-    case Integer.parse(string) do
+    case Number.parse_integer(string) do
       {n, ""} when n > 0 -> {:ok, n}
       _ -> {:error, invalid_size(size)}
     end
@@ -243,7 +244,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp parse_angle(s) do
-    case Float.parse(s) do
+    case Number.parse_float(s) do
       {n, ""} when n >= 0 and n <= 360 ->
         {:ok, [%Ops.Rotate{angle: rotation_value(n)}]}
 
@@ -316,7 +317,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp parse_number(s) do
-    case Float.parse(s) do
+    case Number.parse_float(s) do
       {n, ""} -> {:ok, n}
       _ -> :error
     end
