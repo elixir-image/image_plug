@@ -42,7 +42,8 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   The padding of the four pad fits is `:background`: `nil` for white,
   `:transparent`, or a colour in any form `Image.Pixel.to_pixel/2`
   accepts. A colour with transparency adds an alpha band to an image
-  that has none.
+  that has none. With `:clear_padding?`, as on ImageKit, `nil` is
+  transparent on an image that has an alpha band.
 
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
@@ -119,6 +120,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           face_zoom: float(),
           size_pct: nil | number(),
           background: nil | :transparent | String.t(),
+          clear_padding?: boolean(),
           rounding: :nearest | :down
         }
 
@@ -139,6 +141,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
             size_pct: nil,
             # The padding colour of the pad fits; `nil` is white.
             background: nil,
+            clear_padding?: false,
             # How a side that follows from the aspect ratio becomes whole
             # pixels: Cloudflare rounds it down, the other CDNs to the nearest.
             rounding: :nearest

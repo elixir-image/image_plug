@@ -7,6 +7,9 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
   resolver (an SVG overlay is decoded only if the resolver's
   `:allowed_formats` admits SVG) and then, in order:
 
+  * runs `:ops` on it, a pipeline of its own that may hold a `Draw` with
+    more layers.
+
   * sizes it to `:width` × `:height` by the main image's `:fit` and
     `:gravity` rules, with `:pad` padding transparently.
 
@@ -35,6 +38,12 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
   may be negative; `:right` and `:bottom` are the distance from the
   base's edge to the layer's.
 
+  Position may also be `{:inside, across, down}`, which keeps the layer
+  inside the base. Each axis is `:center`, or `{base, layer, pixels}`: the
+  point `layer` of the way along the layer is put `pixels` from the point
+  `base` of the way along the base, as `{1.0, 1.0, -10}` is 10 pixels from
+  the far edge.
+
   A length is pixels or `{:fraction, f}`, a fraction of the base's
   width for a horizontal length and of its height for a vertical one.
   `:width` and `:height` may also be `{:fraction, f, margins}`: a
@@ -56,10 +65,15 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
   @type repeat :: false | true | :x | :y | :grid
   @type length :: integer() | {:fraction, float()}
   @type size :: nil | pos_integer() | {:fraction, float(), 0..2}
-  @type position :: nil | {:offset, [{:top | :bottom | :left | :right, length()}]}
+  @type axis :: :center | {base :: float(), layer :: float(), pixels :: integer()}
+  @type position ::
+          nil
+          | {:offset, [{:top | :bottom | :left | :right, length()}]}
+          | {:inside, axis(), axis()}
 
   @type t :: %__MODULE__{
           source: Image.Plug.Source.t(),
+          ops: [Image.Plug.Pipeline.op()],
           width: size(),
           height: size(),
           fit: fit(),
@@ -76,6 +90,8 @@ defmodule Image.Plug.Pipeline.Ops.Draw.Layer do
 
   @enforce_keys [:source]
   defstruct source: nil,
+            # The ops run on the layer before it is sized.
+            ops: [],
             width: nil,
             height: nil,
             fit: :contain,

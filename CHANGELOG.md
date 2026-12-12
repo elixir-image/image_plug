@@ -36,7 +36,13 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `c:Image.Plug.SourceResolver.etag_seed/2`, an optional callback that identifies a source without decoding it, implemented by the File, HTTP and Composite resolvers. `Image.Plug.Cache.rendering_version/0` names the library versions the ETag covers.
 
+* ImageKit image layers: `l-image,i-<path>,…,l-end`, with transforms, a position and nested layers, as on the live CDN. Also `r-` (rounded corners), `o-` (opacity) and `fl-` (flip).
+
+* `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:ops`, a pipeline run on the layer, and `{:inside, across, down}` positions. `Ops.Rounded` gains `:circle`, and `Ops.Resize` gains `:clear_padding?`.
+
 ### Changed
+
+* The middle of a centred crop with an odd margin rounds up, as on ImageKit and Cloudflare, so the crop can move by a pixel.
 
 * On ImageKit the first of a repeated option applies, not the last. On Cloudinary and Cloudflare a value that a later one replaces is no longer checked, so `w_0,w_100` is not a 400.
 
@@ -51,6 +57,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* A `:cover` or `:crop` resize by one side scales by that side and cuts nothing off. It scaled to the rounded other side, up to 10 levels off ImageKit on a small image.
+
+* ImageKit trims an image after rotating it, and pads an image that has transparency with transparency, as on the live CDN.
 
 * Cloudflare colours with commas, such as `background=rgb(255,0,0)`, work in `background`, `border` and `draw`. They were a 400, escaped or not, including the `rgba(…)` image_components writes.
 

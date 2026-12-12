@@ -304,6 +304,41 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.get_pixel!(resized, 0, 5) |> Enum.take(3) == [0, 255, 0]
     end
 
+    # Measured on ImageKit and Cloudflare (2026-12-12): the middle of an odd
+    # margin rounds up.
+    test "a centred crop with an odd margin starts at the later pixel" do
+      stripes =
+        40
+        |> Image.new!(10, color: [0, 0, 0])
+        |> Image.Draw.rect!(15, 0, 1, 10, color: :red)
+
+      for fit <- [:cover, :crop, :extract], gravity <- [:center, :north, :south] do
+        resize = %Ops.Resize{width: 11, height: 10, fit: fit, gravity: gravity}
+        {:ok, cut} = Interpreter.execute(Pipeline.append(Pipeline.new(), resize), stripes)
+
+        assert {fit, gravity, Image.get_pixel!(cut, 0, 5)} == {fit, gravity, [255, 0, 0]}
+      end
+    end
+
+    # Covering 200×41 would scale 260×53 to 41 high, and cut a pixel off.
+    test "a cover or crop by one side is that side alone, without a crop" do
+      image =
+        @landscape
+        |> Image.open!()
+        |> Image.thumbnail!("260x53", fit: :fill)
+
+      for {fit, plain} <- [cover: :contain, crop: :scale_down],
+          size <- [[width: 200], [height: 41]] do
+        render = fn fit ->
+          resize = struct!(Ops.Resize, [fit: fit] ++ size)
+          {:ok, resized} = Interpreter.execute(Pipeline.append(Pipeline.new(), resize), image)
+          {Image.shape(resized), Image.write!(resized, :memory, suffix: ".png")}
+        end
+
+        assert render.(fit) == render.(plain)
+      end
+    end
+
     test "a crop offset is the top-left corner in resized pixels, clamped" do
       assert Image.get_pixel!(cropped(:cover, {:crop_offset, 15, 0}), 4, 5) |> Enum.take(3) ==
                [255, 0, 0]
@@ -677,6 +712,12 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
                {box, [255, 0, 0, 128]}
 
       assert corner.(image_kit, "w-1200,h-1000,cm-pad_resize") == {box, [255, 255, 255]}
+
+      # On an image with transparency ImageKit's default is transparent.
+      clear = Image.new!(600, 600, color: [0, 0, 255, 255])
+      {:ok, pipeline} = image_kit.parse("w-1200,h-1000,cm-pad_resize")
+      {:ok, padded} = Interpreter.execute(pipeline, clear)
+      assert Image.get_pixel!(padded, 2, 2) == [0, 0, 0, 0]
 
       assert corner.(imgix, "w=1200&h=1000&fit=fill&bg=FF0000") == {box, [255, 0, 0]}
       assert corner.(imgix, "w=1200&h=1000&fit=fill&bg=80FF0000") == {box, [255, 0, 0, 128]}
@@ -1106,6 +1147,102 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       assert Image.get_pixel!(east, 5, 5) == @green
       assert Image.get_pixel!(west, 5, 5) == @red
+    end
+  end
+
+  # Measured on ImageKit (2026-12-12): where a layer of 100×20 stands on an
+  # image of 400×400, clamped to it.
+  describe "Draw layer position {:inside, across, down}" do
+    test "matches ImageKit's for each of its parameters" do
+      for {options, at} <- [
+            {"", {150, 190}},
+            {"lx-35", {35, 0}},
+            {"lx-N10,ly-N20", {290, 360}},
+            {"lxc-100,lyc-N50", {50, 340}},
+            {"lap-right,lx-N50", {250, 200}},
+            {"lfo-bottom_right", {300, 380}},
+            {"lfo-top", {150, 0}},
+            {"lx-1000,ly-1000", {300, 380}},
+            {"lxc-0", {0, 0}}
+          ] do
+        assert {options, layer_at(options, {100, 20})} == {options, at}
+      end
+
+      # The half pixel of an odd margin rounds up.
+      assert layer_at("", {101, 31}) == {150, 185}
+    end
+
+    test "clips a layer larger than the image, from its top left" do
+      assert layer_at("", {500, 20}) == {0, 190}
+      assert layer_at("lx-N10", {500, 20}) == {0, 0}
+    end
+
+    defp layer_at(position, {width, height}) do
+      {:ok, pipeline} =
+        Image.Plug.Provider.ImageKit.Options.parse("l-image,i-a.png,t-false,#{position},l-end")
+
+      base = Image.new!(400, 400, color: [0, 0, 255])
+      overlay = Image.new!(width, height, color: [255, 0, 0])
+
+      {:ok, drawn} =
+        Interpreter.execute(pipeline, base,
+          resolve_layer_source: fn _source -> {:ok, overlay} end
+        )
+
+      assert Image.shape(drawn) == {400, 400, 3}
+      {:ok, {left, top, _width, _height}} = Image.find_trim(drawn, background: [0, 0, 255])
+      {left, top}
+    end
+  end
+
+  describe "Draw layer ops" do
+    defp render_layers(options, images) do
+      {:ok, pipeline} = Image.Plug.Provider.ImageKit.Options.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+      resolve = fn source -> Map.fetch(images, source.ref) end
+
+      Interpreter.execute(pipeline, Image.new!(400, 400, color: [0, 0, 255]),
+        resolve_layer_source: resolve
+      )
+    end
+
+    test "change the layer and not the image under it" do
+      images = %{"/a.png" => Image.new!(200, 100, color: [255, 0, 0])}
+      options = "l-image,i-a.png,t-false,w-100,b-5_00FF00,lx-0,ly-0,l-end"
+      {:ok, drawn} = render_layers(options, images)
+
+      assert Image.shape(drawn) == {400, 400, 3}
+      assert Image.get_pixel!(drawn, 2, 2) == [0, 255, 0]
+      assert Image.get_pixel!(drawn, 50, 30) == [255, 0, 0]
+      assert Image.get_pixel!(drawn, 109, 59) == [0, 255, 0]
+      assert Image.get_pixel!(drawn, 111, 30) == [0, 0, 255]
+    end
+
+    test "draw a nested layer on the layer, placed within it" do
+      images = %{
+        "/a.png" => Image.new!(200, 100, color: [255, 0, 0]),
+        "/b.png" => Image.new!(20, 20, color: [0, 255, 0])
+      }
+
+      options =
+        "l-image,i-a.png,t-false,lx-100,ly-100,l-image,i-b.png,t-false,lx-N5,ly-5,l-end,l-end"
+
+      {:ok, drawn} = render_layers(options, images)
+
+      assert Image.get_pixel!(drawn, 110, 110) == [255, 0, 0]
+      assert Image.get_pixel!(drawn, 285, 115) == [0, 255, 0]
+      assert Image.get_pixel!(drawn, 297, 115) == [255, 0, 0]
+    end
+
+    test "are held to :max_pixels" do
+      images = %{"/a.png" => Image.new!(200, 100, color: [255, 0, 0])}
+      {:ok, pipeline} = Image.Plug.Provider.ImageKit.Options.parse("l-image,i-a.png,w-5000,l-end")
+
+      assert {:error, %Image.Plug.Error{tag: :output_too_large}} =
+               Interpreter.execute(pipeline, Image.new!(400, 400),
+                 resolve_layer_source: fn source -> Map.fetch(images, source.ref) end,
+                 max_pixels: 1_000_000
+               )
     end
   end
 
@@ -1649,6 +1786,22 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         # A quarter of the way along, where a pill would already be straight.
         assert Image.get_pixel!(cut, div(width, 4), 1) |> List.last() == 0
       end
+    end
+
+    # Measured on ImageKit (2026-12-12): `w-100,h-60` with each radius.
+    test ":circle cuts the square out once the radius is past half the shorter side" do
+      for {radius, shape} <- [{20, {100, 60, 4}}, {30, {100, 60, 4}}, {31, {60, 60, 4}}] do
+        assert {radius, circle(radius)} == {radius, shape}
+      end
+
+      assert circle(:max) == {60, 60, 4}
+    end
+
+    defp circle(radius) do
+      op = %Ops.Rounded{radius: radius, circle: true}
+      pipeline = Pipeline.append(Pipeline.new(), op)
+      {:ok, cut} = Interpreter.execute(pipeline, Image.new!(100, 60, color: [0, 0, 255]))
+      Image.shape(cut)
     end
 
     test "keeps a 16-bit image opaque" do

@@ -331,4 +331,34 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
       assert {:ok, ^once} = Normaliser.normalise(once)
     end
   end
+
+  describe "the ops of a layer" do
+    defp drawing(ops, nested \\ []) do
+      {:ok, source} = Image.Plug.Source.path("/a.png")
+
+      inner =
+        for ops <- nested, do: %Ops.Draw{layers: [%Ops.Draw.Layer{source: source, ops: ops}]}
+
+      layer = %Ops.Draw.Layer{source: source, ops: ops ++ inner}
+
+      Pipeline.append(Pipeline.new(), %Ops.Draw{layers: [layer]})
+    end
+
+    test "are put in order and folded, in nested layers too" do
+      ops = [%Ops.Blur{sigma: 2.0}, %Ops.Rotate{angle: 0}, %Ops.Resize{width: 50}]
+
+      assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [outer]}]}} =
+               Normaliser.normalise(drawing(ops, [ops]))
+
+      assert [%Ops.Resize{width: 50}, %Ops.Blur{}, %Ops.Draw{layers: [inner]}] = outer.ops
+      assert [%Ops.Resize{width: 50}, %Ops.Blur{}] = inner.ops
+    end
+
+    test "are held to the same limits" do
+      twice = [%Ops.Resize{width: 50}, %Ops.Resize{width: 60}]
+
+      assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(drawing(twice))
+      assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(drawing([], [twice]))
+    end
+  end
 end

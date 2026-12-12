@@ -553,6 +553,120 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
   end
 
+  describe "layers" do
+    defp layer(options) do
+      {:ok, pipeline} = Options.parse(options)
+
+      pipeline.ops
+      |> Enum.find(&is_struct(&1, Ops.Draw))
+      |> Map.fetch!(:layers)
+      |> hd()
+    end
+
+    test "a layer has its source, its position and the ops of its transforms" do
+      layer = layer("w-400,l-image,i-logos@@a.png,w-100,h-50,c-force,bl-3,lx-10,ly-N20,l-end")
+
+      assert layer.source.ref == "/logos/a.png"
+      assert layer.position == {:inside, {0.0, 0.0, 10}, {1.0, 1.0, -20}}
+
+      assert [
+               %Ops.Trim{threshold: 10},
+               %Ops.Resize{width: 100, height: 50, fit: :squeeze},
+               %Ops.Blur{sigma: 3.0}
+             ] = layer.ops
+    end
+
+    test "the transforms of the image and of the layer are kept apart" do
+      {:ok, pipeline} = Options.parse("l-image,i-a.png,w-100,rt-90,l-end,w-400,f-png")
+
+      assert [%Ops.Resize{width: 400}, %Ops.Draw{}] = pipeline.ops
+      assert pipeline.output.type == :png
+    end
+
+    test "a layer is trimmed unless it has t-false" do
+      assert [%Ops.Trim{}] = layer("l-image,i-a.png,l-end").ops
+      assert [%Ops.Trim{threshold: 50}] = layer("l-image,i-a.png,t-50,l-end").ops
+      assert [] = layer("l-image,i-a.png,t-false,l-end").ops
+    end
+
+    test "a layer may have stages and layers of its own" do
+      outer = layer("l-image,i-a.png,t-false,w-200:w-50,l-image,i-b.png,lfo-top,l-end,l-end")
+
+      assert [%Ops.Resize{width: 200}, %Ops.Stage{}, %Ops.Resize{width: 50}, %Ops.Draw{} = draw] =
+               outer.ops
+
+      assert [%Ops.Draw.Layer{source: %{ref: "/b.png"}}] = draw.layers
+    end
+
+    test "of several in a stage the last is drawn; those in stages of their own all are" do
+      first = "l-image,i-a.png,l-end"
+      second = "l-image,i-b.png,l-end"
+
+      assert Options.parse("#{first},#{second}") == Options.parse(second)
+
+      assert {:ok, %Pipeline{ops: [%Ops.Draw{}, %Ops.Stage{}, %Ops.Draw{}]}} =
+               Options.parse("#{first}:#{second}")
+    end
+
+    test "a mistake in a layer is refused" do
+      for contents <- ["w-5", "i-a.png,c-bogus", "i-a.png,f-jpg", "i-a.png,lx-abc"] do
+        options = "l-image,#{contents},l-end"
+
+        assert {^options, {:error, %Error{tag: :invalid_option}}} =
+                 {options, Options.parse(options)}
+      end
+
+      assert {:error, %Error{tag: :unknown_option}} =
+               Options.parse("l-image,i-a.png,bogus-1,l-end")
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("l-bogus,i-a,l-end")
+
+      for options <- ["l-text,i-Hi,l-end", "l-image,i-a.png,lm-multiply,l-end"] do
+        assert {^options, {:error, %Error{tag: :unsupported_option}}} =
+                 {options, Options.parse(options)}
+      end
+    end
+  end
+
+  describe "fl-, r- and o-" do
+    test "a flip comes before the rotation and the resize" do
+      for {value, direction} <- [{"h", :horizontal}, {"v", :vertical}, {"h_v", :both}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Flip{direction: ^direction, before_resize: true}]}} =
+                 Options.parse("fl-#{value}")
+      end
+    end
+
+    test "corners are cut off last, and bg- colours them" do
+      assert {:ok,
+              %Pipeline{
+                ops: [
+                  %Ops.Background{},
+                  %Ops.Opacity{factor: 0.5},
+                  %Ops.Stage{},
+                  %Ops.Rounded{radius: 20, circle: true},
+                  %Ops.Stage{},
+                  %Ops.Background{color: color}
+                ]
+              }} = Options.parse("r-20,o-50,bg-00FF00")
+
+      assert color == "#00FF00"
+      assert {:ok, %Pipeline{ops: [%Ops.Rounded{radius: :max}]}} = Options.parse("r-max")
+      assert {:ok, %Pipeline{ops: []}} = Options.parse("r-0")
+    end
+
+    test "other values are refused" do
+      for options <- ["fl-x", "fl-", "r-abc", "r--1", "o-101", "o--1", "o-x"] do
+        assert {^options, {:error, %Error{tag: :invalid_option}}} =
+                 {options, Options.parse(options)}
+      end
+    end
+  end
+
+  test "an image is trimmed after it is rotated" do
+    assert {:ok, %Pipeline{ops: [%Ops.Rotate{}, %Ops.Stage{}, %Ops.Trim{}, %Ops.Resize{}]}} =
+             Options.parse("t-10,rt-30,w-100")
+  end
+
   describe "unsupported / unknown" do
     test "n- (named transform) returns :unsupported_option" do
       assert {:error, %Error{tag: :unsupported_option}} = Options.parse("n-my_named")

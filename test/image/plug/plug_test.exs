@@ -632,6 +632,74 @@ defmodule Image.PlugTest do
     end
   end
 
+  describe "ImageKit layers" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: tmp_dir} do
+      for {name, size, color} <- [
+            {"base", 100, [0, 0, 255]},
+            {"a", 20, [255, 0, 0]},
+            {"b", 20, [0, 255, 0]}
+          ] do
+        Image.write!(Image.new!(size, size, color: color), Path.join(tmp_dir, "#{name}.png"))
+      end
+
+      :ok
+    end
+
+    defp layered(url, tmp_dir) do
+      options =
+        build_options(
+          provider: {Image.Plug.Provider.ImageKit, []},
+          source_resolver: {Image.Plug.SourceResolver.File, root: tmp_dir}
+        )
+
+      :get
+      |> conn(url)
+      |> Image.Plug.call(options)
+    end
+
+    test "are loaded from the sources and drawn, from a path or base64", %{tmp_dir: tmp_dir} do
+      encoded = URI.encode_www_form(Base.encode64("a.png"))
+
+      for url <- [
+            "/tr:f-png,l-image,i-a.png,t-false,lx-10,ly-10,l-end/base.png",
+            "/base.png?tr=f-png,l-image,ie-#{encoded},t-false,lx-10,ly-10,l-end"
+          ] do
+        conn = layered(url, tmp_dir)
+        assert {url, conn.status} == {url, 200}
+
+        image = Image.from_binary!(conn.resp_body)
+        assert Image.get_pixel!(image, 15, 15) == [255, 0, 0]
+        assert Image.get_pixel!(image, 35, 35) == [0, 0, 255]
+      end
+    end
+
+    test "are part of the ETag, the nested ones too", %{tmp_dir: tmp_dir} do
+      url = "/tr:f-png,l-image,i-a.png,t-false,l-image,i-b.png,t-false,w-5,l-end,l-end/base.png"
+      etag = fn -> Plug.Conn.get_resp_header(layered(url, tmp_dir), "etag") end
+
+      before = etag.()
+      assert [_etag] = before
+      assert etag.() == before
+
+      Image.write!(Image.new!(21, 21, color: [9, 9, 9]), Path.join(tmp_dir, "b.png"))
+      refute etag.() == before
+    end
+
+    test "that cannot be drawn are an error", %{tmp_dir: tmp_dir} do
+      for {layer, status} <- [
+            {"l-image,i-missing.png,l-end", 404},
+            {"l-image,i-a.png,l-image,i-missing.png,l-end,l-end", 404},
+            {"l-image,i-..@@a.png,l-end", 400},
+            {"l-image,i-a.png", 400},
+            {"l-text,i-Hello,l-end", 400}
+          ] do
+        assert {layer, layered("/tr:#{layer}/base.png", tmp_dir).status} == {layer, status}
+      end
+    end
+  end
+
   describe ":auto policy resolution" do
     # `Image.Plug.__auto_policy__/1` is the pure mapping that `:auto`
     # uses once the env has been detected. Testing it directly covers

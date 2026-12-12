@@ -15,13 +15,18 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   * Output: `q`, `f`.
 
-  * Effects: `bg` (background), `bl` (blur), `e-sharpen`, `e-contrast`,
-    `e-grayscale`, `e-usm` (unsharp mask).
+  * Effects: `bg` (background), `bl` (blur), `o` (opacity), `e-sharpen`,
+    `e-contrast`, `e-grayscale`, `e-usm` (unsharp mask).
 
   * Geometry: `rt` (rotate by any angle; `rt-N<n>` is counter-clockwise), `b` (border
-    `b-<W>-<color>`), `t` (trim edges matching the corner colour).
+    `b-<W>-<color>`), `t` (trim edges matching the corner colour), `fl`
+    (flip), `r` (round the corners).
 
-  * Overlays: `oi` (overlay-image base form).
+  * Layers: `l-image,i-<path>,…,l-end`, with transforms of its own, a
+    position, and layers in it. Of several in a stage the last is drawn.
+    See `Image.Plug.Provider.ImageKit.Layer`.
+
+  * Overlays: `oi` (an extension: an image drawn in the centre).
 
   Chained transform stages (`tr:w-400,h-200,cm-extract:w-200`) arrive
   separated by `:`. Each stage is applied to the result of the one
@@ -31,7 +36,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   parameter, or an effect, the first one applies, as on ImageKit, and the
   others are ignored. Whatever their order in the URL, the effects of a
   stage are applied as ImageKit applies them: `e-grayscale`, `bl`,
-  `e-sharpen`, the overlay, `e-contrast`, then `e-usm`. A crop mode
+  `e-sharpen`, `o`, the layer, `e-contrast`, `e-usm`, then `r`. A crop mode
   (`cm`) replaces a crop strategy (`c`) in the same stage. The output
   settings belong to the whole delivery, whichever stage carries them.
 
@@ -41,7 +46,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   """
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.{Normaliser, Ops}
+  alias Image.Plug.Provider.ImageKit.Layer
   alias Image.Plug.Provider.Number
 
   require Logger
@@ -103,6 +109,14 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     "upscale" => "imagekit `e-upscale` is a model-driven super-resolution call; not implemented"
   }
 
+  # The parameters of a layer that are not transforms of its image. A layer
+  # has no format of its own, and ImageKit refuses one.
+  @layer_parameters ~w(i ie lx ly lxc lyc lap lfo lm f)
+
+  @unsupported_layers ~w(text video subtitles subtitle raw)
+
+  @flips %{"h" => :horizontal, "v" => :vertical, "h_v" => :both}
+
   @unsupported_keys %{
     "ot" => "imagekit overlay-text (`ot-`) is not implemented",
     "obg" => "imagekit overlay-background (`obg-`) is not implemented",
@@ -146,31 +160,36 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   def parse(transform_string, parser_options \\ []) when is_binary(transform_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
 
-    transform_string
-    |> split_entries()
-    |> reduce_entries(strict?)
+    with {:ok, stages} <- Layer.split(transform_string) do
+      stages
+      |> split_entries()
+      |> reduce_entries(strict?)
+    end
   end
 
-  defp split_entries(""), do: []
-
-  # Transform stages are separated by `:` (`tr:w-300:rt-90`); each entry
-  # carries the index of its stage.
-  defp split_entries(string) do
-    string
-    |> String.split(":", trim: true)
+  # Each entry carries the index of its stage.
+  defp split_entries(stages) do
+    stages
     |> Enum.with_index()
     |> Enum.flat_map(&stage_entries/1)
   end
 
   defp stage_entries({stage, index}) do
     stage
-    |> String.split(",", trim: true)
+    |> keep_last_layer()
     |> Enum.map(fn entry ->
       {key, value} = parse_entry(entry)
       {key, value, index}
     end)
     |> Enum.uniq_by(&repeat_key/1)
     |> prefer_crop_mode()
+  end
+
+  # Of several layers in a stage ImageKit draws the last (measured on the
+  # live CDN, 2026-12-12). Those in stages of their own are all drawn.
+  defp keep_last_layer(stage) do
+    {layers, entries} = Enum.split_with(stage, &match?({:layer, _type, _contents}, &1))
+    entries ++ Enum.take(layers, -1)
   end
 
   # A crop mode (`cm-`) replaces the crop strategy (`c-`) of its stage,
@@ -199,6 +218,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # An entry is `<prefix>-<value>` where prefix is a short token.
   # `e-<name>[-<value>]` may also appear without a value
   # (`e-grayscale`).
+  defp parse_entry({:layer, type, contents}) do
+    {"l", {type, contents}}
+  end
+
   defp parse_entry(entry) do
     case String.split(entry, "-", parts: 2) do
       [prefix, value] -> {prefix, value}
@@ -280,9 +303,15 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   # `bg-` also colours the padding of `cm-pad_resize` and
-  # `cm-pad_extract`, white without it.
+  # `cm-pad_extract`. Without it the padding is white, or transparent on an
+  # image with transparency (measured on the live CDN, 2026-12-12).
+  defp pad_background(%{resize: nil} = acc) do
+    acc
+  end
+
   defp pad_background(acc) do
-    %{acc | resize: Ops.Resize.put_background(acc.resize, background_color(acc))}
+    resize = Ops.Resize.put_background(acc.resize, background_color(acc))
+    %{acc | resize: %{resize | clear_padding?: Ops.Resize.pad?(resize)}}
   end
 
   defp background_color(acc) do
@@ -373,27 +402,85 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # The ops of a stage, in groups that run one after the other.
   #
-  # Whatever the order in the URL, ImageKit applies grayscale, blur and
-  # sharpen, draws the overlay, and then applies `e-contrast` and `e-usm`,
-  # which change the overlay too (measured on the live CDN, 2026-12-12).
-  # The canonical order puts contrast first and allows one sharpen, so
-  # those two get a group of their own when there is anything to follow.
+  # Whatever the order in the URL, ImageKit applies grayscale, blur, sharpen
+  # and opacity, draws the overlay, applies `e-contrast` and `e-usm`, which
+  # change the overlay too, and then cuts the corners off (measured on the
+  # live CDN, 2026-12-12). A new group starts wherever that is not the
+  # canonical order.
   defp stage_groups(acc) do
     middle =
       compact([
         find_one(acc.appended, Ops.Blur),
         find_one(acc.appended, Ops.Sharpen),
+        find_one(acc.appended, Ops.Opacity),
         acc.draw_layer
       ])
 
-    last = compact([contrast(acc, nil), acc.unsharp_mask])
-    shadow = compact([find_one(acc.appended, Ops.DropShadow)])
+    {acc, contrast} = place_contrast(acc, middle)
 
-    if Enum.empty?(middle) or Enum.empty?(last) do
-      first = stage_start(%{acc | adjust: contrast(acc, acc.adjust)})
-      [first ++ middle ++ compact([acc.unsharp_mask]) ++ shadow]
+    last =
+      compact([
+        contrast,
+        acc.unsharp_mask,
+        find_one(acc.appended, Ops.Rounded),
+        corner_fill(acc),
+        find_one(acc.appended, Ops.DropShadow)
+      ])
+
+    {turns, start} = split_turns(stage_start(acc))
+    [turns | in_groups(start, middle ++ last)]
+  end
+
+  # ImageKit trims an image after it has flipped and rotated it, where the
+  # canonical order trims first.
+  defp split_turns(ops) do
+    if Enum.any?(ops, &is_struct(&1, Ops.Trim)) do
+      Enum.split_with(ops, &turn?/1)
     else
-      [stage_start(acc) ++ middle, last ++ shadow]
+      {[], ops}
+    end
+  end
+
+  defp turn?(op) do
+    is_struct(op, Ops.Flip) or is_struct(op, Ops.Rotate)
+  end
+
+  defp in_groups(start, ops) do
+    reached =
+      start
+      |> Enum.map(&Normaliser.position/1)
+      |> Enum.max(fn -> 0 end)
+
+    Enum.chunk_while(ops, {Enum.reverse(start), reached}, &add_to_group/2, fn {group, _reached} ->
+      {:cont, Enum.reverse(group), nil}
+    end)
+  end
+
+  defp add_to_group(op, {group, reached}) do
+    position = Normaliser.position(op)
+
+    if position > reached do
+      {:cont, {[op | group], position}}
+    else
+      {:cont, Enum.reverse(group), {[op], position}}
+    end
+  end
+
+  # With nothing between them, contrast and grayscale are one adjustment.
+  defp place_contrast(acc, []) do
+    {%{acc | adjust: contrast(acc, acc.adjust)}, nil}
+  end
+
+  defp place_contrast(acc, [_ | _]) do
+    {acc, contrast(acc, nil)}
+  end
+
+  # `bg-` colours the corners that `r-` cuts off as well.
+  defp corner_fill(acc) do
+    if is_nil(find_one(acc.appended, Ops.Rounded)) do
+      nil
+    else
+      find_one(acc.appended, Ops.Background)
     end
   end
 
@@ -420,6 +507,51 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp compact(ops) do
     Enum.reject(ops, &is_nil/1)
+  end
+
+  # A layer's own parameters, and the stages of its transforms. Layers are
+  # trimmed by default: ImageKit trims one unless it has `t-false`.
+  defp split_layer(stages) do
+    entries = Enum.map(stages, fn stage -> Enum.split_with(stage, &layer_parameter?/1) end)
+
+    own =
+      entries
+      |> Enum.flat_map(fn {own, _transforms} -> own end)
+      |> Enum.map(&parse_entry/1)
+      |> Enum.uniq_by(fn {key, _value} -> key end)
+      |> Map.new()
+
+    transforms = Enum.map(entries, fn {_own, transforms} -> transforms end)
+    {own, trimmed(transforms)}
+  end
+
+  defp layer_parameter?({:layer, _type, _contents}) do
+    false
+  end
+
+  defp layer_parameter?(entry) do
+    {key, _value} = parse_entry(entry)
+    key in @layer_parameters
+  end
+
+  defp trimmed([]) do
+    [["t-true"]]
+  end
+
+  defp trimmed([first | rest]) do
+    [first ++ ["t-true"] | rest]
+  end
+
+  defp check_layer_mode(%{"lm" => _mode}) do
+    {:error, unsupported("lm", "imagekit layer modes (`lm-`) are not implemented")}
+  end
+
+  defp check_layer_mode(%{"f" => format}) do
+    {:error, invalid("f", format)}
+  end
+
+  defp check_layer_mode(_parameters) do
+    :ok
   end
 
   defp find_one(appended, module) do
@@ -937,6 +1069,51 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # A flip comes before the rotation and the crop.
+  defp apply_entry("fl", value, acc, _strict?) do
+    case Map.fetch(@flips, value) do
+      {:ok, direction} ->
+        op = %Ops.Flip{direction: direction, before_resize: true}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+
+      :error ->
+        {:error, invalid("fl", value)}
+    end
+  end
+
+  defp apply_entry("r", "max", acc, _strict?) do
+    {:ok,
+     %{acc | appended: replace_or_append(acc.appended, %Ops.Rounded{radius: :max, circle: true})}}
+  end
+
+  defp apply_entry("r", value, acc, _strict?) do
+    case parse_non_neg_integer("r", value) do
+      {:ok, 0} ->
+        {:ok, acc}
+
+      {:ok, radius} ->
+        {:ok,
+         %{
+           acc
+           | appended: replace_or_append(acc.appended, %Ops.Rounded{radius: radius, circle: true})
+         }}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  defp apply_entry("o", value, acc, _strict?) do
+    case Number.parse_integer(value) do
+      {percent, ""} when percent in 0..100 ->
+        op = %Ops.Opacity{factor: percent / 100}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+
+      _other ->
+        {:error, invalid("o", value)}
+    end
+  end
+
   defp apply_entry("b", value, acc, _strict?) do
     # Either `b-<W>-<color>` (which our split-on-first-`-` lands as
     # `value = "<W>-<color>"`) or `b-<W>_<color>` (the underscore
@@ -979,6 +1156,28 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       {:error, _} = error ->
         error
     end
+  end
+
+  # `l-image,i-<path>,…,l-end`. The transforms in a layer are a pipeline of
+  # their own, run on the layer's image before it is placed.
+  defp apply_entry("l", {"image", contents}, acc, strict?) do
+    with {:ok, stages} <- Layer.split(contents),
+         {parameters, transforms} = split_layer(stages),
+         :ok <- check_layer_mode(parameters),
+         {:ok, source} <- Layer.source(parameters),
+         {:ok, position} <- Layer.position(parameters),
+         {:ok, pipeline} <- reduce_entries(split_entries(transforms), strict?) do
+      layer = %Ops.Draw.Layer{source: source, ops: pipeline.ops, position: position}
+      {:ok, %{acc | draw_layer: %Ops.Draw{layers: [layer]}}}
+    end
+  end
+
+  defp apply_entry("l", {type, _contents}, _acc, _strict?) when type in @unsupported_layers do
+    {:error, unsupported("l", "imagekit `l-#{type}` layers are not implemented")}
+  end
+
+  defp apply_entry("l", {type, _contents}, _acc, _strict?) do
+    {:error, invalid("l", type)}
   end
 
   # Trim -------------------------------------------------------------

@@ -78,10 +78,11 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which is white without it. |
+| `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which without it is white, or transparent on an image with transparency. |
 | `bl-<n>` | ✅ | A Gaussian blur of sigma `n`, in pixels of the resized image. `0` renders as `1` and anything over `100` as `100`, as on the live CDN, whose output it matches. |
 | `e-sharpen-<n>` | ✅ | `1..10` is a sigma of `n`, as on the live CDN. `e-sharpen` alone, and any level over `10`, sharpen mildly, as they do there. |
 | `e-usm-<radius>-<sigma>-<amount>-<threshold>` | ✅ | An unsharp mask with all four values, as on the live CDN. A radius of `0` is as far as the Gaussian reaches. Values left out are `1`, `1`, `2` and `0.004`. |
+| `o-<n>` | ✅ | Opacity as a percentage, 0 to 100. `bg-` does not fill behind it. A value over 100 is refused; ImageKit reads it on another scale. |
 | `e-grayscale` / `e-greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
 | `e-contrast` | ⚠️ | ImageKit's auto-contrast toggle; we approximate as `Adjust{contrast: 1.1}` (a mild bump). Real visual difference on low-contrast inputs. |
 | `e-shadow` / `e-shadow-bl-<n>_st-<n>_x-<n>_y-<n>_c-<hex>` | ✅ | Wraps `Image.drop_shadow/2`. Each component is optional; defaults: `bl=10` (sigma 5.0), `st=50`, `x=0`, `y=10`, `c=000000`. `x` and `y` run from -100 to 100, with `N5` (or `-5`) for -5. ImageKit's `bl` is doubled by libvips' Gaussian sigma convention (`sigma = bl / 2`). |
@@ -98,15 +99,20 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. Within a stage the image is rotated before it is resized, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
 | `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border in the colours of `bg-`, added around the image before its effects, which change it too, and not scaled by `dpr-`, as on the live CDN. A translucent colour keeps its opacity. Other colour forms are refused; ImageKit draws them black. Per-side border not supported in ImageKit's grammar. |
 | `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
-| `r-<n>` / `r-max` (rounded corners) | ❌ | Not implemented. |
+| `r-<n>` / `r-max` (rounded corners) | ✅ | The corners are transparent, or the colour of `bg-`. A radius over half the shorter side, and `r-max`, cut the image to the square at its centre and make a circle of it, as on the live CDN. With `b-` as well, ImageKit scales the bordered image back to the size before the border and we do not. |
+| `fl-h` / `fl-v` / `fl-h_v` (flip) | ✅ | Flips the image before it is rotated and resized, as on the live CDN. |
 
 ### Overlays
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `oi-<image-path>` | ⚠️ | Single-layer base form supported; the path is resolved through the configured `SourceResolver`. ImageKit's nested overlay syntax (`l-image,i-<path>,...,l-end`) is not implemented. |
-| `ot-<text>` | ❌ | Text overlays not implemented. |
-| `obg-<color>` | ❌ | Overlay-background not implemented. |
+| `l-image,i-<path>,…,l-end` | ✅ | The path has `@@` for `/`, and is resolved through the configured `SourceResolver`. See [Image layers](#image-layers). |
+| `l-image,ie-<base64>,…,l-end` | ✅ | The base64 of a path or of an `https://` URL, in the standard or the URL-safe alphabet. |
+| `lx-`, `ly-`, `lxc-`, `lyc-`, `lap-`, `lfo-` | ⚠️ | Pixels, with `N10` for 10 from the far edge. Arithmetic, such as `lx-bw_mul_0.2`, returns `:unsupported_option`. |
+| `lm-<mode>` (layer mode) | ❌ | Returns `:unsupported_option`. |
+| `l-text`, `l-video`, `l-subtitles`, and `i-ik_canvas` solid blocks | ❌ | Return `:unsupported_option`. |
+| `oi-<image-path>` | ⚠️ | An extension: the image is drawn centred and unscaled. The live CDN no longer accepts it; use `l-image`. |
+| `ot-<text>`, `obg-<color>` | ❌ | Not implemented. |
 
 ### Misc
 
@@ -134,7 +140,23 @@ When a stage repeats a parameter, the first one applies and the others are ignor
 
 ### Order of effects
 
-The order of the effects in a stage makes no difference, as on ImageKit. They are applied in this order: `e-grayscale`, `bl-`, `e-sharpen`, the overlay, `e-contrast`, `e-usm`. So `e-sharpen` and `e-usm` can be used together, and `e-contrast` and `e-usm` change the overlay as well as the image. To apply them in another order, put them in stages of their own: `e-usm-2-2-0.8-0.024:e-sharpen-5`.
+The order of the effects in a stage makes no difference, as on ImageKit. They are applied in this order: `e-grayscale`, `bl-`, `e-sharpen`, `o-`, the overlay, `e-contrast`, `e-usm`, `r-`. So `e-sharpen` and `e-usm` can be used together, and `e-contrast` and `e-usm` change the overlay as well as the image. To apply them in another order, put them in stages of their own: `e-usm-2-2-0.8-0.024:e-sharpen-5`.
+
+### Image layers
+
+A layer is an image drawn on the image: `l-image,i-logo.png,w-100,lx-N10,ly-N10,l-end` is 100 wide and stands 10 pixels from the right and the bottom. The parameters between `l-image` and `l-end` belong to the layer, and those outside them to the image. These rules were measured on the live CDN:
+
+* **Transforms** — a layer takes the transforms of an image (sizes, crops, `rt-`, `fl-`, `b-`, `bg-`, `bl-`, `r-`, `o-`, the effects, and `:` chains), applied in the same order. `dpr-` in a layer is that layer's own, and one on the image does not scale its layers.
+
+* **Trimming** — a layer is trimmed, as with `t-true`, unless it has `t-false`.
+
+* **Position** — a layer is centred, or placed by `lfo-`. With any of `lx-`, `ly-`, `lxc-` and `lyc-`, `lfo-` is ignored and an axis with no offset starts at the left or the top. `lxc-` and `lyc-` place the middle of the layer, and `lap-` names the point the offsets are measured from. A layer is moved to stay inside the image.
+
+* **Several layers** — of layers separated by commas, only the last is drawn. Separate them with `:` to draw them all.
+
+* **Nested layers** — a layer may hold layers, three deep, each placed within the one that holds it.
+
+A layer larger than the image is cut to it. ImageKit serves the original image instead, with no transforms.
 
 ### Path-prefix vs query-string
 
@@ -156,8 +178,8 @@ ImageKit's `e-contrast` is a single boolean toggle (auto-contrast on the input).
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
 | Output format (`f-`, `q-`, `dpr-`) | High | `lo-`/`pr-`/`cp-` deferred. |
 | Effects (`bg-`/`bl-`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects work; shadow / gradient / AI-driven calls deferred. |
-| Geometry (`rt-`/`b-`) | Medium | `rt-` takes any angle but not `auto`; `r-` (rounded corners) not implemented. |
-| Overlays (`oi-`) | Partial | Base layer form only. |
+| Geometry (`rt-`/`fl-`/`b-`/`t-`/`r-`) | High | `rt-auto` adds nothing, as every image is turned upright. |
+| Overlays (`l-image`) | Medium | Image layers work; text, video, solid blocks, layer modes and arithmetic are not implemented. |
 | Signed URLs | Full | URLs signed by ImageKit's SDKs verify, and the reverse. |
 
 ## Reporting gaps

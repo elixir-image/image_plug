@@ -474,10 +474,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Rounded ----------
 
-  defp apply_op(%Ops.Rounded{radius: radius}, image, _options) do
-    case cut_corners(image, radius) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("rounded", reason)}
+  defp apply_op(%Ops.Rounded{radius: radius} = rounded, image, _options) do
+    with {:ok, image} <- cut_to_square(rounded, image) do
+      case cut_corners(image, radius) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("rounded", reason)}
+      end
     end
   end
 
@@ -522,7 +524,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_op(%Ops.Draw{layers: layers}, image, options) do
     case Keyword.fetch(options, :resolve_layer_source) do
       {:ok, resolver} when is_function(resolver, 1) ->
-        compose_layers(image, layers, resolver, Keyword.get(options, :max_pixels))
+        compose_layers(image, layers, resolver, options)
 
       _ ->
         {:error,
@@ -682,18 +684,36 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # ---------- Rounded helpers ----------
+
+  defp cut_to_square(%Ops.Rounded{circle: true, radius: radius}, image) do
+    side = min(Image.width(image), Image.height(image))
+
+    # `:max` is more than any number.
+    if radius > side / 2 do
+      compass_crop(image, :center, side, side)
+    else
+      {:ok, image}
+    end
+  end
+
+  defp cut_to_square(_rounded, image) do
+    {:ok, image}
+  end
+
   # ---------- Draw helpers ----------
 
-  defp compose_layers(base_image, layers, resolver, max_pixels) do
+  defp compose_layers(base_image, layers, resolver, options) do
     Enum.reduce_while(layers, {:ok, base_image}, fn layer, {:ok, base} ->
       base
-      |> render_layer(layer, resolver, max_pixels)
+      |> render_layer(layer, resolver, options)
       |> to_reduction()
     end)
   end
 
   # A layer is skipped on a base smaller than its `:min_base`. Otherwise
-  # its lengths are resolved against the base, and it is sized (the main
+  # its lengths are resolved against the base, its own ops are run, and it
+  # is sized (the main
   # image's fit and gravity rules, with `:pad` padding transparently),
   # rotated, backed by its `:background`, faded by its `:opacity`, tiled
   # by its `:repeat`, and composited at its position.
@@ -701,17 +721,20 @@ defmodule Image.Plug.Pipeline.Interpreter do
          base,
          %Ops.Draw.Layer{min_base: {min_width, min_height}} = layer,
          resolver,
-         max_pixels
+         options
        ) do
     if Image.width(base) < min_width or Image.height(base) < min_height do
       {:ok, base}
     else
-      draw_layer(base, resolve_lengths(layer, base), resolver, max_pixels)
+      draw_layer(base, resolve_lengths(layer, base), resolver, options)
     end
   end
 
-  defp draw_layer(base, layer, resolver, max_pixels) do
+  defp draw_layer(base, layer, resolver, options) do
+    max_pixels = Keyword.get(options, :max_pixels)
+
     with {:ok, overlay} <- resolve_layer(resolver, layer.source),
+         {:ok, overlay} <- run_layer_ops(overlay, layer.ops, options),
          :ok <- check_projected(layer_dimensions(overlay, layer), max_pixels, layer),
          {:ok, sized} <- size_layer(overlay, layer),
          {:ok, rotated} <- maybe_rotate_layer(sized, layer.rotate),
@@ -721,6 +744,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
          {:ok, composed} <- compose_layer(base, tiled, position) do
       keep_base_bands(composed, base)
     end
+  end
+
+  # The format of the response says nothing of a layer, whose corners stay
+  # transparent whatever it is.
+  defp run_layer_ops(overlay, [], _options) do
+    {:ok, overlay}
+  end
+
+  defp run_layer_ops(overlay, ops, options) do
+    execute(%Pipeline{ops: ops}, overlay, Keyword.delete(options, :output_format))
   end
 
   # The resolver may return an `Image.Plug.Error` or a library error.
@@ -1033,9 +1066,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
     rotate(image, angle, {:corners, :transparent})
   end
 
+  # Where a centred layer starts. Half a pixel rounds down, as on imgix.
+  defp centred_start(base, layer) do
+    max(div(base - layer, 2), 0)
+  end
+
   defp layer_position(base, overlay, nil, _anchor) do
-    {center_x(Image.width(base), Image.width(overlay)),
-     center_y(Image.height(base), Image.height(overlay))}
+    {centred_start(Image.width(base), Image.width(overlay)),
+     centred_start(Image.height(base), Image.height(overlay))}
+  end
+
+  defp layer_position(base, overlay, {:inside, across, down}, _anchor) do
+    {inside_position(across, Image.width(base), Image.width(overlay)),
+     inside_position(down, Image.height(base), Image.height(overlay))}
   end
 
   defp layer_position(base, overlay, {:offset, sides}, {anchor_x, anchor_y}) do
@@ -1048,17 +1091,28 @@ defmodule Image.Plug.Pipeline.Interpreter do
       cond do
         is_integer(sides[:left]) -> sides[:left] - round(anchor_x * overlay_w)
         is_integer(sides[:right]) -> max(base_w - overlay_w - sides[:right], 0)
-        true -> center_x(base_w, overlay_w)
+        true -> centred_start(base_w, overlay_w)
       end
 
     y =
       cond do
         is_integer(sides[:top]) -> sides[:top] - round(anchor_y * overlay_h)
         is_integer(sides[:bottom]) -> max(base_h - overlay_h - sides[:bottom], 0)
-        true -> center_y(base_h, overlay_h)
+        true -> centred_start(base_h, overlay_h)
       end
 
     {x, y}
+  end
+
+  # As ImageKit places a layer, measured on the live CDN: the point of the
+  # base is cut off to a whole pixel and the layer's rounded.
+  defp inside_position(:center, base_size, size) do
+    clamp_offset(round((base_size - size) / 2), base_size - size)
+  end
+
+  defp inside_position({base_point, layer_point, pixels}, base_size, size) do
+    position = trunc(base_point * base_size) + pixels - layer_point * size
+    clamp_offset(floor(position + 0.5), base_size - size)
   end
 
   # ---------- ReplaceColor helpers ----------
@@ -1342,6 +1396,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
     do_resize(percent_resize(resize, image), image)
   end
 
+  # With one side given there is nothing to crop. The other side is rounded,
+  # so covering the box would scale the image to the rounded side, up to half
+  # a pixel too large, and cut the rest off.
+  defp do_resize(%Ops.Resize{fit: :cover, width: width, height: height} = resize, image)
+       when is_nil(width) != is_nil(height) do
+    do_resize(%{resize | fit: :contain}, image)
+  end
+
+  defp do_resize(%Ops.Resize{fit: :crop, width: width, height: height} = resize, image)
+       when is_nil(width) != is_nil(height) do
+    do_resize(%{resize | fit: :scale_down}, image)
+  end
+
   # `:aspect_crop` crops to the box's aspect ratio and never enlarges.
   # When the image is smaller than the box in either dimension, the
   # largest region of that aspect ratio is cut out of it unscaled;
@@ -1379,12 +1446,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {target_width, target_height} = resolve_dimensions(resize, image)
     cut_width = min(target_width, Image.width(image))
     cut_height = min(target_height, Image.height(image))
-    left = div(Image.width(image) - cut_width, 2)
-    top = div(Image.height(image) - cut_height, 2)
 
-    case Image.crop(image, left, top, cut_width, cut_height) do
-      {:ok, cut} -> maybe_pad(resize, cut, target_width, target_height)
-      {:error, reason} -> {:error, op_error("resize", reason)}
+    with {:ok, cut} <- compass_crop(image, :center, cut_width, cut_height) do
+      maybe_pad(resize, cut, target_width, target_height)
     end
   end
 
@@ -1507,7 +1571,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # The part is as wide or as high as the image, so a thumbnail of that size
   # only crops.
   defp crop_part(image, gravity, width, height) do
-    if compass_gravity?(gravity) do
+    if placed_gravity?(gravity) do
       compass_crop(image, gravity, width, height)
     else
       case Image.thumbnail(image, "#{width}x#{height}",
@@ -1606,17 +1670,22 @@ defmodule Image.Plug.Pipeline.Interpreter do
     max(div(source_dim * other_dim, source_other_dim), 1)
   end
 
-  # A cover or crop with a compass or focal-point gravity is thumbnailed
-  # to the box that covers the target without cropping, and
-  # `maybe_compass_crop/4` then cuts the target out at the gravity's
-  # position. libvips' own crop only knows centre and saliency, and
-  # `crop: :none` makes `thumbnail` contain rather than cover.
+  # A cover or crop with the crop placed by a gravity is scaled until it
+  # covers the box, by the side that binds, and `maybe_compass_crop/4` then
+  # cuts the target out at the gravity's position. libvips' own crop is for
+  # saliency: it rounds the middle of an odd margin down, and the CDNs round
+  # it up.
   defp thumbnail_request(%Ops.Resize{fit: fit, gravity: gravity} = resize, image, tw, th, dims)
        when fit in [:cover, :crop] do
-    if compass_gravity?(gravity) do
-      {cover_dimensions(image, tw, th, fit), [fit: :contain]}
-    else
-      {dims, thumbnail_options(resize)}
+    cond do
+      not placed_gravity?(gravity) ->
+        {dims, thumbnail_options(resize)}
+
+      tw * Image.height(image) >= th * Image.width(image) ->
+        {min(tw, @unbounded), [height: @unbounded] ++ covering_options(fit)}
+
+      true ->
+        {@unbounded, [height: min(th, @unbounded)] ++ covering_options(fit)}
     end
   end
 
@@ -1643,24 +1712,18 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {dimensions, thumbnail_options(resize)}
   end
 
-  # `:crop` never enlarges, so its scale stops at 1.
-  defp cover_dimensions(image, target_width, target_height, fit) do
-    width = Image.width(image)
-    height = Image.height(image)
-    cover_scale = max(target_width / width, target_height / height)
-
-    scale =
-      if fit == :crop do
-        min(cover_scale, 1.0)
-      else
-        cover_scale
-      end
-
-    "#{max(ceil(width * scale), 1)}x#{max(ceil(height * scale), 1)}"
+  # `:crop` never enlarges.
+  defp covering_options(:crop) do
+    [fit: :contain, resize: :down]
   end
 
-  defp compass_gravity?(gravity) do
-    gravity not in [:center, :auto, :face, :entropy, :attention]
+  defp covering_options(:cover) do
+    [fit: :contain]
+  end
+
+  # Whether the crop is placed here, rather than by libvips' saliency.
+  defp placed_gravity?(gravity) do
+    gravity not in [:auto, :face, :entropy, :attention]
   end
 
   defp thumbnail_options(%Ops.Resize{fit: :contain}) do
@@ -1695,25 +1758,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
     [fit: :fill]
   end
 
-  # libvips' `thumbnail` only takes `:none | :center | :entropy |
-  # :attention | :low | :high` for `:crop`. Compass directions and
-  # explicit `{:xy, _, _}` focal points are handled in two steps:
-  # thumbnail with `crop: :none` and then `Image.crop/5` to the
-  # requested position. `gravity_to_crop/1` returns `:center` for
-  # those gravities; `maybe_compass_crop/4` finishes the job.
-  defp gravity_to_crop(:center), do: :center
-  defp gravity_to_crop(:auto), do: :attention
-  defp gravity_to_crop(:face), do: :attention
+  # libvips' own crop serves the gravities it finds by saliency, and the face
+  # crop when there is no face to find.
+  defp gravity_to_crop(gravity) when gravity in [:auto, :face], do: :attention
   defp gravity_to_crop(_other), do: :center
 
-  # When the gravity is a compass direction or a normalised x/y, the
-  # thumbnail above produces an oversized image (because we passed
-  # `crop: :center` to libvips) and we then crop to position. For
-  # `:center` and `:auto`/`:face`/`:entropy` libvips already cropped
-  # correctly so this is a no-op.
+  # Cuts the target out of a covering image, for the gravities placed here.
+  # For the others libvips has already cropped it.
   defp maybe_compass_crop(image, %Ops.Resize{fit: fit, gravity: gravity}, target_w, target_h)
        when fit in [:cover, :crop] do
-    if compass_gravity?(gravity) do
+    if placed_gravity?(gravity) do
       compass_crop(image, gravity, target_w, target_h)
     else
       {:ok, image}
@@ -1764,15 +1818,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp focal_offset(_other, w, h, tw, th), do: {center_x(w, tw), center_y(h, th)}
 
-  defp center_x(w, tw), do: max(div(w - tw, 2), 0)
-  defp center_y(h, th), do: max(div(h - th, 2), 0)
+  # Half a pixel rounds up (measured on ImageKit, Cloudflare and Cloudinary's
+  # `c_crop`, 2026-12-12).
+  defp center_x(w, tw), do: max(div(w - tw + 1, 2), 0)
+  defp center_y(h, th), do: max(div(h - th + 1, 2), 0)
   defp clamp_offset(value, _max) when value < 0, do: 0
   defp clamp_offset(value, max) when value > max, do: max(max, 0)
   defp clamp_offset(value, _max), do: value
 
-  defp maybe_pad(%Ops.Resize{fit: fit, background: background}, image, width, height)
+  defp maybe_pad(%Ops.Resize{fit: fit} = resize, image, width, height)
        when fit in @pad_fits do
-    color = background || :white
+    color = pad_color(resize, image)
 
     with {:ok, base} <- pad_base(image, color) do
       case Image.embed(base, width, height, background: color) do
@@ -1807,6 +1863,18 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp maybe_pad(_resize, image, _width, _height), do: {:ok, image}
+
+  defp pad_color(%Ops.Resize{background: nil, clear_padding?: clear?}, image) do
+    if clear? and Image.has_alpha?(image) do
+      :transparent
+    else
+      :white
+    end
+  end
+
+  defp pad_color(%Ops.Resize{background: background}, _image) do
+    background
+  end
 
   # The image to pad: given an alpha band when the padding colour has
   # transparency, which `Image.embed/4` keeps only on an image with one.

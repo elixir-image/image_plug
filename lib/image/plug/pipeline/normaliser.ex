@@ -78,7 +78,8 @@ defmodule Image.Plug.Pipeline.Normaliser do
 
   `Draw` may appear at most once but holds an arbitrary list of
   layers internally, so multiple overlay requests collapse onto
-  layers of one Draw op.
+  layers of one Draw op. The ops of a layer are normalised by the same
+  rules.
 
   ### No-op folding
 
@@ -234,6 +235,30 @@ defmodule Image.Plug.Pipeline.Normaliser do
     end
   end
 
+  @doc """
+  Returns where an op comes in the canonical order of a stage.
+
+  ### Arguments
+
+  * `op` is an op struct, such as `Image.Plug.Pipeline.Ops.Resize`.
+
+  ### Returns
+
+  * An integer. Within a stage, ops run from the lowest to the highest.
+
+  ### Example
+
+      iex> alias Image.Plug.Pipeline.Ops
+      iex> sharpen = Image.Plug.Pipeline.Normaliser.position(%Ops.Sharpen{})
+      iex> sharpen > Image.Plug.Pipeline.Normaliser.position(%Ops.Blur{})
+      true
+
+  """
+  @spec position(Pipeline.op()) :: integer()
+  def position(op) do
+    order_key(op)
+  end
+
   defp normalise_ops(ops) do
     stages = split_stages(ops)
 
@@ -262,9 +287,35 @@ defmodule Image.Plug.Pipeline.Normaliser do
   defp normalise_stage(ops) do
     ops = Enum.reject(ops, &noop?/1)
 
-    case validate_cardinalities(ops) do
-      :ok -> {:ok, sort(ops)}
-      {:error, _} = error -> error
+    with :ok <- validate_cardinalities(ops) do
+      ops
+      |> sort()
+      |> normalise_layers([])
+    end
+  end
+
+  # The ops a layer runs on its own image are a pipeline like any other.
+  defp normalise_layers([], normalised) do
+    {:ok, Enum.reverse(normalised)}
+  end
+
+  defp normalise_layers([%Ops.Draw{layers: layers} = draw | rest], normalised) do
+    with {:ok, layers} <- normalise_layer_ops(layers, []) do
+      normalise_layers(rest, [%{draw | layers: layers} | normalised])
+    end
+  end
+
+  defp normalise_layers([op | rest], normalised) do
+    normalise_layers(rest, [op | normalised])
+  end
+
+  defp normalise_layer_ops([], normalised) do
+    {:ok, Enum.reverse(normalised)}
+  end
+
+  defp normalise_layer_ops([layer | rest], normalised) do
+    with {:ok, ops} <- normalise_ops(layer.ops) do
+      normalise_layer_ops(rest, [%{layer | ops: ops} | normalised])
     end
   end
 

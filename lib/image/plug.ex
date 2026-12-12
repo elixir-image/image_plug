@@ -386,10 +386,17 @@ defmodule Image.Plug do
   end
 
   defp layer_sources(%Pipeline{ops: ops}) do
+    ops
+    |> drawn_sources()
+    |> Enum.uniq()
+  end
+
+  # A layer's own ops may draw more layers.
+  defp drawn_sources(ops) do
     for %Pipeline.Ops.Draw{layers: layers} <- ops,
-        %Pipeline.Ops.Draw.Layer{source: source} <- layers,
-        uniq: true do
-      source
+        %Pipeline.Ops.Draw.Layer{source: source, ops: layer_ops} <- layers,
+        drawn <- [source | drawn_sources(layer_ops)] do
+      drawn
     end
   end
 
