@@ -132,6 +132,33 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     test "dpr is capped at 3" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: 3}]}} = Options.parse("w-100,dpr-5")
     end
+
+    test "dpr may be a decimal" do
+      for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.75", 0.75}, {"4.5", 3}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}]}} =
+                 Options.parse("w-100,dpr-" <> value)
+      end
+
+      for value <- ["", "0", "-1", "abc", "1e1", "1.5.5"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-100,dpr-" <> value)
+      end
+    end
+
+    test "a side below 1 is relative to the image" do
+      for {value, side} <- [
+            {"0.5", {:relative, 0.5, :nearest}},
+            {"1", 1},
+            {"1.0", 1},
+            {"100.5", 100.5}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{width: ^side}]}} = Options.parse("w-" <> value)
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{height: ^side}]}} = Options.parse("h-" <> value)
+      end
+
+      for value <- ["", "0", "0.0", "-0.5", "abc", "1e2"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-" <> value)
+      end
+    end
   end
 
   describe "format" do

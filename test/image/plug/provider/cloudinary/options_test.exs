@@ -82,6 +82,62 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     test "dpr is capped at 3" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: 3}]}} = Options.parse("w_100,dpr_5")
     end
+
+    test "dpr_ may be a decimal" do
+      for {value, dpr} <- [{"2.0", 2}, {"1.5", 1.5}, {"0.5", 0.5}, {"2.", 2}, {"9.5", 3}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}], output: %Ops.Format{dpr: ^dpr}}} =
+                 Options.parse("w_100,dpr_" <> value)
+      end
+
+      for value <- ["", "0", "-1", ".5", "2.0.0", "1e1", "abc"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w_100,dpr_" <> value)
+      end
+    end
+
+    test "a side with a decimal point is relative to the image, to two decimals" do
+      for {options, width, height} <- [
+            {"w_0.5", 0.5, 0.5},
+            {"h_0.339", 0.33, 0.33},
+            {"w_0.29", 0.29, 0.29},
+            {"w_1.0", 1.0, 1.0},
+            {"w_0.5,h_0.25", 0.5, 0.25},
+            {"w_0.5,h_1", 0.5, 1}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{width: w, height: h}]}} = Options.parse(options)
+
+        assert {options, w, h} ==
+                 {options, {:relative, width, :down}, {:relative, height, :down}}
+      end
+
+      for value <- ["", ".5", "0.0", "0.001", "-0.5", "0.5.5", "1e2", "0"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w_" <> value)
+      end
+    end
+
+    test "c_crop x_/y_ with a decimal point are relative to the image" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: gravity}]}} =
+               Options.parse("w_0.5,h_0.5,c_crop,x_0.1")
+
+      assert gravity == {:crop_offset, {:relative, 0.1}, 0}
+    end
+
+    test "r_, bo_, o_ and q_ read decimals as Cloudinary does" do
+      assert {:ok, %Pipeline{ops: [%Ops.Rounded{radius: 10}]}} = Options.parse("r_10.5")
+      assert {:ok, %Pipeline{ops: []}} = Options.parse("r_0.5")
+      assert {:ok, %Pipeline{ops: [%Ops.Border{top: 2}]}} = Options.parse("bo_2.5px_solid_red")
+      assert {:ok, %Pipeline{ops: [%Ops.Opacity{factor: 0.505}]}} = Options.parse("o_50.5")
+      assert {:ok, %Pipeline{ops: []}} = Options.parse("o_100.0")
+      assert {:ok, %Pipeline{output: %Ops.Format{quality: 1}}} = Options.parse("q_0.4")
+      assert {:ok, %Pipeline{output: %Ops.Format{quality: 81}}} = Options.parse("q_80.5")
+
+      for options <- ["r_-1", "r_abc", "o_100.5", "o_-1", "q_0", "q_100.5", "q_1e1"] do
+        assert {options, {:error, :invalid_option}} ==
+                 {options, options |> Options.parse() |> error_tag()}
+      end
+    end
+
+    defp error_tag({:error, %Error{tag: tag}}), do: {:error, tag}
+    defp error_tag(other), do: other
   end
 
   describe "format" do
@@ -261,14 +317,18 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
-    test "a_<n> rotates clockwise by any angle" do
+    test "a_<n> rotates clockwise by any angle, and a dot separates angles to add" do
       for {value, angle} <- [
             {"90", 90},
             {"180", 180},
             {"45", 45},
             {"-45", 315},
             {"405", 45},
-            {"45.5", 45.5}
+            {"90.5", 95},
+            {"-10.20", 10},
+            {"10.20.30", 60},
+            {"10.0", 10},
+            {"10.", 10}
           ] do
         assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle, zoom: false}]}} =
                  Options.parse("a_" <> value)
@@ -287,7 +347,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "a_ with a value that is not a number errors" do
-      for value <- ["", "abc", "45deg", "vflip"] do
+      for value <- ["", "abc", "45deg", "vflip", ".5", ".", "1e2"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("a_" <> value)
       end
     end
@@ -379,7 +439,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"w_100,dpr_2/bo_10px_solid_red/w_600", [2, 2], [10]},
             {"w_100/bo_10px_solid_red,dpr_2/w_600", [1, 2], [20]},
             {"w_300/w_100/dpr_2", [1, 2], []},
-            {"bo_10px_solid_red/dpr_2", [], [20]}
+            {"bo_10px_solid_red/dpr_2", [], [20]},
+            {"w_100,bo_3px_solid_red,dpr_1.5", [1.5], [5]}
           ] do
         assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
 

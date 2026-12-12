@@ -40,6 +40,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Ops
   alias Image.Plug.Provider.Imgix.Watermark
+  alias Image.Plug.Provider.Number
 
   require Logger
 
@@ -450,6 +451,22 @@ defmodule Image.Plug.Provider.Imgix.Options do
     Error.new(:unsupported_option, message, details: %{key: key})
   end
 
+  # A side up to 1 is a fraction of the image's, so `w=1` is its full width.
+  defp parse_side(key, value) when is_binary(value) do
+    case Number.parse(value) do
+      {:ok, number} when number > 1 -> {:ok, number}
+      {:ok, number} when number > 0 -> {:ok, {:relative, number, :nearest}}
+      _ -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp parse_density(value) when is_binary(value) do
+    case Number.parse(value) do
+      {:ok, number} when number > 0 -> {:ok, min(number, 3)}
+      _ -> {:error, invalid("dpr", value)}
+    end
+  end
+
   defp parse_pos_integer(key, value) when is_binary(value) do
     case Integer.parse(value) do
       {integer, ""} when integer > 0 -> {:ok, integer}
@@ -543,21 +560,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # Resize / sizing ---------------------------------------------------
 
   defp apply_entry("w", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("w", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, integer)}}
+    with {:ok, side} <- parse_side("w", value) do
+      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, side)}}
     end
   end
 
   defp apply_entry("h", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("h", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, integer)}}
+    with {:ok, side} <- parse_side("h", value) do
+      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, side)}}
     end
   end
 
   defp apply_entry("dpr", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("dpr", value) do
-      resize = ensure_resize(acc.resize) |> Map.put(:dpr, min(integer, 3))
-      {:ok, %{acc | resize: resize, output: %{acc.output | dpr: min(integer, 3)}}}
+    with {:ok, dpr} <- parse_density(value) do
+      resize = ensure_resize(acc.resize) |> Map.put(:dpr, dpr)
+      {:ok, %{acc | resize: resize, output: %{acc.output | dpr: dpr}}}
     end
   end
 

@@ -13,6 +13,13 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
                Options.parse("width=200")
     end
 
+    test "a decimal side loses its fraction" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 100, height: 50}]}} =
+               Options.parse("width=100.9,height=50.5")
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("width=0.5")
+    end
+
     test "width=auto" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{width: :auto}]}} = Options.parse("width=auto")
     end
@@ -174,6 +181,17 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     test "sets resize.dpr and output.dpr" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: 2}], output: %Ops.Format{dpr: 2}}} =
                Options.parse("width=100,dpr=2")
+    end
+
+    test "may be a decimal, and is kept between 1 and 3" do
+      for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.5", 1}, {"0", 1}, {"3.5", 3}, {"9", 3}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}], output: %Ops.Format{dpr: ^dpr}}} =
+                 Options.parse("width=100,dpr=" <> value)
+      end
+
+      for value <- ["", "abc", "1e1", "1.5.5"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("width=100,dpr=" <> value)
+      end
     end
   end
 

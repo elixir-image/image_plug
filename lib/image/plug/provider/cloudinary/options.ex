@@ -8,9 +8,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   IR:
 
   * Sizing: `w_`, `h_`, `dpr_`, `c_` (crop mode), `g_` (gravity),
-    `x_` / `y_` (focal point with `g_xy_center`, the crop centred on
-    it: integers are source pixels, decimals in 0..1 are relative to the
-    image, an image_plug extension).
+    `x_` / `y_` (the corner of a `c_crop` region, or a focal point with
+    `g_xy_center`, the crop centred on it: integers are source pixels,
+    decimals in 0..1 are relative to the image, which for a focal point
+    is an image_plug extension). A `w_` or `h_` with a decimal point is
+    relative to the image too.
 
   * Output: `q_`, `f_`.
 
@@ -40,6 +42,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Provider.Number
 
   require Logger
 
@@ -242,7 +245,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp reduce_stages([entries | rest], output, stages, strict?) do
     with {:ok, acc} <- reduce_stage(entries, output, strict?),
-         {:ok, acc} <- apply_focal_point(acc) do
+         {:ok, acc} <- apply_focal_point(relate_sides(acc)) do
       reduce_stages(rest, acc.output, [acc | stages], strict?)
     end
   end
@@ -267,6 +270,30 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         {:error, _} = error -> {:halt, error}
       end
     end)
+  end
+
+  # When one side is relative to the image, the other is too: `w_0.5` is
+  # half of both, and `w_0.5,h_1` half the width and the full height.
+  defp relate_sides(%{resize: %Ops.Resize{width: nil, height: {:relative, _, _} = side}} = acc) do
+    put_in(acc.resize.width, side)
+  end
+
+  defp relate_sides(%{resize: %Ops.Resize{width: {:relative, _, _} = side, height: nil}} = acc) do
+    put_in(acc.resize.height, side)
+  end
+
+  defp relate_sides(%{resize: %Ops.Resize{width: width, height: {:relative, _, _}}} = acc)
+       when is_integer(width) do
+    put_in(acc.resize.width, {:relative, width, :down})
+  end
+
+  defp relate_sides(%{resize: %Ops.Resize{width: {:relative, _, _}, height: height}} = acc)
+       when is_integer(height) do
+    put_in(acc.resize.height, {:relative, height, :down})
+  end
+
+  defp relate_sides(acc) do
+    acc
   end
 
   # Cloudinary rotates before it resizes within a stage, so a rotation
@@ -321,7 +348,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end)
   end
 
-  defp stage_scale(%{dpr: dpr}, _delivered?, _delivery_dpr) when is_integer(dpr) do
+  defp stage_scale(%{dpr: dpr}, _delivered?, _delivery_dpr) when is_number(dpr) do
     dpr
   end
 
@@ -355,7 +382,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # A border follows the corners that `r_` rounds.
   defp finish_op(%Ops.Border{} = border, _resize, radius, dpr) do
-    %{Ops.Border.scale(border, dpr) | radius: radius}
+    %{scale_border(border, dpr) | radius: radius}
   end
 
   # A padded resize uses `b_` for its padding. Otherwise it fills whatever is
@@ -371,6 +398,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp finish_op(op, _resize, _radius, _dpr) do
     op
+  end
+
+  # The two sides of an axis are scaled together, and an odd pixel goes to
+  # the left or top.
+  defp scale_border(%Ops.Border{left: width} = border, dpr) do
+    both = round(2 * width * dpr)
+    far = div(both, 2)
+    near = both - far
+
+    %{border | left: near, top: near, right: far, bottom: far}
   end
 
   defp corner_radius(acc, dpr) do
@@ -403,20 +440,15 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  # With `c_crop` and no gravity, or `g_north_west`, pixel `x` and `y`
-  # are the region's top-left corner in the original; a missing one is 0.
+  # With `c_crop` and no gravity, or `g_north_west`, `x` and `y` are the
+  # region's top-left corner in the original, in pixels or, as decimals,
+  # relative to it; a missing one is 0.
   defp apply_focal_point(
          %{resize: %Ops.Resize{fit: :extract} = resize, focal_point: %{x: x, y: y}} = acc
        )
        when (not is_nil(x) or not is_nil(y)) and
               (not acc.gravity_given? or resize.gravity == :north_west) do
-    case {pixel_or_zero(x), pixel_or_zero(y)} do
-      {px, py} when is_integer(px) and is_integer(py) ->
-        {:ok, %{acc | resize: %{resize | gravity: {:crop_offset, px, py}}}}
-
-      _relative ->
-        {:ok, acc}
-    end
+    {:ok, %{acc | resize: %{resize | gravity: {:crop_offset, crop_offset(x), crop_offset(y)}}}}
   end
 
   # `x` and `y` are a focal point in source pixels (integers, as the CDN
@@ -439,9 +471,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, acc}
   end
 
-  defp pixel_or_zero(nil), do: 0
-  defp pixel_or_zero({:pixel, value}), do: value
-  defp pixel_or_zero({:relative, _value}), do: nil
+  defp crop_offset(nil), do: 0
+  defp crop_offset({:pixel, value}), do: value
+  defp crop_offset({:relative, value}), do: {:relative, value}
 
   defp focal_gravity({:pixel, x}, {:pixel, y}) do
     {:ok, {:pixel, x, y}}
@@ -502,18 +534,20 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp ensure_adjust(nil), do: %Ops.Adjust{}
   defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
 
-  # Degrees as an integer or a decimal, either sign.
+  # Cloudinary takes whole degrees of either sign. A dot separates rotations
+  # made one after another, so `a_22.5` turns by 22 and then 5 degrees.
   defp parse_degrees(key, value) when is_binary(value) do
-    case Integer.parse(value) do
-      {integer, ""} -> {:ok, integer}
-      _other -> parse_decimal_degrees(key, value)
-    end
-  end
+    turns =
+      value
+      |> String.trim_trailing(".")
+      |> String.split(".")
+      |> Enum.map(&Integer.parse/1)
 
-  defp parse_decimal_degrees(key, value) do
-    case Float.parse(value) do
-      {float, ""} -> {:ok, float}
-      _other -> {:error, invalid(key, value)}
+    if Enum.all?(turns, &match?({_degrees, ""}, &1)) do
+      degrees = Enum.map(turns, &elem(&1, 0))
+      {:ok, Enum.sum(degrees)}
+    else
+      {:error, invalid(key, value)}
     end
   end
 
@@ -532,6 +566,34 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp unsupported(key, message) do
     Error.new(:unsupported_option, message, details: %{key: key})
+  end
+
+  # With a point, a side is a fraction of the image's, to two decimals, and
+  # `1.0` is the whole of it. Without one it is in pixels.
+  defp parse_side(key, value) when is_binary(value) do
+    if String.contains?(value, ".") do
+      parse_relative_side(key, value)
+    else
+      parse_pos_integer(key, value)
+    end
+  end
+
+  defp parse_relative_side(key, value) do
+    case Number.parse(value) do
+      {:ok, number} when number >= 0.01 ->
+        {:ok, {:relative, trunc(Float.round(number * 100.0, 6)) / 100, :down}}
+
+      _ ->
+        {:error, invalid(key, value)}
+    end
+  end
+
+  # A number of pixels, whose fraction Cloudinary drops.
+  defp parse_whole(key, value) do
+    case Number.parse(value) do
+      {:ok, number} -> {:ok, trunc(number)}
+      :error -> {:error, invalid(key, value)}
+    end
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
@@ -608,22 +670,26 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # Sizing -----------------------------------------------------------
 
   defp apply_entry("w", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("w", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, integer)}}
+    with {:ok, side} <- parse_side("w", value) do
+      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, side)}}
     end
   end
 
   defp apply_entry("h", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("h", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, integer)}}
+    with {:ok, side} <- parse_side("h", value) do
+      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, side)}}
     end
   end
 
   defp apply_entry("dpr", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("dpr", value) do
-      capped = min(integer, 3)
-      resize = ensure_resize(acc.resize) |> Map.put(:dpr, capped)
-      {:ok, %{acc | resize: resize, dpr: capped, output: %{acc.output | dpr: capped}}}
+    case Number.parse(value) do
+      {:ok, number} when number > 0 ->
+        dpr = min(number, 3)
+        resize = ensure_resize(acc.resize) |> Map.put(:dpr, dpr)
+        {:ok, %{acc | resize: resize, dpr: dpr, output: %{acc.output | dpr: dpr}}}
+
+      _ ->
+        {:error, invalid("dpr", value)}
     end
   end
 
@@ -691,12 +757,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         {:ok, %{acc | output: %{acc.output | compression: :fast}}}
 
       _ ->
-        with {:ok, quality} <- parse_pos_integer("q", value) do
-          if quality in 1..100 do
-            {:ok, %{acc | output: %{acc.output | quality: quality}}}
-          else
+        case Number.parse(value) do
+          {:ok, quality} when quality > 0 and quality <= 100 ->
+            {:ok, %{acc | output: %{acc.output | quality: max(round(quality), 1)}}}
+
+          _ ->
             {:error, invalid("q", value)}
-          end
         end
     end
   end
@@ -753,7 +819,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       [width_str, "solid", color] ->
         width_str = String.trim_trailing(width_str, "px")
 
-        with {:ok, width} <- parse_non_neg_integer("bo", width_str),
+        with {:ok, width} <- parse_whole("bo", width_str),
              {:ok, color} <- cloudinary_color("bo", color) do
           op = %Ops.Border{
             color: color,
@@ -801,9 +867,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp apply_entry("r", value, acc, _strict?) do
-    with {:ok, n} <- parse_pos_integer("r", value) do
-      op = %Ops.Rounded{radius: n}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    case parse_whole("r", value) do
+      {:ok, 0} ->
+        {:ok, %{acc | appended: Enum.reject(acc.appended, &is_struct(&1, Ops.Rounded))}}
+
+      {:ok, radius} ->
+        op = %Ops.Rounded{radius: radius}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+
+      {:error, _} = error ->
+        error
     end
   end
 
@@ -811,15 +884,15 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   #
   # Cloudinary `o_<n>` — n is a 0..100 opacity percentage.
   defp apply_entry("o", value, acc, _strict?) do
-    case parse_int_in_range_value(value, 0..100) do
+    case Number.parse(value) do
       {:ok, 100} ->
         {:ok, acc}
 
-      {:ok, percent} ->
+      {:ok, percent} when percent < 100 ->
         op = %Ops.Opacity{factor: percent / 100}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
 
-      :error ->
+      _ ->
         {:error, invalid("o", value)}
     end
   end

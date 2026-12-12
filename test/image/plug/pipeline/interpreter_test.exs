@@ -1435,6 +1435,107 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         assert {fit, Image.shape(resized)} == {fit, {200, 133, 3}}
       end
     end
+
+    test "rounds a decimal scale to whole pixels" do
+      # Live imgix, ImageKit and Cloudinary all give these sizes.
+      for {width, dpr, size} <- [
+            {100, 1.5, {150, 100}},
+            {101, 1.5, {152, 101}},
+            {105, 1.1, {116, 77}},
+            {100, 0.5, {50, 33}}
+          ] do
+        assert {width, dpr, resized_size(%Ops.Resize{width: width, dpr: dpr, fit: :squeeze})} ==
+                 {width, dpr, size}
+      end
+    end
+
+    test "scales an extracted region by a decimal" do
+      resize = %Ops.Resize{width: 101, height: 99, dpr: 1.5, fit: :extract}
+      assert resized_size(resize) == {152, 149}
+    end
+  end
+
+  describe "Resize with relative sides" do
+    defp resized_size(%Ops.Resize{} = resize, image \\ Image.new!(864, 576)) do
+      pipeline = Pipeline.append(Pipeline.new(), resize)
+      assert {:ok, resized} = Interpreter.execute(pipeline, image)
+      {Image.width(resized), Image.height(resized)}
+    end
+
+    # The sizes live Cloudinary gives its 864x576 sample image.
+    test ":down rounds down before the density is applied" do
+      for {fraction, dpr, size} <- [
+            {0.5, 1, {432, 288}},
+            {0.33, 1, {285, 190}},
+            {0.33, 1.5, {428, 285}},
+            {0.29, 1, {250, 167}},
+            {1.5, 1, {1296, 864}},
+            {0.0001, 1, {1, 1}}
+          ] do
+        side = {:relative, fraction, :down}
+        resize = %Ops.Resize{width: side, height: side, dpr: dpr, fit: :squeeze}
+        assert {fraction, dpr, resized_size(resize)} == {fraction, dpr, size}
+      end
+    end
+
+    # The sizes live imgix gives a 4136x2757 image.
+    test ":nearest rounds once, after the density is applied" do
+      image = Image.new!(4136, 2757)
+
+      for {width, height, dpr, size} <- [
+            {0.1, nil, 1.5, {620, 413}},
+            {nil, 0.1, 1.5, {621, 414}},
+            {1, nil, 1, {4136, 2757}}
+          ] do
+        resize = %Ops.Resize{width: nearest(width), height: nearest(height), dpr: dpr}
+        assert {width, height, dpr, resized_size(resize, image)} == {width, height, dpr, size}
+      end
+    end
+
+    defp nearest(nil), do: nil
+    defp nearest(fraction), do: {:relative, fraction, :nearest}
+
+    test "a ratio takes the missing side from a relative one" do
+      image = Image.new!(260, 53)
+      half = {:relative, 0.5, :nearest}
+      wide = %Ops.Resize{width: half, height: {:ratio, 2 / 3}, fit: :cover}
+      high = %Ops.Resize{width: {:ratio, 3 / 2}, height: half, fit: :cover}
+
+      assert resized_size(wide, image) == {130, 87}
+      assert resized_size(high, image) == {40, 27}
+    end
+
+    test "a relative region is cut at its relative offset" do
+      half = {:relative, 0.5, :down}
+      image = Image.new!(864, 576) |> Image.Draw.rect!(86, 58, 432, 288, color: :red)
+
+      resize = %Ops.Resize{
+        width: half,
+        height: half,
+        fit: :extract,
+        gravity: {:crop_offset, {:relative, 0.1}, {:relative, 0.1}}
+      }
+
+      assert {:ok, region} =
+               Pipeline.new() |> Pipeline.append(resize) |> Interpreter.execute(image)
+
+      assert {432, 288, 3} = Image.shape(region)
+      assert [255, 0, 0] = Image.get_pixel!(region, 0, 0)
+      assert [255, 0, 0] = Image.get_pixel!(region, 431, 287)
+    end
+
+    test "a side is relative to the image as it enters the stage" do
+      half = %Ops.Resize{width: {:relative, 0.5, :nearest}}
+
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Resize{width: 200})
+        |> Pipeline.append(%Ops.Stage{})
+        |> Pipeline.append(half)
+
+      assert {:ok, resized} = Interpreter.execute(pipeline, Image.new!(800, 400))
+      assert {100, 50, 3} = Image.shape(resized)
+    end
   end
 
   describe "Vignette" do
@@ -1704,6 +1805,18 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "counts the device pixel ratio" do
       assert {:error, %Error{tag: :output_too_large, details: %{width: 1200, height: 900}}} =
                run(%Ops.Resize{width: 400, height: 300, dpr: 3})
+    end
+
+    test "refuses a relative or decimal size past the limit" do
+      huge = {:relative, 999_999_999, :nearest}
+
+      for resize <- [
+            %Ops.Resize{width: {:relative, 4, :down}},
+            %Ops.Resize{width: huge, height: huge, fit: :squeeze},
+            %Ops.Resize{width: {:relative, 1, :nearest}, dpr: 2.5}
+          ] do
+        assert {:error, %Error{tag: :output_too_large}} = run(resize)
+      end
     end
 
     test "refuses a percentage resize past the limit" do

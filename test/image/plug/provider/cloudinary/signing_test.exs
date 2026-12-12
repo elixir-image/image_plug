@@ -26,6 +26,13 @@ defmodule Image.Plug.Provider.Cloudinary.SigningTest do
     "/demo/image/upload/s--fw2l1WUrNLyJ5znDfM6RCOZwDrjvNBOb--/c_fit,h_200,w_300/%C3%A9/b%20c%2Bd.jpg"
   ]
 
+  # From the same SDK, with decimal values and folders with an underscore.
+  @decimal_sdk_urls [
+    "/demo/image/upload/s--Buv027DfhaJzMl8AMIjVs7I9tfp7aSMY--/dpr_2.0,w_100/v1/a/cat.jpg",
+    "/demo/image/upload/s--TzHGAsxhBv279trTB128C4LHAkVSi5y2--/dpr_1.5,w_0.5/v1/my_photos/cat.jpg",
+    "/demo/image/upload/s--KjkN_L-cHusjUuoXuDUgf3UKvn5ak-uM--/dpr_2.0,w_100/v1/2024_trip/cat.jpg"
+  ]
+
   doctest Signing
 
   test "signs and verifies as Cloudinary's SDK does" do
@@ -51,6 +58,12 @@ defmodule Image.Plug.Provider.Cloudinary.SigningTest do
           changed != url do
         assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(changed, ["b"])
       end
+    end
+  end
+
+  test "verifies signed URLs whose transformations have a decimal point" do
+    for url <- @decimal_sdk_urls do
+      assert {url, Signing.verify(url, ["b"], required?: true)} == {url, :ok}
     end
   end
 

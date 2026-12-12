@@ -45,16 +45,16 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `w_<n>` | ✅ | Positive integer. |
-| `h_<n>` | ✅ | Positive integer. |
-| `dpr_<n>` | ⚠️ | Cloudinary accepts up to `auto`; we cap at 3. |
+| `w_<n>` | ✅ | Pixels, or with a decimal point a fraction of the image as the stage receives it: `w_0.5` is half the width and `w_1.0` all of it. Two decimals count and the size is rounded down, as on the live CDN. When `h_` is not given it takes the same fraction; a whole `h_` beside a relative `w_` is a multiple of the height. |
+| `h_<n>` | ✅ | As `w_`, relative to the height. |
+| `dpr_<n>` | ⚠️ | Any positive number, such as `1.5` or `2.0`, with the size rounded to whole pixels. We cap it at 3, which Cloudinary does not; `dpr_auto` is not supported. |
 | `c_scale` | ✅ | Maps to `Resize{fit: :squeeze}` (force exact dims). It is also the default when no `c_` is given. |
 | `c_fit` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `c_limit` | ✅ | Maps to `Resize{fit: :scale_down}`. |
 | `c_mfit` | ✅ | Maps to `Resize{fit: :scale_up}`: an image smaller than the box is enlarged to fit; one larger in either dimension is returned untouched. Matches live Cloudinary. |
 | `c_fill` | ✅ | Maps to `Resize{fit: :cover}`. |
 | `c_lfill` | ✅ | Maps to `Resize{fit: :crop}`: fills the box but never enlarges, so an image smaller than the box is returned at its size. |
-| `c_crop` | ✅ | Maps to `Resize{fit: :extract}`: the region is cut out of the original without resizing. With no gravity or `g_north_west`, pixel `x_`/`y_` are its top-left corner (a missing one is 0); `g_xy_center` centres it on them. `x_`/`y_` offsets from another compass gravity are not applied. |
+| `c_crop` | ✅ | Maps to `Resize{fit: :extract}`: the region is cut out of the original without resizing. With no gravity or `g_north_west`, `x_`/`y_` are its top-left corner, in pixels or as decimals relative to the image (a missing one is 0); `g_xy_center` centres it on them. `x_`/`y_` offsets from another compass gravity are not applied. |
 | `c_thumb` | ✅ | Maps to `Resize{fit: :cover}` (face-aware thumbnail when combined with `g_face`). |
 | `c_pad` / `c_fill_pad` | ✅ | Maps to `Resize{fit: :pad}`. |
 | `c_lpad` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it. Matches live Cloudinary. |
@@ -63,13 +63,13 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `g_<position>` | ✅ | `north`, `south`, `east`, `west`, `north_east`, etc. → compass gravities. |
 | `g_face` / `g_faces` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `g_auto` / `g_auto:subject` / `g_auto:classic` | ⚠️ | All map to libvips' `:entropy` crop; the content-aware variants are approximated. |
-| `g_xy_center` + `x_<n>` + `y_<n>` | ✅ | Focal point in source pixels (integers), as Cloudinary takes it; the crop is centred on it. As an extension, decimals in 0..1 are a focal point relative to the image, the crop again centred on it; Cloudinary itself rejects them. `x` and `y` must use the same form. |
+| `g_xy_center` + `x_<n>` + `y_<n>` | ✅ | Focal point in source pixels (integers), as Cloudinary takes it; the crop is centred on it. As an extension, decimals in 0..1 are a focal point relative to the image, the crop again centred on it; Cloudinary takes them only for `c_crop`. `x` and `y` must use the same form. |
 
 ### Format / output
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `q_<n>` | ✅ | 1..100. |
+| `q_<n>` | ✅ | 1..100. A decimal is rounded to a whole quality. |
 | `q_auto` / `q_auto:eco` / `q_auto:good` / `q_auto:best` | ⚠️ | All map to encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model is not implemented; needs an enhance helper in the Image library — see TODO.md. |
 | `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` | ✅ | |
 | `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. Without an `f_`, the image keeps the source's format, whatever the `Accept` header names. Cloudinary serves the original file when there are no transforms; we encode it again, which removes its metadata. |
@@ -101,13 +101,13 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `a_<n>` | ✅ | Any angle, clockwise; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG. |
+| `a_<n>` | ✅ | Any whole angle, clockwise; a dot separates angles that are added, so `a_22.5` is 27 degrees, as on the live CDN; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG. |
 | `a_ignore` | ✅ | Keeps the pixels as stored. Without it the image is turned upright from its EXIF orientation, as Cloudinary does by default. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
-| `bo_<W>px_solid_<color>` | ✅ | Uniform-width border in the colours of `b_`, or `transparent`, added around the image after its effects and scaled by `dpr_`, as on the live CDN. A translucent colour keeps its opacity, and the border follows the corners of `r_`, at the live radius. Cloudinary leaves a faint translucent line between the border and a rounded corner; we do not. Per-side border not supported in Cloudinary's grammar. |
+| `bo_<W>px_solid_<color>` | ✅ | Uniform-width border in the colours of `b_`, or `transparent`, added around the image after its effects and scaled by `dpr_`, as on the live CDN. A translucent colour keeps its opacity, and the border follows the corners of `r_`, at the live radius. Cloudinary leaves a faint translucent line between the border and a rounded corner; we do not. Per-side border not supported in Cloudinary's grammar. A fraction in `<W>` is dropped, and an odd pixel from a decimal `dpr_` goes to the left and top. |
 | `e_trim[:<tolerance>][:<colour>]` | ✅ | Trims edges within `tolerance` percent (0–100, default 10) of the corner colour, or of a named or hex colour, on each channel. Calibrated against live Cloudinary. Transparent edges are trimmed. In a chained URL the trim runs before the resize, wherever it is written. |
-| `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels, scaled by `dpr_` and at most half the shorter side; `r_max` cuts out the ellipse that fills the image, a circle for a square one. Within half a pixel of the live edge. |
-| `o_<n>` (opacity) | ✅ | `n` is `0..100` opacity percentage. Wraps `Image.multiply_alpha/2`; adds an opaque alpha band when missing. |
+| `r_<n>` / `r_max` | ✅ | `n` is the corner radius in pixels, scaled by `dpr_` and at most half the shorter side; `r_max` cuts out the ellipse that fills the image, a circle for a square one. Within half a pixel of the live edge. A fraction in `<n>` is dropped. |
+| `o_<n>` (opacity) | ✅ | `n` is `0..100` opacity percentage. Wraps `Image.multiply_alpha/2`; adds an opaque alpha band when missing. Decimals are kept. |
 
 ### Overlays
 
@@ -132,6 +132,10 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 ### EXIF orientation
 
 Every source, and every overlay, is turned upright from its EXIF orientation before any transform runs, so sizes, crops and rotations apply to the picture as it is meant to be viewed. The output carries no orientation to apply again. Cloudinary does the same by default; `a_ignore` turns it off.
+
+### Where the source starts
+
+A path segment is a transformation when each of its comma-separated parts is lowercase letters, an underscore and a value, and the source starts at the first segment that is not, as on Cloudinary. A folder such as `my_photos` is therefore read as a transformation and refused, there and here. Put a version before the folder, `v1/my_photos/cat.jpg`, as Cloudinary's SDKs do for every source in a folder. Cloudinary also reads a transformation written after a version, such as `v1/w_100/cat.jpg`; we take everything after a version as the source.
 
 ### Chained transforms
 

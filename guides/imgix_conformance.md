@@ -38,9 +38,9 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `w` | ✅ | Positive integer. |
-| `h` | ✅ | Positive integer. |
-| `dpr` | ⚠️ | imgix accepts up to 5; we cap at 3 (matches what every browser actually requests). |
+| `w` | ✅ | Pixels above 1, or up to 1 a fraction of the image's width: `w=0.5` is half of it and `w=1` all of it, as on imgix. |
+| `h` | ✅ | As `w`, relative to the height. |
+| `dpr` | ⚠️ | Any positive number, such as `1.5`, with the size rounded to whole pixels. imgix accepts up to 5; we cap at 3 (matches what every browser actually requests). |
 | `fit=clip` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `fit=clamp` | ✅ | The `fit=clip` result, centred in the box and filled to it by repeating its edge pixels, as imgix does (`crop` and `bg` do not apply). Matches the live CDN pixel for pixel. |
 | `fit=crop` | ✅ | + `crop=` for position. |

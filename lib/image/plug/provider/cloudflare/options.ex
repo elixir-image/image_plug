@@ -29,6 +29,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Provider.Number
 
   require Logger
 
@@ -249,13 +250,13 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp apply_entry("width", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("width", value) do
+    with {:ok, integer} <- parse_side("width", value) do
       {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, integer)}}
     end
   end
 
   defp apply_entry("height", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("height", value) do
+    with {:ok, integer} <- parse_side("height", value) do
       {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, integer)}}
     end
   end
@@ -277,9 +278,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp apply_entry("dpr", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("dpr", value) do
-      resize = ensure_resize(acc.resize) |> Map.put(:dpr, integer)
-      output = %{acc.output | dpr: integer}
+    with {:ok, dpr} <- parse_density(value) do
+      resize = ensure_resize(acc.resize) |> Map.put(:dpr, dpr)
+      output = %{acc.output | dpr: dpr}
       {:ok, %{acc | resize: resize, output: output}}
     end
   end
@@ -469,6 +470,30 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     Error.new(:invalid_option, "invalid value for Cloudflare option",
       details: %{key: key, value: value}
     )
+  end
+
+  # Cloudflare drops the fraction of a side, before it applies `dpr`.
+  defp parse_side(key, value) when is_binary(value) do
+    case Number.parse(value) do
+      {:ok, number} when number >= 1 -> {:ok, trunc(number)}
+      _ -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp parse_side(key, value) do
+    {:error, invalid(key, value)}
+  end
+
+  # Cloudflare keeps `dpr` between 1 and 3.
+  defp parse_density(value) when is_binary(value) do
+    case Number.parse(value) do
+      {:ok, number} -> {:ok, number |> max(1) |> min(3)}
+      :error -> {:error, invalid("dpr", value)}
+    end
+  end
+
+  defp parse_density(value) do
+    {:error, invalid("dpr", value)}
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do

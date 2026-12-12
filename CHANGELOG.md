@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* `Image.Plug.Pipeline.Ops.Resize` takes sides relative to the image (`{:relative, fraction, :nearest | :down}`), a side as a ratio of the other, and a decimal `:dpr`.
+
 * `Ops.Format` gains the `:source` type, `Image.Plug.Pipeline.Encoder` gains `source_format/1`, and `Image.Plug.Capabilities` gains `gif_write?/0`.
 
 * `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:margin`, `:anchor`, `:min_base`, `repeat: :grid`, any-angle `:rotate`, and fractional sizes and offsets resolved against the base.
@@ -39,6 +41,12 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* Cloudinary transformations with a decimal point, such as `dpr_2.0` or `w_0.5`, are read; they gave a 404. Folders such as `2024_trip` or `Photos_1` are part of the source, as on Cloudinary, and no longer refused.
+
+* `dpr` may be a decimal such as `1.5` in every provider; it was refused, or a 404 on Cloudinary. Cloudflare's is kept between 1 and 3.
+
+* Relative sizes such as imgix `w=0.5`, ImageKit `w-0.5` and Cloudinary `w_0.5` give the sizes the live CDNs do, as do decimal Cloudinary `a_`, `r_`, `bo_`, `o_`, `q_` and `c_crop` offsets.
 
 * imgix, Cloudinary and ImageKit URLs with no transforms, and imgix `?auto=format` alone, keep transparency and the right format; they were always an opaque JPEG.
 

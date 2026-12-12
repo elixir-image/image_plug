@@ -43,7 +43,7 @@ defmodule Image.Plug.Pipeline.Ops.Format do
           quality: 1..100,
           metadata: metadata(),
           anim?: boolean(),
-          dpr: pos_integer(),
+          dpr: number(),
           compression: compression(),
           scq_quality: nil | 1..100,
           lossy: nil | boolean(),

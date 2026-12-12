@@ -34,6 +34,22 @@ defmodule Image.Plug.Integration.CloudinaryTest do
     assert Image.height(decoded) == 150
   end
 
+  test "a transformation with a decimal point is served", %{base_url: base_url} do
+    for {options, size} <- [
+          {"dpr_2.0,w_100", {200, 219}},
+          {"dpr_1.5,w_100", {150, 164}},
+          {"w_0.5", {150, 164}},
+          {"w_0.5,h_0.25,c_crop,x_0.1,y_0.1", {150, 82}}
+        ] do
+      {:ok, response} =
+        request("/demo/image/upload/#{options}/portrait.jpg", base_url: base_url)
+
+      assert {options, response.status} == {options, 200}
+      {:ok, decoded} = Image.from_binary(response.body)
+      assert {options, {Image.width(decoded), Image.height(decoded)}} == {options, size}
+    end
+  end
+
   test "f_auto respects Accept header", %{base_url: base_url} do
     {:ok, response} =
       request("/demo/image/upload/f_auto/portrait.jpg",

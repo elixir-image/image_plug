@@ -12,6 +12,14 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   pixel count from request hints; if no hint is available it falls back
   to the source width.
 
+  A side is in pixels, or `{:relative, fraction, rounding}`: that fraction
+  of the same side of the image being resized, so `{:relative, 0.5,
+  :nearest}` halves it and `{:relative, 1, :nearest}` keeps it. `:nearest`
+  rounds once, after the density is applied. `:down` rounds down to whole
+  pixels before that, as Cloudinary does. `{:ratio, number}` is that many
+  times the other side, which may be relative. `:dpr` multiplies both sides and
+  need not be whole.
+
   `:outside` scales the image, keeping its aspect ratio, to the smallest
   size that covers the box, cropping nothing. `:extract` cuts the box
   out of the image without resizing it; a dimension it is not given is
@@ -49,7 +57,9 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
     being resized.
 
   * `{:crop_offset, x, y}` — with its top-left corner at a point in the
-    pixels of the resized image, before cropping.
+    pixels of the resized image, before cropping. For `:extract`, which
+    does not resize, each coordinate may also be `{:relative, fraction}`
+    of the image.
 
   * `{:crop_center, x, y}` — centred on a point in the pixels of the
     resized image, before cropping.
@@ -89,16 +99,23 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           | {:xy, float(), float()}
           | {:focal, float(), float()}
           | {:pixel, non_neg_integer(), non_neg_integer()}
-          | {:crop_offset, non_neg_integer(), non_neg_integer()}
+          | {:crop_offset, offset(), offset()}
           | {:crop_center, non_neg_integer(), non_neg_integer()}
 
+  @type offset :: non_neg_integer() | {:relative, number()}
+
+  @type side ::
+          number()
+          | {:relative, fraction :: number(), :nearest | :down}
+          | {:ratio, number()}
+
   @type t :: %__MODULE__{
-          width: nil | :auto | pos_integer(),
-          height: nil | pos_integer(),
+          width: nil | :auto | side(),
+          height: nil | side(),
           fit: fit(),
           gravity: gravity(),
           upscale?: boolean(),
-          dpr: pos_integer(),
+          dpr: number(),
           face_zoom: float(),
           size_pct: nil | number(),
           background: nil | :transparent | String.t(),

@@ -25,8 +25,13 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
   * `<source>` — the public id (with extension); for `delivery=fetch`
     it's a percent-encoded HTTPS URL.
 
-  A version, `v` and digits before the source, only tells Cloudinary's
-  caches apart, so it is dropped.
+  As on Cloudinary, a segment is a transform stage when each of its
+  comma-separated parts is lowercase letters, an underscore and a value,
+  and the source starts at the first segment that is not. A folder named
+  like that, such as `my_photos`, is therefore read as a transform, and
+  refused. Put a version before it: `v1/my_photos/cat.jpg`. Everything
+  after a version is the source, and the version itself is dropped, since
+  it only tells Cloudinary's caches apart.
 
   Unlike imgix and Cloudflare, Cloudinary embeds account + delivery
   segments in the path, so the recogniser strips them before reaching
@@ -38,6 +43,9 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
 
   @signature_segment_re ~r/\As--[A-Za-z0-9_-]+--\z/
   @version_segment_re ~r/\Av\d+\z/
+
+  # One parameter of a transform stage, or the definition of a variable.
+  @parameter_re ~r/\A(?:[a-z]+|\$[a-zA-Z][a-zA-Z0-9]*)_./
 
   @typedoc """
   The recognised URL shape.
@@ -219,45 +227,21 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
     end
   end
 
-  # The last segment is always the source. Everything before it is a
-  # transform stage IF it contains a Cloudinary transform marker (an
-  # underscore between letters/digits, like `w_200`); otherwise we
-  # treat it as part of the source path (folders).
+  # The last segment is always the source, even when it reads as a
+  # transform stage. The stages before it run up to the first segment that
+  # is not one.
   defp split_transforms_and_source(segments) do
-    {transforms, sources} =
-      Enum.split_while(segments, &looks_like_transform_stage?(URI.decode(&1)))
-
-    case sources do
-      [] ->
-        # Edge case: every segment looked like a transform stage. Last
-        # one is actually the source (cloudinary public-id with no
-        # extension, rare).
-        case transforms do
-          [] -> {[], []}
-          _ -> {Enum.drop(transforms, -1), [List.last(transforms)]}
-        end
-
-      _ ->
-        {transforms, sources}
-    end
+    {candidates, last} = Enum.split(segments, -1)
+    {transforms, folders} = Enum.split_while(candidates, &transform_stage?(URI.decode(&1)))
+    {transforms, folders ++ last}
   end
 
-  defp looks_like_transform_stage?(segment) do
-    # A transform stage is a comma-separated list of <prefix>_<value>
-    # pairs. The simplest heuristic: contains a `_`, no `.` (extensions
-    # only appear on the source), and every comma-split chunk has a
-    # `_` in it.
-    cond do
-      String.contains?(segment, ".") ->
-        false
-
-      not String.contains?(segment, "_") ->
-        false
-
-      true ->
-        segment
-        |> String.split(",", trim: true)
-        |> Enum.all?(fn chunk -> String.contains?(chunk, "_") end)
+  # Measured on the live CDN on 2026-12-12: `w_1.2` and `zz_1` are read as
+  # transforms, and `W_100`, `2024_trip`, `w_` and `w_100,foo` as folders.
+  defp transform_stage?(segment) do
+    case String.split(segment, ",", trim: true) do
+      [] -> false
+      parameters -> Enum.all?(parameters, &Regex.match?(@parameter_re, &1))
     end
   end
 

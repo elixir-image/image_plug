@@ -48,6 +48,31 @@ defmodule Image.Plug.Provider.Cloudinary.URLTest do
       assert parsed.source.ref == "/photos/2026/sample.jpg"
     end
 
+    # Each split is what the live CDN does with the same path.
+    test "a segment is a transformation when each part is letters, an underscore and a value" do
+      for {path, options, ref} <- [
+            {"dpr_2.0,w_100/cat.jpg", "dpr_2.0,w_100", "/cat.jpg"},
+            {"w_0.5/h_0.5/cat.jpg", "w_0.5/h_0.5", "/cat.jpg"},
+            {"dpr_2.0,w_100/v1234/a/cat.jpg", "dpr_2.0,w_100", "/a/cat.jpg"},
+            {"w_100,/cat.jpg", "w_100,", "/cat.jpg"},
+            {"my_photos/cat.jpg", "my_photos", "/cat.jpg"},
+            {"v1/my_photos/cat.jpg", "", "/my_photos/cat.jpg"},
+            {"2024_trip/cat.jpg", "", "/2024_trip/cat.jpg"},
+            {"W_100/cat.jpg", "", "/W_100/cat.jpg"},
+            {"w_/cat.jpg", "", "/w_/cat.jpg"},
+            {"_w/cat.jpg", "", "/_w/cat.jpg"},
+            {"w_100,foo/cat.jpg", "", "/w_100,foo/cat.jpg"},
+            {"ab1_5/cat.jpg", "", "/ab1_5/cat.jpg"},
+            {"w_100/My_Photos/w_50/cat.jpg", "w_100", "/My_Photos/w_50/cat.jpg"},
+            {"w_100/w_50", "w_100", "/w_50"},
+            {"w_100.jpg", "", "/w_100.jpg"}
+          ] do
+        conn = Plug.Test.conn(:get, "/demo/image/upload/" <> path)
+        assert {:ok, parsed} = URL.parse(conn, [])
+        assert {path, parsed.options, parsed.source.ref} == {path, options, ref}
+      end
+    end
+
     test "a version before the source is dropped, and a folder named like one is not" do
       for {path, ref} <- [
             {"/demo/image/upload/v1234/a/cat.jpg", "/a/cat.jpg"},

@@ -38,6 +38,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Provider.Number
 
   require Logger
 
@@ -269,13 +270,19 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_aspect_ratio(%{aspect_ratio: {w_part, h_part}, resize: resize} = acc) do
     case resize do
-      %Ops.Resize{width: w, height: nil} when is_integer(w) ->
+      %Ops.Resize{width: w, height: nil} when is_number(w) ->
         derived = max(round(w * h_part / w_part), 1)
         %{acc | resize: %{resize | height: derived}}
 
-      %Ops.Resize{width: nil, height: h} when is_integer(h) ->
+      %Ops.Resize{width: nil, height: h} when is_number(h) ->
         derived = max(round(h * w_part / h_part), 1)
         %{acc | resize: %{resize | width: derived}}
+
+      %Ops.Resize{width: {:relative, _, _}, height: nil} ->
+        %{acc | resize: %{resize | height: {:ratio, h_part / w_part}}}
+
+      %Ops.Resize{width: nil, height: {:relative, _, _}} ->
+        %{acc | resize: %{resize | width: {:ratio, w_part / h_part}}}
 
       _ ->
         acc
@@ -434,6 +441,22 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp unsupported(key, message) do
     Error.new(:unsupported_option, message, details: %{key: key})
+  end
+
+  # A side below 1 is a fraction of the image's.
+  defp parse_side(key, value) when is_binary(value) do
+    case Number.parse(value) do
+      {:ok, number} when number >= 1 -> {:ok, number}
+      {:ok, number} when number > 0 -> {:ok, {:relative, number, :nearest}}
+      _ -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp parse_density(value) when is_binary(value) do
+    case Number.parse(value) do
+      {:ok, number} when number > 0 -> {:ok, min(number, 3)}
+      _ -> {:error, invalid("dpr", value)}
+    end
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
@@ -643,14 +666,14 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # Sizing -----------------------------------------------------------
 
   defp apply_entry("w", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("w", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, integer)}}
+    with {:ok, side} <- parse_side("w", value) do
+      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, side)}}
     end
   end
 
   defp apply_entry("h", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("h", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, integer)}}
+    with {:ok, side} <- parse_side("h", value) do
+      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, side)}}
     end
   end
 
@@ -686,10 +709,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp apply_entry("dpr", value, acc, _strict?) do
-    with {:ok, integer} <- parse_pos_integer("dpr", value) do
-      capped = min(integer, 3)
-      resize = ensure_resize(acc.resize) |> Map.put(:dpr, capped)
-      {:ok, %{acc | resize: resize, output: %{acc.output | dpr: capped}}}
+    with {:ok, dpr} <- parse_density(value) do
+      resize = ensure_resize(acc.resize) |> Map.put(:dpr, dpr)
+      {:ok, %{acc | resize: resize, output: %{acc.output | dpr: dpr}}}
     end
   end
 

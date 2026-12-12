@@ -159,7 +159,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp fit_within?(%Ops.Resize{fit: :contain, size_pct: nil, width: width, height: height}) do
-    is_integer(width) and is_integer(height)
+    not is_nil(width) and not is_nil(height) and width != :auto
   end
 
   defp fit_within?(_resize) do
@@ -184,7 +184,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # ---------- Resize ----------
 
   defp apply_op(%Ops.Resize{} = resize, image, _options) do
-    do_resize(resize, image)
+    resize
+    |> in_pixels(image)
+    |> do_resize(image)
   end
 
   # ---------- Rotate / Flip ----------
@@ -1243,6 +1245,66 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # A resize with its relative sides and offsets in the pixels of the image.
+  defp in_pixels(%Ops.Resize{} = resize, image) do
+    width = Image.width(image)
+    height = Image.height(image)
+    target_width = side_in_pixels(resize.width, width)
+    target_height = side_in_pixels(resize.height, height)
+
+    %{
+      resize
+      | width: ratio_in_pixels(target_width, target_height),
+        height: ratio_in_pixels(target_height, target_width),
+        gravity: gravity_in_pixels(resize.gravity, width, height)
+    }
+  end
+
+  defp ratio_in_pixels({:ratio, ratio}, other_side) when is_number(other_side) do
+    other_side * ratio
+  end
+
+  # A ratio to a side that is not given says nothing.
+  defp ratio_in_pixels({:ratio, _ratio}, _other_side) do
+    nil
+  end
+
+  defp ratio_in_pixels(side, _other_side) do
+    side
+  end
+
+  defp side_in_pixels({:relative, fraction, :nearest}, source) do
+    source * fraction
+  end
+
+  # The product is rounded first so that 0.29 of 100 is 29 and not 28.999….
+  defp side_in_pixels({:relative, fraction, :down}, source) do
+    (source * fraction * 1.0)
+    |> Float.round(6)
+    |> trunc()
+    |> max(1)
+  end
+
+  defp side_in_pixels(side, _source) do
+    side
+  end
+
+  defp gravity_in_pixels({:crop_offset, x, y}, width, height) do
+    {:crop_offset, offset_in_pixels(x, width), offset_in_pixels(y, height)}
+  end
+
+  defp gravity_in_pixels(gravity, _width, _height) do
+    gravity
+  end
+
+  defp offset_in_pixels({:relative, fraction}, source) do
+    round(source * fraction)
+  end
+
+  defp offset_in_pixels(offset, _source) do
+    offset
+  end
+
   # `size_pct` — resize by a percentage of the source dimensions.
   # Maps to IIIF's `pct:N` size form. Computes the target pixel
   # dimensions from the source size at apply time, then delegates
@@ -1425,8 +1487,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp scaled_side(nil, _source, _dpr), do: nil
-  defp scaled_side(:auto, source, dpr), do: source * dpr
-  defp scaled_side(side, _source, dpr) when is_integer(side), do: side * dpr
+  defp scaled_side(:auto, source, dpr), do: whole_side(source * dpr)
+  defp scaled_side(side, _source, dpr) when is_number(side), do: whole_side(side * dpr)
+
+  defp whole_side(side) do
+    max(round(side), 1)
+  end
 
   defp infer_from(other_dim, source_other_dim, source_dim, :nearest) do
     max(round(source_dim * other_dim / source_other_dim), 1)
@@ -1705,6 +1771,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp projected_dimensions(%Ops.Resize{width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
+    resize = in_pixels(resize, image)
     target = resolve_dimensions(resize, image)
     resized_dimensions(resize, {Image.width(image), Image.height(image)}, target)
   end
@@ -1788,7 +1855,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # The target box, scaled down until it fits within the source, when
   # both of its dimensions were given.
   defp aspect_box(%Ops.Resize{width: width, height: height}, {source_w, source_h}, target)
-       when is_integer(width) and is_integer(height) do
+       when is_number(width) and is_number(height) do
     {target_w, target_h} = target
     scale = Enum.min([1.0, source_w / target_w, source_h / target_h])
 
@@ -1814,15 +1881,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # A dimension `:extract` is not given is the image's own.
   defp extract_box(%Ops.Resize{width: width, height: height, dpr: dpr}, source_w, source_h) do
     box_width =
-      if is_integer(width) do
-        width * dpr
+      if is_number(width) do
+        whole_side(width * dpr)
       else
         source_w
       end
 
     box_height =
-      if is_integer(height) do
-        height * dpr
+      if is_number(height) do
+        whole_side(height * dpr)
       else
         source_h
       end

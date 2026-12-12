@@ -44,9 +44,9 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `w-<n>` | ✅ | Positive integer. |
-| `h-<n>` | ✅ | Positive integer. |
-| `dpr-<n>` | ⚠️ | ImageKit accepts up to `auto`; we cap at 3. |
+| `w-<n>` | ✅ | Pixels from 1, or below 1 a fraction of the image's width: `w-0.5` is half of it, as on ImageKit. |
+| `h-<n>` | ✅ | As `w-`, relative to the height. |
+| `dpr-<n>` | ⚠️ | Any positive number, such as `1.5`, with the size rounded to whole pixels. ImageKit accepts up to 5; we cap at 3. `dpr-auto` is not supported. |
 | `c-maintain_ratio` | ✅ | The default when no `c-` is given. Maps to `Resize{fit: :cover}`: exactly the requested size, the excess cropped. |
 | `c-force` | ✅ | Maps to `Resize{fit: :squeeze}`. |
 | `c-at_max` | ✅ | Maps to `Resize{fit: :scale_down}`: within the requested size, never enlarged. |
