@@ -71,14 +71,12 @@ defmodule Image.Plug.SourceResolver.File do
   # Bytes read to identify the source format before libvips opens it.
   @sniff_bytes 4096
 
-  @failure_modes [:none, :truncated, :error, :warning]
-
   @impl Image.Plug.SourceResolver
   def load(%Source{kind: :path, ref: ref} = _source, options) when is_binary(ref) do
     allowed_formats = Keyword.get(options, :allowed_formats, SourceFormat.default_formats())
 
     with {:ok, absolute_path, %{mtime: mtime, size: size}} <- locate(ref, options),
-         {:ok, fail_on} <- fetch_fail_on(options),
+         {:ok, fail_on} <- SourceFormat.fail_on(options),
          {:ok, image} <- open(absolute_path, fail_on),
          {:ok, format} <- SourceFormat.loaded(image),
          :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
@@ -159,21 +157,6 @@ defmodule Image.Plug.SourceResolver.File do
      Error.new(:invalid_option, "SourceResolver.File only handles :path and :hosted sources",
        details: %{got_kind: kind}
      )}
-  end
-
-  defp fetch_fail_on(options) do
-    fail_on = Keyword.get(options, :fail_on, :truncated)
-
-    if fail_on in @failure_modes do
-      {:ok, fail_on}
-    else
-      {:error,
-       Error.new(
-         :invalid_option,
-         "SourceResolver.File :fail_on must be :none, :truncated, :error or :warning",
-         details: %{fail_on: fail_on}
-       )}
-    end
   end
 
   defp fetch_root(options) do

@@ -89,8 +89,8 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `e_grayscale` / `e_greyscale` | ✅ | Approximated as `Adjust{saturation: 0}`. |
 | `e_sepia` / `e_sepia:<n>` | ✅ | `<n>` is `0..100` strength percentage (default `100`). Wraps `Image.sepia/2`. |
 | `e_vignette` / `e_vignette:<n>` | ✅ | `0..100`, default 20; a number outside is the nearest end. Fades the image to transparency (white in a JPEG) along an ellipse inset by a tenth of each side, with a Gaussian edge of sigma `n / 2`, within about a level of the live CDN from `20` up. Cloudinary also makes what was already transparent show its hidden colour; we keep it transparent. |
-| `e_pixelate` / `e_pixelate:<n>` | ✅ | `<n>` is the block size in pixels (default `5`). Wraps `Image.pixelate/2`. |
-| `e_pixelate_faces` / `e_pixelate_faces:<n>` | ⚠️ | Detects faces and pixelates only those regions when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded. Without `:image_vision`, the op silently no-ops (request still succeeds, image returned unchanged). `<n>` is the block size in pixels (default `5`). |
+| `e_pixelate` / `e_pixelate:<n>` | ✅ | `<n>` is the block size in pixels, up to `200` and multiplied by `dpr_`, as on the live CDN. `0` and below do nothing. Without a value a block is a tenth of the square root of the image's area, and at least `10`. Wraps `Image.pixelate/2`. |
+| `e_pixelate_faces` / `e_pixelate_faces:<n>` | ⚠️ | Detects faces and pixelates only those regions when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded. Without `:image_vision`, the op silently no-ops (request still succeeds, image returned unchanged). `<n>` is as for `e_pixelate`, and without a value the blocks of each face are sized from its own box. |
 | `e_cartoonify` / `e_cartoonify:<level_count>` | ✅ | `level_count` is `2..256` (default `5`). Approximated via `Image.posterize/2`; Cloudinary's edge-detect overlay isn't modelled. |
 | `e_replace_color:<to>[:<tolerance>[:<from>]]` | ⚠️ | Paints the pixels near `<from>` one flat colour. Cloudinary keeps their shading and shifts every pixel of a similar hue, so the results differ. Wraps `Image.replace_color/2`. Defaults: `<from>` = `:auto` (top-left 10×10 average), `<tolerance>` = 50. Colours accept hex (`ffffff`), `rgb:RRGGBB` form, and CSS names. |
 | `e_fade` / `e_fade:<n>` | ✅ | `<n>` is the fade length as a `0..100` percentage of the bottom edge (default `20`). Wraps `Image.fade/2` with `edges: [:bottom]`. Cloudinary's directional flavours (`e_fade_top` etc.) aren't modelled. |
@@ -160,7 +160,7 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 | URL forms | High | Upload, fetch, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c_`/`g_`/`x_`/`y_`) | High | `c_imagga_*` and `g_auto:*` approximated. |
 | Output format (`f_`, `q_`, `dpr_`) | High | `q_auto` doesn't auto-tune; `dpr_` capped at 3. |
-| Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects plus `e_replace_color` work, and `e_vignette` matches the live CDN; pixelate/cartoonify/fade/improve still deferred to `Image` upstream. |
+| Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects plus `e_replace_color` work, and `e_vignette` matches the live CDN; cartoonify/fade/improve still deferred to `Image` upstream. |
 | Geometry (`a_`/`bo_`) | Medium | `a_` takes any angle; `a_ignore` keeps the stored orientation; the compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`) and `r_` and `o_` not implemented. |
 | Overlays (`l_`) | Partial | Base layer form only. |
 | Colour-space (`cs_`) | High | Named colorspaces (`srgb`, `tinysrgb`, `cmyk`, `no_cmyk`) supported; arbitrary ICC profiles deferred. |

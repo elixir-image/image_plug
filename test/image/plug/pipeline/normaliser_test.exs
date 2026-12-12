@@ -193,6 +193,18 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
                Normaliser.normalise(%Pipeline{ops: [something]})
     end
 
+    test "drops a pixelation into blocks of a pixel, and keeps one sized from the image" do
+      for module <- [Ops.Pixelate, Ops.PixelateFaces] do
+        for scale <- [1, 1.0, 100.0] do
+          op = struct!(module, scale: scale)
+          assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(%Pipeline{ops: [op]})
+        end
+
+        op = struct!(module, scale: {:auto, 1})
+        assert {:ok, %Pipeline{ops: [^op]}} = Normaliser.normalise(%Pipeline{ops: [op]})
+      end
+    end
+
     test "drops Sharpen{sigma: 0}" do
       pipeline = Pipeline.new() |> Pipeline.append(%Ops.Sharpen{sigma: 0})
 

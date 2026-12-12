@@ -45,6 +45,8 @@ A request to `/img/cdn-cgi/image/width=600/cat.jpg` reads `/var/lib/image-upload
 
 * `:allowed_formats` — the source formats that will be decoded: a list of `Image.Plug.SourceFormat` format atoms, or `:any`. The default is JPEG, PNG, WebP, AVIF, HEIF and GIF. The format is identified from the file's bytes, not its extension, so an SVG or PDF named `photo.jpg` is still refused, with `:unsupported_source_format` (415). Overlay sources (`draw=` and the equivalents) go through the same check, so add `:svg` here if you composite SVG watermarks.
 
+* `:fail_on` — how damaged a source may be before it is refused with a 415, as for `Image.open/2`. The default, `:truncated`, refuses a JPEG, PNG or GIF that is cut short. With `:none` it is served with the missing part blank.
+
 ### Serving only part of the root
 
 When the root holds files that must never be served, such as visitor form uploads beside the public media, list what may be served. With uploads laid out as `<site>/media/...` and `<site>/forms/...`:
@@ -109,6 +111,8 @@ A request to `/img/cdn-cgi/image/width=600/https%3A%2F%2Fassets.example.com%2Fca
 * `:allowed_formats` — as for the file resolver: the source formats that will be decoded, defaulting to JPEG, PNG, WebP, AVIF, HEIF and GIF. The body streams straight into libvips, so the format is checked against the loader libvips picked, after the header is read and before any pixels are decoded.
 
 * `:timeout` — milliseconds to wait for a connection, for the response, and for each chunk of the body. Defaults to `5_000`. An upstream that takes longer, or that answers with an error, is a 502 (`:source_fetch_error`) without another try. The plug's `:request_timeout` bounds the whole load.
+
+* `:fail_on` — as for the file resolver.
 
 The HTTP resolver depends on `:req` (a transitive dep of `image`); add it to your application's deps if it is not already present.
 

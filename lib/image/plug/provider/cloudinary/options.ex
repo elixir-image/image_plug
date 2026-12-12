@@ -46,6 +46,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   require Logger
 
+  # The largest block of `e_pixelate:<n>`, in pixels (measured on the live
+  # CDN, 2026-12-12).
+  @largest_block 200
+
   # Cloudinary `c_` modes → canonical fit. `c_crop` cuts the region out
   # of the original without resizing (`:extract`); `c_lfill` fills the
   # box but never enlarges (`:crop`).
@@ -396,8 +400,27 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     %{background | order: :last}
   end
 
+  defp finish_op(%module{scale: scale} = op, _resize, _radius, dpr)
+       when module in [Ops.Pixelate, Ops.PixelateFaces] do
+    %{op | scale: scale_blocks(scale, dpr)}
+  end
+
   defp finish_op(op, _resize, _radius, _dpr) do
     op
+  end
+
+  # The density enlarges the blocks with the image, up to
+  # `@largest_block` for a size the URL gives.
+  defp scale_blocks({:auto, ratio}, dpr) do
+    {:auto, ratio * dpr}
+  end
+
+  defp scale_blocks(:none, _dpr) do
+    1.0
+  end
+
+  defp scale_blocks(block, dpr) do
+    1 / min(block * dpr, @largest_block)
   end
 
   # The two sides of an axis are scaled together, and an odd pixel goes to
@@ -600,6 +623,20 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     case Number.parse_integer(value) do
       {integer, ""} when integer > 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
+    end
+  end
+
+  # The block size of a pixelation, which `scale_blocks/2` turns into a
+  # scale. Zero and below leave the image as it is.
+  defp block_scale(_key, "") do
+    {:ok, {:auto, 1}}
+  end
+
+  defp block_scale(key, value) do
+    case Number.parse_integer(value) do
+      {block, ""} when block > 0 -> {:ok, block}
+      {_none, ""} -> {:ok, :none}
+      _other -> {:error, invalid(key, value)}
     end
   end
 
@@ -1081,27 +1118,24 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  # `e_pixelate[:N]` — N is the block size in pixels. Default
-  # block size 5 when no value is given.
-  defp apply_effect("pixelate", "", acc), do: apply_effect("pixelate", "5", acc)
-
+  # `e_pixelate[:N]` — N is the block size in pixels. Without a value
+  # the blocks are sized from the image. `finish_op/4` applies the
+  # density and the largest block.
   defp apply_effect("pixelate", value, acc) do
-    with {:ok, block_size} <- parse_pos_integer("e_pixelate", value) do
-      op = %Ops.Pixelate{scale: 1.0 / block_size}
+    with {:ok, scale} <- block_scale("e_pixelate", value) do
+      op = %Ops.Pixelate{scale: scale}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 
-  # `e_pixelate_faces[:N]` — same block-size convention as
+  # `e_pixelate_faces[:N]` — the same block sizes as
   # `e_pixelate`, but only the regions occupied by detected
   # faces are pixelated. Requires the optional `:image_vision`
   # dependency at runtime; without it the interpreter
   # silently no-ops (returns the source image unchanged).
-  defp apply_effect("pixelate_faces", "", acc), do: apply_effect("pixelate_faces", "5", acc)
-
   defp apply_effect("pixelate_faces", value, acc) do
-    with {:ok, block_size} <- parse_pos_integer("e_pixelate_faces", value) do
-      op = %Ops.PixelateFaces{scale: 1.0 / block_size}
+    with {:ok, scale} <- block_scale("e_pixelate_faces", value) do
+      op = %Ops.PixelateFaces{scale: scale}
       {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end

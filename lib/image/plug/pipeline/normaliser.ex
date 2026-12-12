@@ -352,7 +352,8 @@ defmodule Image.Plug.Pipeline.Normaliser do
   defp noop?(%Ops.Sepia{strength: s}) when s in [0, +0.0], do: true
   defp noop?(%Ops.Opacity{factor: 1.0}), do: true
   defp noop?(%Ops.Posterize{levels: 256}), do: true
-  defp noop?(%Ops.Pixelate{scale: s}) when s >= 1.0, do: true
+  defp noop?(%Ops.Pixelate{scale: s}) when is_number(s) and s >= 1.0, do: true
+  defp noop?(%Ops.PixelateFaces{scale: s}) when is_number(s) and s >= 1.0, do: true
 
   defp noop?(%Ops.Trim{mode: :explicit, top: 0, right: 0, bottom: 0, left: 0}), do: true
 

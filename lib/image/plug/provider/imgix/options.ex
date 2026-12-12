@@ -47,6 +47,11 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @signing_keys ~w(s expires)
   @ignored_keys ~w(ixlib ixid)
 
+  # The blocks of `px`, in pixels. imgix reads a larger size as the
+  # largest (measured on the live CDN, 2026-12-12).
+  @largest_block 100
+  @smallest_block 0.01
+
   # The other names imgix has for the parameters implemented here, from
   # https://github.com/imgix/imgix-url-params. The short names without a
   # hyphen that `Watermark` reads itself are not repeated.
@@ -295,7 +300,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
       find_one(acc.appended, Ops.Sepia),
       find_one(acc.appended, Ops.Tint),
       find_one(acc.appended, Ops.Posterize),
-      find_one(acc.appended, Ops.Pixelate),
+      scaled_pixelate(acc),
       find_one(acc.appended, Ops.Sharpen),
       find_one(acc.appended, Ops.Blur),
       find_one(acc.appended, Ops.Vignette),
@@ -315,6 +320,25 @@ defmodule Image.Plug.Provider.Imgix.Options do
       %Ops.Border{} = border -> Ops.Border.scale(border, acc.output.dpr)
       nil -> nil
     end
+  end
+
+  # `dpr` enlarges the blocks with the image.
+  defp scaled_pixelate(acc) do
+    case find_one(acc.appended, Ops.Pixelate) do
+      %Ops.Pixelate{scale: scale} = pixelate -> %{pixelate | scale: scale / acc.output.dpr}
+      nil -> nil
+    end
+  end
+
+  # A block of nothing stays too small to see at any `dpr`.
+  defp block_size(block) when block > 0 do
+    block
+    |> max(@smallest_block)
+    |> min(@largest_block)
+  end
+
+  defp block_size(_none) do
+    @smallest_block
   end
 
   defp find_one(appended, module) do
@@ -823,16 +847,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  # imgix `px=N` is the pixelate block size in pixels (1..100).
-  # `Image.pixelate/2` takes a `scale` factor (smaller = chunkier
-  # blocks); we convert via `scale = 1 / N`.
+  # imgix `px=N` is the pixelate block size in pixels, to a decimal. A
+  # size over 100 is read as 100, and one of 1 or less leaves the image
+  # as it is, unless `dpr` enlarges it: see `scaled_pixelate/1`.
   defp apply_entry("px", value, acc, _strict?) do
-    case parse_int_in_range_value(value, 1..100) do
-      {:ok, n} ->
-        op = %Ops.Pixelate{scale: 1.0 / n}
+    case Number.parse_float(value) do
+      {block, ""} ->
+        op = %Ops.Pixelate{scale: 1 / block_size(block)}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
 
-      :error ->
+      _other ->
         {:error, invalid("px", value)}
     end
   end

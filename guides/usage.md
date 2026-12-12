@@ -198,6 +198,8 @@ Streams from `http(s)://` URLs via `Image.from_req_stream_with_response/2`. Requ
 
 * `:timeout` — milliseconds to wait for a connection, for the response and between chunks (default 5000). An upstream that takes longer, or that answers with an error, is a 502 at once, without retries.
 
+* `:fail_on` — as for the file resolver.
+
 * The `etag_seed` is the URL with the upstream `ETag`, or with `Last-Modified` when there is no `ETag`, so a changed upstream image gets a new ETag. An upstream that sends neither is identified by its URL alone.
 
 ### `Image.Plug.SourceResolver.Composite`

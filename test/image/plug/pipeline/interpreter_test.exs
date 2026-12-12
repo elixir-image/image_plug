@@ -9,6 +9,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   @fixture Path.expand("../../../fixtures/images/sample.jpg", __DIR__)
   @portrait Path.expand("../../../fixtures/images/portrait.jpg", __DIR__)
+  @landscape Path.expand("../../../fixtures/images/landscape.jpg", __DIR__)
 
   setup do
     {:ok, image} = Image.open(@fixture)
@@ -1244,6 +1245,11 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.get_pixel!(pixelated, 100, 150) == Image.get_pixel!(image, 100, 150)
       assert face?(image)
       refute face?(pixelated)
+
+      automatic =
+        render_with(Image.Plug.Provider.Cloudinary.Options, "e_pixelate_faces", image)
+
+      refute face?(automatic)
     end
   end
 
@@ -1381,6 +1387,35 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       blur = %Ops.Blur{sigma: 5.0, mask: :full, edges: :mirror, light: :linear}
       {:ok, flat} = blurred(blur, rgba)
       assert Image.get_pixel!(flat, 0, 0) == [10, 200, 30, 128]
+    end
+  end
+
+  describe "Pixelate" do
+    test "keeps the size of the image at every block size" do
+      {:ok, image} = Image.open(@landscape, access: :random)
+
+      for scale <- [0.5, 0.3, 0.05, 0.017, 0.001, 1.0e-9, {:auto, 1}, {:auto, 3}] do
+        assert {:ok, pixelated} =
+                 Pipeline.new()
+                 |> Pipeline.append(%Ops.Pixelate{scale: scale})
+                 |> Interpreter.execute(image)
+
+        assert {scale, Image.shape(pixelated)} == {scale, Image.shape(image)}
+      end
+    end
+
+    test "sizes the blocks from the image" do
+      {:ok, image} = Image.open(@landscape, access: :random)
+
+      # 1000x666 gives 12 blocks across, of 83.3 pixels.
+      {:ok, pixelated} =
+        Pipeline.new()
+        |> Pipeline.append(%Ops.Pixelate{scale: {:auto, 1}})
+        |> Interpreter.execute(image)
+
+      row = for x <- 0..999, do: Image.get_pixel!(pixelated, x, 300)
+      blocks = Enum.dedup(row)
+      assert length(blocks) in 11..12
     end
   end
 

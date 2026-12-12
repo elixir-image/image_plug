@@ -180,6 +180,41 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
              HTTP.load(source, allowed_hosts: :any)
   end
 
+  describe "a source that is cut short at the upstream" do
+    test "is refused, unless :fail_on is :none", %{bypass: bypass, port: port} do
+      image = Image.open!(Path.expand("../../../fixtures/images/landscape.jpg", __DIR__))
+
+      for suffix <- [".jpg", ".png", ".gif"] do
+        bytes = Image.write!(image, :memory, suffix: suffix)
+        half = binary_part(bytes, 0, div(byte_size(bytes), 2))
+        Bypass.expect(bypass, "GET", "/cut#{suffix}", &Plug.Conn.resp(&1, 200, half))
+        {:ok, source} = Source.url("http://localhost:#{port}/cut#{suffix}")
+
+        assert {:error, %Error{tag: :unsupported_source_format}} = read(source, [])
+        assert read(source, fail_on: :none) == :ok
+      end
+    end
+
+    defp read(source, options) do
+      with {:ok, image, _meta} <- HTTP.load(source, [allowed_hosts: ["localhost"]] ++ options) do
+        Image.Plug.SourceFormat.ensure_readable(image)
+      end
+    end
+
+    test "rejects an unknown :fail_on without a request", %{port: port} do
+      {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+      assert {:error, %Error{tag: :invalid_option}} = read(source, fail_on: :never)
+    end
+  end
+
+  test "a body that is not an image is not a fetch error", %{bypass: bypass, port: port} do
+    Bypass.expect(bypass, &Plug.Conn.resp(&1, 200, "<html>Not found</html>"))
+    {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
+
+    assert {:error, %Error{tag: :unsupported_source_format}} =
+             HTTP.load(source, allowed_hosts: ["localhost"])
+  end
+
   describe "an upstream that fails" do
     test "is asked once when it answers with an error", %{bypass: bypass, port: port} do
       for status <- [404, 429, 500, 503] do

@@ -678,10 +678,6 @@ defmodule Image.Plug do
     end
   end
 
-  # Closure passed to the interpreter so a `Draw` op can resolve its
-  # nested `%Source{}`s using the same source resolver pipeline as
-  # the base image. Returns `{:ok, %Vix.Vips.Image{}}` or
-  # `{:error, _}`.
   # Loads the overlays before the render takes a slot, so a slow upstream
   # does not hold one. Each is kept with the result of its load, so an
   # overlay that fails matters only if its layer is drawn.

@@ -47,6 +47,13 @@ defmodule Image.Plug.SourceResolver.HTTP do
     `:source_fetch_error` (502) without another try. However slowly the
     body arrives, the plug's `:request_timeout` ends the request.
 
+  * `:fail_on` — how damaged a source may be before it is refused with
+    `:unsupported_source_format` (415), as for
+    `Image.Plug.SourceResolver.File`. Defaults to `:truncated`, which
+    refuses a JPEG, PNG or GIF that is cut short at the upstream. A
+    download that stops part-way is `:source_fetch_error` whatever this
+    is, if the upstream gave the length or used chunks.
+
   ### Limitations
 
   * The upstream `Last-Modified` is used in the seed but is not
@@ -92,6 +99,11 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   @default_timeout 5_000
 
+  # The reasons `Image.from_req_stream_with_response/2` gives when the
+  # request fails. With any other, the body arrived and is not an image
+  # libvips can open.
+  @request_failures [:request_failed, :http_error, :timed_out]
+
   @host_name ~r/\A[A-Za-z0-9._~-]+\z/
 
   # Whitespace and control characters, which `URI.parse/1` lets through.
@@ -105,7 +117,8 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
     with :ok <- ensure_req_loaded(),
          :ok <- ensure_url_allowed(URI.parse(url), Keyword.fetch!(options, :allowed_hosts)),
-         {:ok, image, response} <- open_stream(url, options),
+         {:ok, fail_on} <- SourceFormat.fail_on(options),
+         {:ok, image, response} <- open_stream(url, fail_on, options),
          {:ok, format} <- SourceFormat.loaded(image),
          :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
       meta = %{
@@ -307,19 +320,26 @@ defmodule Image.Plug.SourceResolver.HTTP do
     nil
   end
 
-  defp open_stream(url, options) do
+  defp open_stream(url, fail_on, options) do
     timeout = Keyword.get(options, :timeout, @default_timeout)
+    stream_options = [timeout: timeout, fail_on: fail_on]
 
-    case Image.from_req_stream_with_response(request(url, options), timeout: timeout) do
+    case Image.from_req_stream_with_response(request(url, options), stream_options) do
       {:ok, image, response} ->
         {:ok, image, response}
 
       {:error, %Image.Error{value: %RefusedURLError{error: error}}} ->
         {:error, error}
 
-      {:error, reason} ->
+      {:error, %Image.Error{reason: reason} = error} when reason in @request_failures ->
         {:error,
          Error.new(:source_fetch_error, "failed to fetch source over HTTP",
+           details: %{url: url, reason: inspect(error)}
+         )}
+
+      {:error, reason} ->
+        {:error,
+         Error.new(:unsupported_source_format, "could not decode source image",
            details: %{url: url, reason: inspect(reason)}
          )}
     end

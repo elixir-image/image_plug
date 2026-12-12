@@ -170,6 +170,48 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "effects" do
+    # Measured on res.cloudinary.com, 2026-12-12.
+    test "e_pixelate:<n> is a block of n pixels, up to 200, that grows with dpr_" do
+      for {options, block} <- [
+            {"e_pixelate:20", 20},
+            {"e_pixelate:1", 1},
+            {"e_pixelate:0", 1},
+            {"e_pixelate:-5", 1},
+            {"e_pixelate:200", 200},
+            {"e_pixelate:201", 200},
+            {"e_pixelate:999999999", 200},
+            {"w_300,dpr_2.0,e_pixelate:20", 40},
+            {"e_pixelate:20,dpr_0.5,w_300", 10},
+            {"w_300,dpr_2.0,e_pixelate:150", 200},
+            {"w_300,dpr_2.0,e_pixelate:0", 1}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert %Ops.Pixelate{scale: scale} = List.last(ops)
+        assert {options, round(1 / scale)} == {options, block}
+
+        faces = String.replace(options, "e_pixelate", "e_pixelate_faces")
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(faces)
+        assert %Ops.PixelateFaces{scale: ^scale} = List.last(ops)
+      end
+    end
+
+    test "e_pixelate without a value sizes the blocks from the image" do
+      for {options, ratio} <- [{"e_pixelate", 1}, {"w_300,dpr_2.0,e_pixelate", 2}] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert %Ops.Pixelate{scale: {:auto, scale}} = List.last(ops)
+        assert scale == ratio
+      end
+
+      assert {:ok, %Pipeline{ops: [%Ops.PixelateFaces{scale: {:auto, _ratio}}]}} =
+               Options.parse("e_pixelate_faces")
+    end
+
+    test "e_pixelate refuses a value that is not a whole number" do
+      for value <- ["2.5", "abc", "20px"], effect <- ["e_pixelate", "e_pixelate_faces"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("#{effect}:#{value}")
+      end
+    end
+
     # Measured on res.cloudinary.com, 2026-12-12: a true gaussian of sigma
     # n / 100, over encoded values with the edge pixels repeated. 0 and 1
     # do nothing and anything over 2000 is 2000.

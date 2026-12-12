@@ -93,6 +93,9 @@ defmodule Image.Plug.SourceFormat do
   @typedoc "An allow-list: a list of formats, or `:any` for every format."
   @type allow_list :: [format()] | :any
 
+  # The values of `:fail_on` that `Image.open/2` takes.
+  @failure_modes [:none, :truncated, :error, :warning]
+
   @doc """
   Returns the default allow-list of source formats.
 
@@ -200,6 +203,24 @@ defmodule Image.Plug.SourceFormat do
 
       _other ->
         {:error, Error.new(:unsupported_source_format, "the source image carries no loader name")}
+    end
+  end
+
+  @doc false
+  # The `:fail_on` of a resolver's options, for `Image.open/2`.
+  @spec fail_on(keyword()) :: {:ok, atom()} | {:error, Error.t()}
+  def fail_on(options) do
+    fail_on = Keyword.get(options, :fail_on, :truncated)
+
+    if fail_on in @failure_modes do
+      {:ok, fail_on}
+    else
+      {:error,
+       Error.new(
+         :invalid_option,
+         "the resolver's :fail_on must be :none, :truncated, :error or :warning",
+         details: %{fail_on: fail_on}
+       )}
     end
   end
 

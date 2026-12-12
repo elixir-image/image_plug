@@ -433,10 +433,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Pixelate ----------
 
-  defp apply_op(%Ops.Pixelate{scale: scale}, image, _options) when scale >= 1.0,
-    do: {:ok, image}
-
   defp apply_op(%Ops.Pixelate{scale: scale}, image, _options) do
+    scale = Ops.Pixelate.scale_for(scale, Image.width(image), Image.height(image))
+
     case Image.pixelate(image, scale) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, op_error("pixelate", reason)}
@@ -449,8 +448,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # users get a normal image (rather than an error) so the
   # request still succeeds. Document as ⚠️ in the conformance
   # guides.
-  defp apply_op(%Ops.PixelateFaces{scale: scale}, image, _options) when scale >= 1.0,
-    do: {:ok, image}
+  defp apply_op(%Ops.PixelateFaces{scale: scale}, image, _options)
+       when is_number(scale) and scale >= 1.0 do
+    {:ok, image}
+  end
 
   defp apply_op(%Ops.PixelateFaces{scale: scale}, image, _options) do
     case Image.Plug.FaceAware.pixelate_faces(image, scale) do

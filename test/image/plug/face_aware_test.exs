@@ -64,6 +64,7 @@ defmodule Image.Plug.FaceAwareTest do
 
       for scale <- [0, -1.0, nil, "0.1"] do
         assert {:error, :invalid_scale} = FaceAware.pixelate_faces(image, scale)
+        assert {:error, :invalid_scale} = FaceAware.pixelate_faces(image, {:auto, scale})
       end
     end
   end
@@ -103,6 +104,19 @@ defmodule Image.Plug.FaceAwareTest do
       assert Image.get_pixel!(pixelated, 31, 21) == Image.get_pixel!(expected_region, 1, 1)
       assert Image.get_pixel!(pixelated, 5, 5) == Image.get_pixel!(image, 5, 5)
       assert Image.get_pixel!(pixelated, 200, 200) == Image.get_pixel!(image, 200, 200)
+    end
+
+    test "sizes the blocks from each box" do
+      {:ok, image} = Image.open(@detailed_fixture, access: :random)
+      box = {20, 10, 100, 80}
+
+      {:ok, pixelated} = FaceAware.pixelate_regions(image, [%{box: box}], {:auto, 2})
+      {:ok, expected} = Image.crop(image, 20, 10, 100, 80)
+      {:ok, expected} = Image.pixelate(expected, 1 / 20)
+      {:ok, region} = Image.crop(pixelated, 20, 10, 100, 80)
+
+      assert Image.get_pixel!(region, 5, 5) == Image.get_pixel!(expected, 5, 5)
+      assert Image.get_pixel!(region, 95, 75) == Image.get_pixel!(expected, 95, 75)
     end
 
     test "pixelates overlapping boxes from the original image" do

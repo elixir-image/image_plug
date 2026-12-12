@@ -107,6 +107,36 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "effects" do
+    # Measured on assets.imgix.net, 2026-12-12.
+    test "px is a block of up to 100 pixels that grows with dpr" do
+      for {query, block} <- [
+            {"px=20", 20.0},
+            {"px=2.5", 2.5},
+            {"px=100", 100.0},
+            {"px=101", 100.0},
+            {"px=1e300", 100.0},
+            {"w=300&dpr=2&px=10", 20.0},
+            {"px=80&dpr=2&w=300", 160.0},
+            {"w=300&dpr=2&px=0.6", 1.2}
+          ] do
+        assert {:ok, %Pipeline{ops: ops}} = Options.parse(query)
+        assert %Ops.Pixelate{scale: scale} = Enum.find(ops, &is_struct(&1, Ops.Pixelate))
+        assert_in_delta 1 / scale, block, 0.0001
+      end
+    end
+
+    test "px of 1 or less does nothing, and text is refused" do
+      for query <- ["px=1", "px=0.7", "px=0", "px=-5", "w=300&dpr=5&px=0"] do
+        {:ok, pipeline} = Options.parse(query)
+        {:ok, %Pipeline{ops: ops}} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+        refute Enum.any?(ops, &is_struct(&1, Ops.Pixelate))
+      end
+
+      for value <- ["abc", "5px", ""] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("px=#{value}")
+      end
+    end
+
     # Measured on assets.imgix.net, 2026-12-12: a gaussian of sigma n / 10
     # over linear light, with the image mirrored at its edges.
     test "blur=<n> is a full gaussian of sigma n / 10 in linear light" do

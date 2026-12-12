@@ -29,6 +29,7 @@ defmodule Image.Plug.FaceAware do
 
   """
 
+  alias Image.Plug.Pipeline.Ops.Pixelate
   alias Vix.Vips.Image, as: Vimage
 
   # `Image.FaceDetection` lives in the optional `:image_vision`
@@ -131,8 +132,9 @@ defmodule Image.Plug.FaceAware do
 
   * `image` is any `t:Vix.Vips.Image.t/0`.
 
-  * `scale` is the pixelation scale factor (smaller =
-    chunkier blocks). Same convention as `Image.pixelate/2`.
+  * `scale` is a `t:Image.Plug.Pipeline.Ops.Pixelate.scale/0`: the
+    scale factor of `Image.pixelate/2` (smaller = chunkier blocks), or
+    `{:auto, ratio}` to size the blocks of each face from its own box.
 
   ### Returns
 
@@ -150,7 +152,8 @@ defmodule Image.Plug.FaceAware do
   * `{:error, reason}` if `Image.crop/5`, `Image.pixelate/2`, or
     `Image.Draw.image/5` fails when reconstructing the result, or
 
-  * `{:error, :invalid_scale}` if `scale` is not a positive number.
+  * `{:error, :invalid_scale}` if `scale`, or its `ratio`, is not a
+    positive number.
 
   ### Example
 
@@ -159,10 +162,23 @@ defmodule Image.Plug.FaceAware do
       {:error, :invalid_scale}
 
   """
-  @spec pixelate_faces(Vimage.t(), float()) ::
+  @spec pixelate_faces(Vimage.t(), Pixelate.scale()) ::
           {:ok, Vimage.t()} | {:error, :unavailable | :invalid_scale | term()}
+  def pixelate_faces(%Vimage{} = image, {:auto, ratio} = scale)
+      when is_number(ratio) and ratio > 0 do
+    detect_and_pixelate(image, scale)
+  end
+
   def pixelate_faces(%Vimage{} = image, scale)
       when is_number(scale) and scale > 0.0 do
+    detect_and_pixelate(image, scale)
+  end
+
+  def pixelate_faces(_image, _scale) do
+    {:error, :invalid_scale}
+  end
+
+  defp detect_and_pixelate(image, scale) do
     if available?() do
       with {:ok, faces} <- Image.FaceDetection.detect(image) do
         pixelate_regions(image, faces, scale)
@@ -172,14 +188,14 @@ defmodule Image.Plug.FaceAware do
     end
   end
 
-  def pixelate_faces(_image, _scale) do
-    {:error, :invalid_scale}
-  end
-
   @doc false
   # Pixelates each face's box in place. Public so the tests can reach it:
   # face detection does not run in image_plug's own suite.
-  @spec pixelate_regions(Vimage.t(), [%{box: {integer, integer, integer, integer}}], float()) ::
+  @spec pixelate_regions(
+          Vimage.t(),
+          [%{box: {integer, integer, integer, integer}}],
+          Pixelate.scale()
+        ) ::
           {:ok, Vimage.t()} | {:error, term()}
   def pixelate_regions(image, [], _scale) do
     {:ok, image}
@@ -201,7 +217,8 @@ defmodule Image.Plug.FaceAware do
   # image. Its third and fourth arguments are x then y.
   defp pixelate_region(source, target, {x, y, width, height}, scale) do
     with {:ok, region} <- Image.crop(source, x, y, width, height),
-         {:ok, pixelated} <- Image.pixelate(region, scale) do
+         {:ok, pixelated} <-
+           Image.pixelate(region, Pixelate.scale_for(scale, width, height)) do
       Image.Draw.image(target, pixelated, x, y)
     end
   end
