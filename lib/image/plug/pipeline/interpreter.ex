@@ -353,9 +353,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # ---------- ReplaceColor ----------
 
   defp apply_op(%Ops.ReplaceColor{} = replace, image, _options) do
-    case Image.replace_color(image, replace_color_options(replace)) do
-      {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("replace_color", reason)}
+    with {:ok, image} <- in_color_for_replacement(image, replace) do
+      case Image.replace_color(image, replace_color_options(replace)) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("replace_color", reason)}
+      end
     end
   end
 
@@ -1054,6 +1056,18 @@ defmodule Image.Plug.Pipeline.Interpreter do
     else
       [{:color, from}, {:threshold, threshold} | base]
     end
+  end
+
+  # A greyscale image stays one only when every colour involved is grey:
+  # `Image.replace_color/2` writes the replacement, and reads the colour to
+  # look for, as greys in a greyscale image.
+  defp in_color_for_replacement(image, %Ops.ReplaceColor{} = replace) do
+    colors =
+      [replace.to, replace.from, replace.less_than, replace.greater_than]
+      |> Enum.reject(&(&1 in [nil, :auto]))
+
+    colored = Enum.find(colors, List.first(colors), &(not grey?(&1)))
+    in_color(image, colored)
   end
 
   # ---------- Border helpers ----------

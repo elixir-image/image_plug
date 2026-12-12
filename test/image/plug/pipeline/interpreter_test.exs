@@ -1501,6 +1501,50 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "ReplaceColor" do
+    # The left half is grey 60 and the right half grey 200.
+    defp two_greys(colorspace) do
+      Image.new!(40, 20, color: [60, 60, 60])
+      |> Image.Draw.rect!(20, 0, 20, 20, color: [200, 200, 200])
+      |> Image.to_colorspace!(colorspace)
+    end
+
+    defp replaced(image, op) do
+      pipeline = Pipeline.append(Pipeline.new(), op)
+      assert {:ok, replaced} = Interpreter.execute(pipeline, image)
+      for x <- [5, 35], do: Image.get_pixel!(replaced, x, 10)
+    end
+
+    test "puts a colour into a greyscale image" do
+      for colorspace <- [:bw, :grey16], from <- [:auto, "#3c3c3c"] do
+        op = %Ops.ReplaceColor{to: "#804020", from: from}
+
+        assert {colorspace, from, replaced(two_greys(colorspace), op)} ==
+                 {colorspace, from, [[128, 64, 32], [200, 200, 200]]}
+      end
+    end
+
+    test "keeps the alpha band of a greyscale image" do
+      {:ok, image} = Image.add_alpha(two_greys(:bw), :opaque)
+      op = %Ops.ReplaceColor{to: "#804020", from: "#3c3c3c"}
+      assert replaced(image, op) == [[128, 64, 32, 255], [200, 200, 200, 255]]
+    end
+
+    test "does not find a colour in a greyscale image by its grey" do
+      # The grey of this green is 60, the left half.
+      [grey] = Image.Pixel.to_pixel!(two_greys(:bw), "#005000")
+      op = %Ops.ReplaceColor{to: "#000000", from: "#005000"}
+
+      assert {grey in 40..80, replaced(two_greys(:bw), op)} ==
+               {true, [[60, 60, 60], [200, 200, 200]]}
+    end
+
+    test "leaves an 8-bit greyscale image grey when every colour is grey" do
+      op = %Ops.ReplaceColor{to: "#ffffff", from: "#3c3c3c"}
+      assert replaced(two_greys(:bw), op) == [[255], [200]]
+    end
+  end
+
   describe "Border" do
     defp border(image, fields) do
       op = struct!(%Ops.Border{color: "red", top: 10, right: 10, bottom: 10, left: 10}, fields)

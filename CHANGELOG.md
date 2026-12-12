@@ -44,6 +44,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Rounded corners on a 16-bit image left it almost transparent.
 
+* `Ops.ReplaceColor` puts a colour into a greyscale image; it wrote the matching grey. A coloured `:from` no longer matches its grey there.
+
 * A colour border or background on a greyscale image is in colour; it was grey.
 
 * Cloudflare `sharpen`, Cloudinary `e_sharpen`, imgix `sharp` and ImageKit `e-sharpen` render at the live CDN's strength, and ImageKit `e-usm` uses all four of its values. `Image.Plug.Pipeline.Ops.Sharpen` gains `:method` and the fields of an unsharp mask.
