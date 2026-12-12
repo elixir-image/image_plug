@@ -56,13 +56,17 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `c_lfill` | ✅ | Maps to `Resize{fit: :crop}`: fills the box but never enlarges, so an image smaller than the box is returned at its size. |
 | `c_crop` | ✅ | Maps to `Resize{fit: :extract}`: the region is cut out of the original without resizing. With no gravity or `g_north_west`, `x_`/`y_` are its top-left corner, in pixels or as decimals relative to the image (a missing one is 0); `g_xy_center` centres it on them. `x_`/`y_` offsets from another compass gravity are not applied. |
 | `c_thumb` | ✅ | Maps to `Resize{fit: :cover}` (face-aware thumbnail when combined with `g_face`). |
-| `c_pad` / `c_fill_pad` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `c_pad` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `c_fill_pad` | ⚠️ | Pads the whole image, as `c_pad` does. Cloudinary first crops away what it finds of little interest, so that there is less to pad. It needs `g_auto`, or is a 400, as on the live CDN. |
 | `c_lpad` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it. Matches live Cloudinary. |
 | `c_mpad` | ✅ | Maps to `Resize{fit: :pad_unscaled}`: never scaled, padded to the box, with the canvas grown where the image is larger. Matches live Cloudinary. |
+| `c_auto` / `c_auto_pad` | ❌ | Content-aware resizing is not implemented. Returns `:invalid_option`. |
 | `c_imagga_crop` / `c_imagga_scale` | ⚠️ | Approximated as `:cover` / `:squeeze`; the AI-driven crop selection is not implemented. |
 | `g_<position>` | ✅ | `north`, `south`, `east`, `west`, `north_east`, etc. → compass gravities. |
+| A gravity that chooses what to keep | ✅ | With a size, `g_auto`, `g_face` and `g_xy_center` need `c_crop`, `c_fill`, `c_lfill`, `c_thumb` or `c_fill_pad`. With another mode, or none, they are a 400, as on the live CDN. |
 | `g_face` / `g_faces` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `g_auto` / `g_auto:subject` / `g_auto:classic` | ⚠️ | All map to libvips' `:entropy` crop; the content-aware variants are approximated. |
+| Other values of `g_auto:` and `g_face:` | ❌ | `g_auto:faces`, `g_face:auto`, `g_face:center` and objects such as `g_cat` are not implemented. They return `:invalid_option`. |
 | `g_xy_center` + `x_<n>` + `y_<n>` | ✅ | Focal point in source pixels (integers), as Cloudinary takes it; the crop is centred on it. As an extension, decimals in 0..1 are a focal point relative to the image, the crop again centred on it; Cloudinary takes them only for `c_crop`. `x` and `y` must use the same form. |
 
 ### Format / output

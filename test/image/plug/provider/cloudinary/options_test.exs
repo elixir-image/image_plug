@@ -33,7 +33,6 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
         {"crop", :extract},
         {"thumb", :cover},
         {"pad", :pad},
-        {"fill_pad", :pad},
         {"mfit", :scale_up},
         {"lpad", :pad_scale_down},
         {"mpad", :pad_unscaled}
@@ -43,6 +42,61 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
         assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
                  Options.parse("w_100,c_#{wire}")
       end
+    end
+
+    # Every status is that of the live CDN.
+    test "a gravity that chooses what to keep needs a mode that crops" do
+      for gravity <- [
+            "auto",
+            "auto:subject",
+            "auto:classic",
+            "face",
+            "faces",
+            "xy_center,x_9,y_9"
+          ] do
+        for crop <- ["crop", "fill", "lfill", "thumb"] do
+          for size <- ["w_100,h_100", "w_100", "h_100"] do
+            assert {:ok, _pipeline} = Options.parse("c_#{crop},#{size},g_#{gravity}")
+          end
+        end
+
+        for crop <- ~w(scale fit limit mfit pad lpad mpad imagga_crop imagga_scale),
+            options <- ["c_#{crop},w_100,h_100,g_#{gravity}", "g_#{gravity},w_100,c_#{crop}"] do
+          assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+        end
+
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w_100,g_#{gravity}")
+
+        # There is nothing to crop without a size.
+        for options <- ["g_#{gravity}", "c_fit,g_#{gravity}", "c_fill,w_100/g_#{gravity}"] do
+          assert {:ok, _pipeline} = Options.parse(options)
+        end
+      end
+    end
+
+    test "a compass gravity goes with every mode" do
+      for crop <- ~w(scale fit limit mfit pad lpad mpad fill lfill crop thumb imagga_crop),
+          gravity <- ["north", "south_east", "center"] do
+        assert {:ok, _pipeline} = Options.parse("c_#{crop},w_100,h_100,g_#{gravity}")
+      end
+
+      assert {:ok, _pipeline} = Options.parse("w_100,g_north")
+    end
+
+    test "c_fill_pad needs g_auto" do
+      for options <- ["c_fill_pad,w_100,h_100,g_auto", "c_fill_pad,w_100,g_auto:subject"] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: :pad}]}} = Options.parse(options)
+      end
+
+      assert {:ok, _pipeline} = Options.parse("c_fill_pad")
+
+      for options <- ["c_fill_pad,w_100", "c_fill_pad,w_9,g_face", "c_fill_pad,w_9,g_north"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+      end
+    end
+
+    test "an overlay takes any gravity" do
+      assert {:ok, _pipeline} = Options.parse("l_logo,w_50,g_face")
     end
 
     test "g_xy_center with decimal x_/y_ is a relative focal point (an extension)" do

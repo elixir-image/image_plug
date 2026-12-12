@@ -92,6 +92,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     "xy_center" => :focalpoint
   }
 
+  # The gravities that say what to keep when the image is cropped, and the crop
+  # modes that Cloudinary takes them with.
+  @content_gravities [:auto, :face, :focalpoint]
+  @content_crops ["crop", "fill", "lfill", "thumb", "fill_pad"]
+
   @f_to_atom %{
     "jpg" => :jpeg,
     "jpe" => :jpeg,
@@ -271,6 +276,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp reduce_stages([entries | rest], output, stages, strict?) do
     with {:ok, acc} <- reduce_stage(entries, output, strict?),
+         :ok <- check_gravity(acc),
          {:ok, acc} <- apply_focal_point(relate_sides(acc)) do
       reduce_stages(rest, acc.output, [acc | stages], strict?)
     end
@@ -287,6 +293,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
          draw_layer: nil,
          appended: [],
          focal_point: %{x: nil, y: nil},
+         crop: nil,
          gravity_given?: false
        }}
 
@@ -296,6 +303,35 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         {:error, _} = error -> {:halt, error}
       end
     end)
+  end
+
+  # Cloudinary refuses a size with a gravity that its crop mode cannot use. An
+  # overlay has no such rule, as its gravity says where it goes.
+  defp check_gravity(%{draw_layer: nil, resize: %Ops.Resize{gravity: gravity}} = acc) do
+    cond do
+      not sized?(acc) ->
+        :ok
+
+      acc.crop == "fill_pad" and gravity != :auto ->
+        {:error, gravity_error("c_fill_pad must be used with g_auto", acc)}
+
+      gravity in @content_gravities and acc.crop not in @content_crops ->
+        message =
+          "g_auto, g_face and g_xy_center need c_crop, c_fill, c_lfill, c_thumb or c_fill_pad"
+
+        {:error, gravity_error(message, acc)}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp check_gravity(_acc) do
+    :ok
+  end
+
+  defp gravity_error(message, %{crop: crop, resize: resize}) do
+    Error.new(:invalid_option, message, details: %{crop: crop, gravity: resize.gravity})
   end
 
   # When one side is relative to the image, the other is too: `w_0.5` is
@@ -767,7 +803,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_entry("c", value, acc, _strict?) do
     case Map.fetch(@c_to_fit, value) do
       {:ok, fit} ->
-        {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:fit, fit)}}
+        {:ok, %{acc | resize: %{ensure_resize(acc.resize) | fit: fit}, crop: value}}
 
       :error ->
         {:error, invalid("c", value)}
