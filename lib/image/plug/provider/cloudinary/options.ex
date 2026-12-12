@@ -37,9 +37,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   (`f_`, `q_`, `fl_`, `dpr_`) belong to the whole delivery, whichever
   stage carries them.
 
-  Cloudinary-only features that don't fit the canonical IR
-  (`e_vignette`, `e_pixelate`, `e_cartoonify`, `e_replace_color`,
-  `e_fade`, `cs_srgb`, named transformations `t_<name>`) return an
+  Cloudinary-only features that don't fit the canonical IR, such as named
+  transformations (`t_<name>`) and conditions (`if_<predicate>`), return an
   `:unsupported_option` error so users learn early.
 
   """
@@ -1095,34 +1094,20 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, %{acc | adjust: %Ops.Adjust{saturation: 0.0}}}
   end
 
-  # Cloudinary `e_replace_color:<to>[:<tolerance>[:<from>]]`. Default
-  # `<from>` is `:auto` (the average of the top-left 10×10 region of
-  # the image), default tolerance is 50. Colour values may take the
-  # `rgb:RRGGBB` form which contains its own colon — `glue_rgb/1`
-  # rejoins those before the per-position split.
+  # Cloudinary `e_replace_color:<to>[:<tolerance>[:<from>]]`. `<from>` is a
+  # prominent colour of the image by default, and whatever follows it is
+  # ignored. Colour values may take the `rgb:RRGGBB` form which contains its
+  # own colon — `glue_rgb/1` rejoins those before the per-position split.
   defp apply_effect("replace_color", value, acc) do
-    {to, tolerance, from} =
-      case glue_rgb(String.split(value, ":")) do
-        [to] -> {to, "50", nil}
-        [to, tolerance] -> {to, tolerance, nil}
-        [to, tolerance, from] -> {to, tolerance, from}
-        _ -> {value, "50", nil}
-      end
+    [to | rest] = glue_rgb(String.split(value, ":"))
+    tolerance = Enum.at(rest, 0, "")
+    from = Enum.at(rest, 1, "")
 
-    with {:ok, threshold} <- parse_non_neg_integer("e_replace_color", tolerance),
+    with {:ok, threshold} <- replace_threshold(tolerance, from),
          {:ok, to} <- cloudinary_color("e_replace_color", to),
          {:ok, from} <- replaced_color(from) do
-      op = %Ops.ReplaceColor{to: to, from: from, threshold: threshold}
-
-      appended =
-        case Enum.find_index(acc.appended, fn existing ->
-               existing.__struct__ == Ops.ReplaceColor
-             end) do
-          nil -> acc.appended ++ [op]
-          index -> List.replace_at(acc.appended, index, op)
-        end
-
-      {:ok, %{acc | appended: appended}}
+      op = %Ops.ReplaceColor{method: :shift, to: to, from: from, threshold: threshold}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 
@@ -1286,6 +1271,18 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
+  # Cloudinary reads a negative tolerance as 0, which changes nothing.
+  defp replace_threshold("", "") do
+    replace_threshold("50", "")
+  end
+
+  defp replace_threshold(tolerance, _from) do
+    case Number.parse_float(tolerance) do
+      {number, ""} -> {:ok, max(number, 0.0)}
+      _other -> {:error, invalid("e_replace_color", tolerance)}
+    end
+  end
+
   # A colour name or a hex code, with or without `#`.
   defp trim_color(nil, _value) do
     {:ok, nil}
@@ -1305,7 +1302,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     div(percent * 255, 100)
   end
 
-  defp replaced_color(nil) do
+  defp replaced_color("") do
     {:ok, :auto}
   end
 

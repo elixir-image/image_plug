@@ -187,6 +187,10 @@ defmodule Image.Plug.Pipeline.Chain do
     0.25
   end
 
+  defp cost(%Ops.ReplaceColor{method: :shift}, _image) do
+    0.25
+  end
+
   defp cost(%module{}, _image) do
     Map.get(@costs, module, @unmeasured)
   end

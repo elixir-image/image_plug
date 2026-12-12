@@ -311,10 +311,11 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       assert op.to == "white"
       assert op.from == :auto
       assert op.threshold == 50
+      assert op.method == :shift
     end
 
     test "e_replace_color:<to>:<tolerance>" do
-      assert {:ok, %Pipeline{ops: [%Ops.ReplaceColor{to: "white", threshold: 30}]}} =
+      assert {:ok, %Pipeline{ops: [%Ops.ReplaceColor{to: "white", threshold: 30.0}]}} =
                Options.parse("e_replace_color:white:30")
     end
 
@@ -325,7 +326,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                   %Ops.ReplaceColor{
                     to: "#ffffff",
                     from: "#ff0000",
-                    threshold: 25
+                    threshold: 25.0
                   }
                 ]
               }} = Options.parse("e_replace_color:ffffff:25:ff0000")
@@ -338,7 +339,26 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
               }} = Options.parse("e_replace_color:white:50:rgb:abcdef")
     end
 
-    test "e_replace_color tolerance must be a non-negative integer" do
+    # Each is what the live CDN does.
+    test "e_replace_color reads its arguments as Cloudinary does" do
+      for {value, threshold, from} <- [
+            {"white:", 50, :auto},
+            {"white:50:", 50, :auto},
+            {"white:-5", 0, :auto},
+            {"white:12.5", 12.5, :auto},
+            {"white:1000:808080", 1000, "#808080"},
+            {"white:30:blue:3", 30, "blue"}
+          ] do
+        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("e_replace_color:" <> value)
+        assert {value, op.threshold, op.from} == {value, threshold * 1.0, from}
+      end
+
+      for value <- ["", ":50", "white:50:auto"] do
+        assert {:error, %Error{}} = Options.parse("e_replace_color:" <> value)
+      end
+    end
+
+    test "e_replace_color tolerance must be a number" do
       assert {:error, %Error{tag: :invalid_option}} =
                Options.parse("e_replace_color:white:notanumber")
     end

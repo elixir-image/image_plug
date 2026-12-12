@@ -129,6 +129,10 @@ defmodule Image.Plug.Pipeline.ChainTest do
         {Image.Plug.Provider.ImageKit, "/tr:#{@effects}#{nested_layer(3)}/p.png"},
         {Image.Plug.Provider.Cloudinary, "/d/image/upload/#{repeat("e_sepia", "/")}/p.jpg"},
         {Image.Plug.Provider.Cloudinary, "/d/image/upload/#{repeat("w_200/w_201", "/")}/p.png"},
+        {Image.Plug.Provider.Cloudinary,
+         "/d/image/upload/#{repeat("e_replace_color:804020", "/")}/p.jpg"},
+        {Image.Plug.Provider.Cloudinary,
+         "/d/image/upload/#{repeat("e_replace_color:5a7840:50:5a783c", "/")}/p.png"},
         # Four ordinary effects on a transparent image ended the VM on Linux.
         {Image.Plug.Provider.Cloudflare,
          "/cdn-cgi/image/saturation=1.2,blur=2,sharpen=2,width=300/p.png"}

@@ -10,7 +10,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
   """
 
   alias Image.Plug.{Error, Pipeline, SourceFormat}
-  alias Image.Plug.Pipeline.{Chain, ColorProfile, DisplayP3Adjust, EncodedAdjust, HslAdjust, Ops}
+
+  alias Image.Plug.Pipeline.{
+    Chain,
+    ColorProfile,
+    DisplayP3Adjust,
+    EncodedAdjust,
+    HslAdjust,
+    Ops,
+    ProminentColor
+  }
 
   # libvips' largest coordinate, which it uses itself for the side of a
   # thumbnail box that is not constrained.
@@ -26,6 +35,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # Fits that keep the whole image inside the box.
   @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up, :pad_extend]
+
+  # The least and the most that `Image.shift_color/2` gets as its threshold. The
+  # a and b of a grey pixel are not exactly 0 once it is in Lab.
+  @least_threshold 0.2
+  @most_threshold 1000
 
   @doc """
   Runs the pipeline.
@@ -397,6 +411,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # ---------- ReplaceColor ----------
+
+  defp apply_op(%Ops.ReplaceColor{method: :shift} = replace, image, _options) do
+    with {:ok, image} <- color_converted(ColorProfile.prepare(image, :srgb), "replace_color"),
+         {:ok, image} <- in_color_for_replacement(image, replace) do
+      shift_color(replace, image)
+    end
+  end
 
   defp apply_op(%Ops.ReplaceColor{} = replace, image, _options) do
     with {:ok, image} <- in_color_for_replacement(image, replace) do
@@ -1185,6 +1206,44 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # ---------- ReplaceColor helpers ----------
+
+  defp shift_color(%Ops.ReplaceColor{from: :auto} = replace, image) do
+    case ProminentColor.pick(image) do
+      {:ok, lab} -> shift_color(replace, lab, image)
+      :none -> {:ok, image}
+      {:error, reason} -> {:error, op_error("replace_color", reason)}
+    end
+  end
+
+  defp shift_color(%Ops.ReplaceColor{from: from} = replace, image) do
+    case Color.convert(from, Color.Lab) do
+      {:ok, %Color.Lab{l: l, a: a, b: b}} -> shift_color(replace, [l, a, b], image)
+      {:error, reason} -> {:error, op_error("replace_color", reason)}
+    end
+  end
+
+  defp shift_color(%Ops.ReplaceColor{} = replace, [l, a, b], image) do
+    options = [
+      color: %Color.Lab{l: l, a: a, b: b},
+      replace_with: replace.to,
+      threshold: shift_threshold(replace.threshold, :math.sqrt(a * a + b * b))
+    ]
+
+    case Image.shift_color(image, options) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("replace_color", reason)}
+    end
+  end
+
+  defp shift_threshold(tolerance, _chroma) when tolerance <= 0 do
+    0
+  end
+
+  defp shift_threshold(tolerance, chroma) do
+    :math.sqrt(tolerance * chroma)
+    |> max(@least_threshold)
+    |> min(@most_threshold)
+  end
 
   defp replace_color_options(%Ops.ReplaceColor{
          to: to,

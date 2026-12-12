@@ -1954,6 +1954,102 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       op = %Ops.ReplaceColor{to: "#ffffff", from: "#3c3c3c"}
       assert replaced(two_greys(:bw), op) == [[255], [200]]
     end
+
+    # The left half is green and the right half red.
+    defp green_and_red(colorspace) do
+      Image.new!(40, 20, color: [60, 120, 40])
+      |> Image.Draw.rect!(20, 0, 20, 20, color: [200, 60, 60])
+      |> Image.to_colorspace!(colorspace)
+    end
+
+    defp assert_shown(image, expected, tolerance) do
+      {:ok, shown} = Image.to_colorspace(image, :srgb)
+
+      for {x, color} <- Enum.zip([5, 35], expected),
+          {value, wanted} <- Enum.zip(Image.get_pixel!(shown, x, 10), color) do
+        assert_in_delta value, wanted, tolerance
+      end
+    end
+
+    test ":shift moves the colour in every kind of image" do
+      op = %Ops.ReplaceColor{method: :shift, from: "#3c7828", to: "#804020"}
+      {:ok, wide} = Image.to_colorspace(green_and_red(:srgb), :p3, [])
+
+      images = [wide | Enum.map([:srgb, :rgb16, :lab, :scrgb], &green_and_red/1)]
+
+      # CMYK cannot hold the two colours exactly.
+      for {image, tolerance} <- [{green_and_red(:cmyk), 12} | Enum.map(images, &{&1, 1})] do
+        assert {:ok, shifted} = Interpreter.execute(%Pipeline{ops: [op]}, image)
+        assert_shown(shifted, [[128, 64, 32], [200, 60, 60]], tolerance)
+      end
+    end
+
+    # Cloudinary converts for this effect an image whose profile it keeps
+    # otherwise.
+    test ":shift converts an image with a profile to sRGB, and :paint does not" do
+      {:ok, wide} = Image.to_colorspace(green_and_red(:srgb), :p3, [])
+
+      for {method, kept?} <- [shift: false, paint: true] do
+        op = %Ops.ReplaceColor{method: method, from: "#3c7828", to: "#804020"}
+        pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: :keep}}
+        assert {:ok, result} = Interpreter.execute(pipeline, wide)
+        assert {method, Image.ICCProfile.required?(result)} == {method, kept?}
+      end
+    end
+
+    test ":shift keeps the shading, and :paint does not" do
+      image =
+        Image.new!(40, 20, color: [60, 120, 40])
+        |> Image.Draw.rect!(20, 0, 20, 20, color: [68, 128, 48])
+
+      op = %Ops.ReplaceColor{from: "#3c7828", to: "#804020"}
+      assert replaced(image, op) == [[128, 64, 32], [128, 64, 32]]
+
+      assert [[128, 64, 32], [red, green, blue]] = replaced(image, %{op | method: :shift})
+      assert red > 130 and green > 66 and blue > 34
+    end
+
+    # Measured on the live CDN: the threshold squared is the tolerance times
+    # the chroma of the colour, for tolerances of 5 to 100 and 13 colours.
+    test ":shift reaches further for a larger threshold and a more colourful :from" do
+      image = Image.new!(40, 20, color: [140, 130, 100])
+      unchanged = [[140, 130, 100], [140, 130, 100]]
+
+      for {from, threshold, changed?} <- [
+            {"#908070", 50, true},
+            {"#908070", 2, false},
+            {"#847f7c", 50, false},
+            {"#808080", 100, false},
+            {"#908070", 0, false},
+            {"#908070", 0.0, false},
+            {"#ff0000", 50, false},
+            {"#ff0000", 1.0e9, true}
+          ] do
+        op = %Ops.ReplaceColor{method: :shift, from: from, to: "#2040c0", threshold: threshold}
+
+        assert {from, threshold, replaced(image, op) != unchanged} ==
+                 {from, threshold, changed?}
+      end
+    end
+
+    test ":shift moves every shade of a greyscale image, and gives it the colour" do
+      op = %Ops.ReplaceColor{method: :shift, from: "#3c3c3c", to: "#804020", threshold: 1}
+
+      for colorspace <- [:bw, :grey16] do
+        assert [[128, 64, 32], [255, _green, _blue]] = replaced(two_greys(colorspace), op)
+      end
+
+      assert [[255], [255]] == replaced(two_greys(:bw), %{op | to: "#ffffff"})
+    end
+
+    test ":shift finds the colour itself, and leaves a transparent image as it is" do
+      op = %Ops.ReplaceColor{method: :shift, to: "#804020", threshold: 20}
+      image = Image.Draw.rect!(green_and_red(:srgb), 25, 0, 15, 20, color: [240, 240, 240])
+      assert [[128, 64, 32], [240, 240, 240]] = replaced(image, op)
+
+      {:ok, clear} = Image.add_alpha(image, :transparent)
+      assert [[60, 120, 40, 0], [240, 240, 240, 0]] = replaced(clear, op)
+    end
   end
 
   describe "Border" do

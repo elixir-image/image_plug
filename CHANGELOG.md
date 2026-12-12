@@ -44,6 +44,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.Pipeline.Ops.Adjust` gains `:method`. `:encoded`, `:display_p3` and `:hsl` apply the strengths as Cloudflare, imgix and Cloudinary do.
 
+* `Image.Plug.Pipeline.Ops.ReplaceColor` gains `:method`. `:shift` keeps the shading of the colour it replaces, and `:paint`, the default, does not.
+
 * `Image.Plug.Pipeline.Ops.Format` gains `:color_profile`, `:srgb` or `:keep`. Cloudinary `fl_strip_profile` and ImageKit `cp-true` and `cp-false` are accepted.
 
 ### Changed
@@ -67,6 +69,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * `:request_timeout` is enforced on a response to a slow client, which could hold a render slot for as long as it kept reading. The slot is freed when the time runs out.
 
 * A URL with many stages or layers, or a few costly effects on a transparent image, no longer ends the Erlang VM. The image is computed into memory every few steps, or refused with a 413 if it is over `:max_pixels`.
+
+* Cloudinary `e_replace_color` shifts the colour and keeps the shading, as on the live CDN, instead of painting one flat colour. With no source colour it replaces a prominent one of the image.
 
 * A source with a colour profile of its own, such as a Display P3 phone photo, has the right colours. imgix and Cloudinary keep its profile, and Cloudflare, ImageKit and IIIF convert it to sRGB. A CMYK source is served in sRGB.
 
