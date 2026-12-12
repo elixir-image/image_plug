@@ -1239,7 +1239,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp cover_transparent(image, color) do
     with {:ok, layer} <- Image.new(image, color: color) do
-      Image.compose(image, layer)
+      Image.compose(image, layer, linear: true)
     end
   end
 

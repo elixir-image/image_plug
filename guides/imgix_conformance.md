@@ -90,7 +90,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `orient` / `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration, or `90`, `180`, `270`. Replaces the image's own orientation before it is turned upright, as imgix does. |
 | `trim=auto` | ⚠️ | Maps to `Trim{mode: :border}`, trimming edges matching the top-left pixel. `trimmd` and `trimsd` are refused with `:unsupported_option`. |
 | `trim=color` + `trimcolor` | ⚠️ | Trims edges matching `trimcolor` (or the top-left pixel without it). `trimtol` is refused with `:unsupported_option`, so the tolerance is always 10 per channel. |
-| `border=W,<color>` | ✅ | Uniform-width border in the colours of `bg`, drawn over the edges of the image, which keeps its size, after its effects and scaled by `dpr`, as imgix does. A translucent colour is blended as light, as imgix does, except over a transparent image. A colour that is not one is refused; imgix draws it black. Per-side border not supported in imgix's grammar. |
+| `border=W,<color>` | ✅ | Uniform-width border in the colours of `bg`, drawn over the edges of the image, which keeps its size, after its effects and scaled by `dpr`, as imgix does. A translucent colour is blended as light, as imgix does. A colour that is not one is refused; imgix draws it black. Per-side border not supported in imgix's grammar. |
 
 ### Overlays
 

@@ -1592,6 +1592,20 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.get_pixel!(bordered, 20, 15) == [0, 0, 255]
     end
 
+    # Live imgix renders the same border over a transparent image so.
+    test "inside, a translucent colour is blended as light over a transparent image too" do
+      for {alpha, expected} <- [{255, [188, 0, 187, 255]}, {0, [255, 0, 0, 128]}] do
+        image = Image.new!(40, 30, color: [0, 0, 255, alpha])
+        bordered = border(image, placement: :inside, color: "#ff000080")
+
+        for {actual, expected} <- Enum.zip(Image.get_pixel!(bordered, 2, 2), expected) do
+          assert_in_delta actual, expected, 1
+        end
+
+        assert Image.get_pixel!(bordered, 20, 15) == [0, 0, 255, alpha]
+      end
+    end
+
     test "inside, one that meets itself covers the whole image" do
       bordered = border(blue(40, 18), placement: :inside)
 
