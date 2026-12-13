@@ -156,6 +156,51 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
     end
   end
 
+  describe "region segment — square and regions outside the image" do
+    test "square is the largest square, centred", %{base_url: base_url} do
+      for {source, side} <- [{"landscape.jpg", 666}, {"portrait.jpg", 300}] do
+        url = iiif_url(source, "square", "max", "0", "default.png")
+        assert {:ok, response} = request(url, base_url: base_url)
+        assert response.status == 200
+        assert {:ok, image} = Image.from_binary(response.body)
+        assert {^side, ^side, _bands} = Image.shape(image)
+
+        # The whole image as served, with its colours converted as the
+        # square's are.
+        whole_url = iiif_url(source, "full", "max", "0", "default.png")
+        assert {:ok, whole_response} = request(whole_url, base_url: base_url)
+        whole = Image.from_binary!(whole_response.body)
+        left = div(Image.width(whole) - side, 2)
+        top = div(Image.height(whole) - side, 2)
+        {:ok, expected} = Image.crop(whole, left, top, side, side)
+        {:ok, difference, _image} = Image.compare(image, expected)
+        assert difference == 0.0
+      end
+    end
+
+    test "a region outside the image, or with no pixels, is a 400", %{base_url: base_url} do
+      for region <- ["2000,0,10,10", "0,666,10,10", "pct:100,0,10,10", "pct:0,0,0.01,10"] do
+        url = iiif_url("landscape.jpg", region, "max", "0", "default.jpg")
+        assert {:ok, response} = request(url, base_url: base_url)
+        assert {region, response.status} == {region, 400}
+      end
+    end
+
+    test "a region that runs past an edge is cut short there", %{base_url: base_url} do
+      url = iiif_url("landscape.jpg", "900,600,500,500", "max", "0", "default.jpg")
+      assert {:ok, response} = request(url, base_url: base_url)
+      assert response.status == 200
+      assert {:ok, image} = Image.from_binary(response.body)
+      assert {100, 66, 3} = Image.shape(image)
+    end
+
+    test "a size under one pixel is a 400", %{base_url: base_url} do
+      url = iiif_url("landscape.jpg", "full", "pct:0.01", "0", "default.jpg")
+      assert {:ok, response} = request(url, base_url: base_url)
+      assert response.status == 400
+    end
+  end
+
   describe "rotation segment" do
     test "rotate 90° on 200-wide swaps the axes", %{base_url: base_url} do
       url = iiif_url("landscape.jpg", "full", "200,", "90", "default.jpg")
@@ -191,11 +236,43 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
       assert {:ok, _image} = Image.from_binary(response.body)
     end
 
-    test "bitonal — output decodes successfully", %{base_url: base_url} do
+    test "bitonal is black and white", %{base_url: base_url} do
       url = iiif_url("portrait.jpg", "full", "200,", "0", "bitonal.png")
       assert {:ok, response} = request(url, base_url: base_url)
       assert response.status == 200
-      assert {:ok, _image} = Image.from_binary(response.body)
+      assert {:ok, image} = Image.from_binary(response.body)
+      assert Image.bands(image) == 1
+
+      {:ok, histogram} = Vix.Vips.Operation.hist_find(image)
+      {:ok, counts} = Vix.Vips.Image.write_to_binary(histogram)
+      levels = for <<count::native-unsigned-32 <- counts>>, do: count
+
+      used =
+        for {count, level} <- Enum.with_index(levels), count > 0 do
+          level
+        end
+
+      assert used == [0, 255]
+    end
+  end
+
+  describe "format segment — what info.json lists" do
+    test "every format info.json lists is served", %{base_url: base_url} do
+      assert {:ok, response} = request("/iiif/3/landscape.jpg/info.json", base_url: base_url)
+      listed = ["jpg", "png" | :json.decode(response.body)["extraFormats"]]
+
+      for format <- listed do
+        url = iiif_url("landscape.jpg", "full", "100,", "0", "default." <> format)
+        assert {:ok, response} = request(url, base_url: base_url)
+        assert {format, response.status} == {format, 200}
+        assert {:ok, _image} = Image.from_binary(response.body)
+      end
+    end
+
+    test "a format that is not listed is a 400", %{base_url: base_url} do
+      url = iiif_url("landscape.jpg", "full", "100,", "0", "default.pdf")
+      assert {:ok, response} = request(url, base_url: base_url)
+      assert response.status == 400
     end
   end
 
@@ -222,12 +299,96 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
     end
   end
 
+  describe "CORS and Link headers" do
+    test "every response allows any origin", %{base_url: base_url} do
+      for path <- [
+            iiif_url("landscape.jpg", "full", "200,", "0", "default.jpg"),
+            "/iiif/3/landscape.jpg/info.json",
+            iiif_url("landscape.jpg", "bogus", "200,", "0", "default.jpg"),
+            iiif_url("missing.jpg", "full", "200,", "0", "default.jpg")
+          ] do
+        assert {:ok, response} = request(path, base_url: base_url)
+        assert {path, response.headers["access-control-allow-origin"]} == {path, ["*"]}
+      end
+
+      assert {:ok, response} =
+               request("/iiif/3/landscape.jpg", base_url: base_url, redirect: false)
+
+      assert response.status == 303
+      assert response.headers["access-control-allow-origin"] == ["*"]
+    end
+
+    test "an image response names the compliance level", %{base_url: base_url} do
+      url = iiif_url("landscape.jpg", "full", "200,", "0", "default.jpg")
+      assert {:ok, response} = request(url, base_url: base_url)
+
+      assert response.headers["link"] == [
+               ~s(<http://iiif.io/api/image/3/level2.json>;rel="profile")
+             ]
+    end
+
+    test "an error response has no Link header", %{base_url: base_url} do
+      url = iiif_url("landscape.jpg", "bogus", "200,", "0", "default.jpg")
+      assert {:ok, response} = request(url, base_url: base_url)
+      assert response.status == 400
+      refute Map.has_key?(response.headers, "link")
+    end
+
+    test "OPTIONS answers the CORS preflight", %{base_url: base_url} do
+      url = base_url <> iiif_url("landscape.jpg", "full", "200,", "0", "default.jpg")
+
+      assert {:ok, response} =
+               Req.request(
+                 method: :options,
+                 url: url,
+                 headers: [
+                   {"origin", "https://viewer.example"},
+                   {"access-control-request-method", "GET"},
+                   {"access-control-request-headers", "x-requested-with"}
+                 ],
+                 retry: false
+               )
+
+      assert response.status == 204
+      assert response.body == ""
+      assert response.headers["access-control-allow-origin"] == ["*"]
+      assert response.headers["access-control-allow-methods"] == ["GET, HEAD, OPTIONS"]
+      assert response.headers["access-control-allow-headers"] == ["x-requested-with"]
+    end
+  end
+
   describe "info.json discovery document" do
+    test "its id is the base URI, without the query", %{base_url: base_url} do
+      assert {:ok, response} = request("/iiif/3/portrait.jpg/info.json?x=1", base_url: base_url)
+      assert :json.decode(response.body)["id"] == base_url <> "/iiif/3/portrait.jpg"
+    end
+
+    test "is plain JSON to a client that asks for it", %{base_url: base_url} do
+      for {accept, type} <- [
+            {"application/json", "application/json"},
+            {"application/ld+json",
+             ~s(application/ld+json;profile="http://iiif.io/api/image/3/context.json")},
+            {"application/json, application/ld+json;q=0.9",
+             ~s(application/ld+json;profile="http://iiif.io/api/image/3/context.json")},
+            {"*/*", ~s(application/ld+json;profile="http://iiif.io/api/image/3/context.json")}
+          ] do
+        assert {:ok, response} =
+                 request("/iiif/3/portrait.jpg/info.json",
+                   base_url: base_url,
+                   headers: [{"accept", accept}]
+                 )
+
+        assert {accept, response.headers["content-type"]} == {accept, [type]}
+      end
+    end
+
     test "returns application/ld+json with the right shape", %{base_url: base_url} do
       url = "/iiif/3/portrait.jpg/info.json"
       assert {:ok, response} = request(url, base_url: base_url)
       assert response.status == 200
-      assert response.headers["content-type"] == ["application/ld+json"]
+
+      assert response.headers["content-type"] ==
+               [~s(application/ld+json;profile="http://iiif.io/api/image/3/context.json")]
 
       doc = :json.decode(response.body)
       assert doc["@context"] == "http://iiif.io/api/image/3/context.json"
@@ -239,12 +400,15 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
       assert doc["id"] =~ "/iiif/3/portrait.jpg"
       refute doc["id"] =~ "info.json"
 
-      # extras should at least include the standard Level 2 set
-      assert "gray" in doc["extraQualities"]
-      assert "bitonal" in doc["extraQualities"]
+      # Only what goes beyond Level 2 is listed.
+      assert doc["extraQualities"] == ["color", "gray", "bitonal"]
       assert "webp" in doc["extraFormats"]
-      assert "regionByPx" in doc["extraFeatures"]
-      assert "rotationArbitrary" in doc["extraFeatures"]
+      refute "jpg" in doc["extraFormats"]
+
+      assert doc["extraFeatures"] ==
+               ["mirroring", "profileLinkHeader", "rotationArbitrary", "sizeUpscaling"]
+
+      assert doc["maxArea"] == 25_000_000
     end
 
     # exif_rotated.jpg is stored 300×100 with EXIF orientation 6, a
@@ -270,9 +434,6 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
       assert response.status == 303
       assert [location] = response.headers["location"]
       assert String.ends_with?(location, "/iiif/3/portrait.jpg/info.json")
-
-      assert {:ok, response} = request("/iiif/3/portrait.jpg/info.json", base_url: base_url)
-      assert "baseUriRedirect" in :json.decode(response.body)["extraFeatures"]
     end
 
     test "carries a profile Link header", %{base_url: base_url} do

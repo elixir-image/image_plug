@@ -18,6 +18,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* `Image.Plug.Provider` has an optional `c:Image.Plug.Provider.response_headers/2`, whose headers go on every response to a request the provider recognised. IIIF uses it for CORS and its profile `Link`, and answers `OPTIONS` as a CORS preflight.
+
+* `Resize` `largest?: true` sizes the image as large as `:max_pixels` and the output format allow, for IIIF `max` and `^max`; `Crop` `units: :square` cuts the largest centred square, and `Operations.Threshold` turns an image black and white.
+
 * `Resize` `:face_fallback` — the gravity used in place of `:face` where no face is found or `:image_vision` is not loaded, set by each provider to what its CDN uses. Cloudinary `c_crop,g_face` centres its region on the largest face.
 
 * `Image.Plug.Pipeline.Operations.Pixelate` and `PixelateFaces` take `scale: {:auto, ratio}`, which sizes the blocks from the image or the face.
@@ -69,6 +73,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* IIIF info.json lists only what the server does: formats the parser takes, `maxArea`, and the qualities and features beyond Level 2. Its `id` drops the query, and it is plain JSON when asked for.
+
+* IIIF `bitonal` is black and white (it was 0 and 128), and `square` the centred square, not the whole image; a region outside the image, a size under a pixel, and a signed or exponent number are a 400; `max` and `^max` honour `maxArea`.
 
 * A face crop with no face found, or without `:image_vision`, takes each CDN's fallback rather than a saliency crop: the centre for Cloudflare and ImageKit, the rest of `crop` for imgix, and north or the gravity after `g_face` for Cloudinary.
 

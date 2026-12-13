@@ -113,11 +113,11 @@ defmodule Image.Plug.Provider.IIIF.RoundTripTest do
                    )
 
           "bitonal" ->
-            assert Enum.find(operations, &match?(%Operations.Posterize{levels: 2}, &1))
+            assert Enum.find(operations, &match?(%Operations.Threshold{level: 128}, &1))
 
           _ ->
             refute Enum.find(operations, &match?(%Operations.Adjust{}, &1))
-            refute Enum.find(operations, &match?(%Operations.Posterize{}, &1))
+            refute Enum.find(operations, &match?(%Operations.Threshold{}, &1))
         end
       end
     end

@@ -20,6 +20,11 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   times the other side, which may be relative. `:dpr` multiplies both sides and
   need not be whole.
 
+  `largest?: true`, with no width, height or `:size_pct`, sizes the image
+  as large as `:max_pixels` allows, with no side longer than its output
+  format takes: down to that when the image is larger, and up to it
+  only with `upscale?: true`. These are the IIIF `max` and `^max` sizes.
+
   A `:gravity` of `:face` crops to the largest face when `:image_vision`
   finds one. When it finds none, or is not loaded, `:face_fallback` takes
   its place, as each CDN does: the centre (the default), north for
@@ -162,6 +167,7 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
           face_zoom: float(),
           face_fallback: gravity(),
           size_pct: nil | number(),
+          largest?: boolean(),
           background: nil | :transparent | String.t(),
           clear_padding?: boolean(),
           opaque_jpeg_padding?: boolean(),
@@ -187,6 +193,9 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
             # emits `pct:N` when `size_pct` is set and dimensions are
             # nil.
             size_pct: nil,
+            # Sizes the image as large as `:max_pixels` and its output
+            # format allow, which IIIF `max` and `^max` ask for.
+            largest?: false,
             # The padding colour of the pad fits; `nil` is white.
             background: nil,
             clear_padding?: false,

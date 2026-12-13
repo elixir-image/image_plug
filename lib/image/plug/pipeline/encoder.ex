@@ -271,6 +271,34 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   @doc """
+  Returns the most pixels a side of an image may have in a format.
+
+  ### Arguments
+
+  * `type` is an output format, such as `:jpeg`, or `nil`.
+
+  ### Returns
+
+  * A positive integer, or
+
+  * `:infinity` for a format, or `nil`, with no limit a render can
+    reach.
+
+  ### Examples
+
+      iex> Image.Plug.Pipeline.Encoder.max_side(:webp)
+      16383
+
+      iex> Image.Plug.Pipeline.Encoder.max_side(:png)
+      :infinity
+
+  """
+  @spec max_side(Operations.Format.type() | nil) :: pos_integer() | :infinity
+  def max_side(type) do
+    Map.get(@max_sides, type, :infinity)
+  end
+
+  @doc """
   Returns the format a source is encoded to when the output keeps the
   source's own format.
 
@@ -387,7 +415,7 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # `:infinity`, like every atom, compares greater than any number.
   defp takes_sides?(type, image) do
-    max(Image.width(image), Image.height(image)) <= Map.get(@max_sides, type, :infinity)
+    max(Image.width(image), Image.height(image)) <= max_side(type)
   end
 
   defp flatten_and_prepare(image, suffix, format) do

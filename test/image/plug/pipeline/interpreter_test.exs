@@ -3019,4 +3019,76 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Image.width(resized) == 1000
     end
   end
+
+  describe "Resize with largest?" do
+    # The fixture is 640×480.
+    defp run_largest(upscale?, options) do
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{largest?: true, upscale?: upscale?})
+      |> Interpreter.execute(Image.open!(@fixture), options)
+    end
+
+    test "leaves an image within the limits as it is" do
+      image = Image.open!(@fixture)
+
+      for options <- [[max_pixels: 25_000_000], []] do
+        assert {:ok, result} = run_largest(false, options)
+        assert {:ok, +0.0, _image} = Image.compare(result, image)
+      end
+    end
+
+    test "scales an image down to :max_pixels, with or without upscale?" do
+      for upscale? <- [false, true] do
+        assert {:ok, result} = run_largest(upscale?, max_pixels: 100_000)
+        assert {Image.width(result), Image.height(result)} == {365, 273}
+      end
+    end
+
+    test "with upscale? scales the image up to :max_pixels" do
+      assert {:ok, result} = run_largest(true, max_pixels: 1_000_000)
+      assert {Image.width(result), Image.height(result)} == {1154, 866}
+    end
+
+    test "keeps a side within what the output format takes" do
+      assert {:ok, result} = run_largest(true, max_pixels: 400_000_000, output_format: :webp)
+      assert max(Image.width(result), Image.height(result)) == 16_383
+    end
+  end
+
+  describe "Crop" do
+    test "units: :square cuts the largest square, centred" do
+      image = Image.open!(@landscape)
+      side = min(Image.width(image), Image.height(image))
+
+      assert {:ok, square} =
+               Interpreter.execute(
+                 %Pipeline{operations: [%Operations.Crop{units: :square}]},
+                 image
+               )
+
+      {:ok, expected} = Image.crop(image, div(Image.width(image) - side, 2), 0, side, side)
+      assert {:ok, +0.0, _image} = Image.compare(square, expected)
+    end
+
+    test "a region outside the image, or with no pixels, is an error" do
+      image = Image.open!(@fixture)
+
+      for crop <- [
+            %Operations.Crop{x: 640, y: 0, width: 10, height: 10},
+            %Operations.Crop{x: 0, y: 480, width: 10, height: 10},
+            %Operations.Crop{x: 100, y: 0, width: 10, height: 10, units: :percent},
+            %Operations.Crop{x: 0, y: 0, width: 0.1, height: 10, units: :percent}
+          ] do
+        assert {:error, %Image.Plug.Error{tag: :invalid_option}} =
+                 Interpreter.execute(%Pipeline{operations: [crop]}, image)
+      end
+    end
+
+    test "a region that runs past an edge is cut short there" do
+      image = Image.open!(@fixture)
+      crop = %Operations.Crop{x: 600, y: 400, width: 100, height: 100}
+      assert {:ok, cut} = Interpreter.execute(%Pipeline{operations: [crop]}, image)
+      assert {40, 80} == {Image.width(cut), Image.height(cut)}
+    end
+  end
 end

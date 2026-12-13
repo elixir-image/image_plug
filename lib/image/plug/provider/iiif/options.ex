@@ -21,7 +21,16 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Operations
+  alias Image.Plug.Provider.IIIF.InfoJson
   alias Image.Plug.Provider.Number
+
+  @qualities ~w(default color gray bitonal)
+
+  @integer ~r/^\d+$/
+  @decimal ~r/^\d+(\.\d+)?$/
+
+  # The long names of two formats, taken as the IIIF names `jpg` and `tif`.
+  @format_aliases %{"jpeg" => "jpg", "tiff" => "tif"}
 
   @doc """
   Parses the four IIIF option segments into a `Pipeline`.
@@ -77,31 +86,19 @@ defmodule Image.Plug.Provider.IIIF.Options do
   # ── region ──────────────────────────────────────────────────────
   #
   # `full` — full image (no Crop operation).
-  # `square` — largest centred square. Cannot be resolved without
-  #            knowing the source dimensions, so we encode it as a
-  #            percentage Crop centred on the image. The interpreter
-  #            resolves the actual pixel rectangle at apply time.
-  # `x,y,w,h` — pixel rectangle.
-  # `pct:x,y,w,h` — percentage rectangle.
+  # `square` — the largest square, centred; its size depends on the
+  #            image, so the interpreter places it.
+  # `x,y,w,h` — pixel rectangle, non-negative integers.
+  # `pct:x,y,w,h` — percentage rectangle, decimals.
 
   defp parse_region("full"), do: {:ok, nil}
 
   defp parse_region("square") do
-    # The IIIF spec says a `square` region is the largest centred
-    # square crop. We emit a percent-Crop with width/height = 100/min
-    # but x/y dependent on the actual source aspect ratio at apply
-    # time. Since the interpreter resolves percentages against the
-    # ACTUAL source dimensions, the safest cross-aspect encoding is
-    # `0,0,100,100` plus a special-case in the interpreter — but we
-    # can't add that without Crop knowing about a `:square` mode.
-    # Pragmatic choice: emit `pct:0,0,100,100` (whole image) and
-    # document the gap. Most IIIF clients prefer explicit pixel
-    # squares from info.json anyway.
-    {:ok, %Operations.Crop{x: 0, y: 0, width: 100, height: 100, units: :percent}}
+    {:ok, %Operations.Crop{units: :square}}
   end
 
   defp parse_region("pct:" <> rest) do
-    case parse_four_numbers(rest) do
+    case parse_four(rest, &parse_decimal/1) do
       {:ok, [x, y, w, h]} when w > 0 and h > 0 ->
         {:ok, %Operations.Crop{x: x, y: y, width: w, height: h, units: :percent}}
 
@@ -111,16 +108,9 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp parse_region(other) do
-    case parse_four_numbers(other) do
+    case parse_four(other, &parse_integer/1) do
       {:ok, [x, y, w, h]} when w > 0 and h > 0 ->
-        {:ok,
-         %Operations.Crop{
-           x: trunc(x),
-           y: trunc(y),
-           width: trunc(w),
-           height: trunc(h),
-           units: :pixels
-         }}
+        {:ok, %Operations.Crop{x: x, y: y, width: w, height: h, units: :pixels}}
 
       _ ->
         {:error, invalid_region(other)}
@@ -129,8 +119,8 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
   # ── size ────────────────────────────────────────────────────────
   #
-  # `max` / `^max`           — no Resize (or upscale-allowed Resize
-  #                             with no dimension constraint).
+  # `max` / `^max`           — the largest size the server allows,
+  #                             not beyond the region without `^`.
   # `w,`  / `^w,`            — width-only resize.
   # `,h`  / `^,h`            — height-only resize.
   # `w,h` / `^w,h`           — distort-fit (squeeze).
@@ -140,13 +130,13 @@ defmodule Image.Plug.Provider.IIIF.Options do
   # The leading `^` permits upscaling — `Resize.upscale?: true`.
   # Without it, `upscale?: false`.
 
-  defp parse_size("max"), do: {:ok, %Operations.Resize{upscale?: false}}
-  defp parse_size("^max"), do: {:ok, %Operations.Resize{upscale?: true}}
+  defp parse_size("max"), do: {:ok, %Operations.Resize{largest?: true, upscale?: false}}
+  defp parse_size("^max"), do: {:ok, %Operations.Resize{largest?: true, upscale?: true}}
   defp parse_size("^" <> rest), do: parse_size_body(rest, true)
   defp parse_size(other), do: parse_size_body(other, false)
 
   defp parse_size_body("pct:" <> n, upscale?) do
-    case parse_number(n) do
+    case parse_decimal(n) do
       # Without `^`, n must not be greater than 100 (IIIF Image API
       # 3.0 §4.2).
       {:ok, pct} when pct > 0 and (upscale? or pct <= 100) ->
@@ -201,8 +191,8 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp parse_dim(string, size) do
-    case Number.parse_integer(string) do
-      {n, ""} when n > 0 -> {:ok, n}
+    case parse_integer(string) do
+      {:ok, n} when n > 0 -> {:ok, n}
       _ -> {:error, invalid_size(size)}
     end
   end
@@ -247,8 +237,8 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp parse_angle(s) do
-    case Number.parse_float(s) do
-      {n, ""} when n >= 0 and n <= 360 ->
+    case parse_decimal(s) do
+      {:ok, n} when n <= 360 ->
         {:ok, [%Operations.Rotate{angle: rotation_value(n)}]}
 
       _ ->
@@ -267,63 +257,98 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
   # ── quality.format ──────────────────────────────────────────────
 
-  @qualities ~w(default color gray bitonal)
-  @formats ~w(jpg jpeg png gif webp tif tiff jp2 pdf)
-
   defp parse_quality_dot_format(s) do
-    case String.split(s, ".", parts: 2) do
-      [quality, format] when quality in @qualities and format in @formats ->
-        {:ok, quality, format}
+    formats = InfoJson.formats()
 
-      _ ->
-        {:error,
-         Error.new(:malformed_url, "IIIF quality.format segment is malformed",
-           details: %{
-             segment: "quality.format",
-             value: s,
-             allowed_qualities: @qualities,
-             allowed_formats: @formats
-           }
-         )}
+    case String.split(s, ".", parts: 2) do
+      [quality, format] when quality in @qualities ->
+        supported_format(quality, Map.get(@format_aliases, format, format), formats, s)
+
+      _other ->
+        {:error, invalid_quality_dot_format(s, formats)}
     end
+  end
+
+  defp supported_format(quality, format, formats, value) do
+    if format in formats do
+      {:ok, quality, format}
+    else
+      {:error, invalid_quality_dot_format(value, formats)}
+    end
+  end
+
+  defp invalid_quality_dot_format(value, formats) do
+    Error.new(:malformed_url, "IIIF quality.format segment is malformed",
+      details: %{
+        segment: "quality.format",
+        value: value,
+        allowed_qualities: @qualities,
+        allowed_formats: formats
+      }
+    )
   end
 
   defp quality_to_operations("default"), do: []
   defp quality_to_operations("color"), do: []
   defp quality_to_operations("gray"), do: [%Operations.Adjust{saturation: 0.0}]
-  defp quality_to_operations("bitonal"), do: [%Operations.Posterize{levels: 2}]
+  defp quality_to_operations("bitonal"), do: [%Operations.Threshold{}]
 
   defp format_to_output("jpg"), do: %Operations.Format{type: :jpeg}
-  defp format_to_output("jpeg"), do: %Operations.Format{type: :jpeg}
   defp format_to_output("png"), do: %Operations.Format{type: :png}
   defp format_to_output("gif"), do: %Operations.Format{type: :gif}
   defp format_to_output("webp"), do: %Operations.Format{type: :webp}
   defp format_to_output("tif"), do: %Operations.Format{type: :tiff}
-  defp format_to_output("tiff"), do: %Operations.Format{type: :tiff}
   defp format_to_output("jp2"), do: %Operations.Format{type: :jp2}
-  defp format_to_output("pdf"), do: %Operations.Format{type: :pdf}
+  defp format_to_output("avif"), do: %Operations.Format{type: :avif}
 
-  defp parse_four_numbers(s) do
-    parts = String.split(s, ",")
+  defp parse_four(string, parse) do
+    parsed =
+      string
+      |> String.split(",")
+      |> Enum.map(parse)
 
-    if length(parts) == 4 do
-      parsed = Enum.map(parts, &parse_number/1)
-
-      if Enum.all?(parsed, &match?({:ok, _}, &1)) do
-        {:ok, Enum.map(parsed, fn {:ok, n} -> n end)}
-      else
-        :error
-      end
+    if match?([{:ok, _}, {:ok, _}, {:ok, _}, {:ok, _}], parsed) do
+      {:ok, Enum.map(parsed, fn {:ok, n} -> n end)}
     else
       :error
     end
   end
 
-  defp parse_number(s) do
-    case Number.parse_float(s) do
-      {n, ""} -> {:ok, n}
-      _ -> :error
+  # The IIIF Image API takes pixel values as non-negative integers, and
+  # percentages and angles as decimal digits with an optional `.` and
+  # fraction: no sign and no exponent.
+  defp parse_integer(string) do
+    if Regex.match?(@integer, string) do
+      to_integer(Number.parse_integer(string))
+    else
+      :error
     end
+  end
+
+  # A number too large to compute with does not parse.
+  defp to_integer({number, ""}) do
+    {:ok, number}
+  end
+
+  defp to_integer(_other) do
+    :error
+  end
+
+  defp parse_decimal(string) do
+    if Regex.match?(@decimal, string) do
+      to_float(Number.parse_float(string))
+    else
+      :error
+    end
+  end
+
+  # `Number.parse_float/1` keeps a number within what can be computed with.
+  defp to_float({number, ""}) do
+    {:ok, number}
+  end
+
+  defp to_float(_other) do
+    :error
   end
 
   defp invalid_region(value) do

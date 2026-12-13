@@ -40,11 +40,21 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
                Enum.find(operations, &match?(%Operations.Crop{}, &1))
     end
 
-    test "square → percent Crop covering whole image (lossy fallback)" do
+    test "square → a Crop of the largest centred square" do
       assert {:ok, %Pipeline{operations: operations}} = parse("square", "max", "0", "default.jpg")
 
-      assert %Operations.Crop{units: :percent, width: 100, height: 100} =
+      assert %Operations.Crop{units: :square} =
                Enum.find(operations, &match?(%Operations.Crop{}, &1))
+    end
+
+    test "only non-negative integers in pixels and decimal digits in percentages" do
+      for region <-
+            ["-5,0,10,10", "1e2,0,10,10", "0,0,10.5,10", "+5,0,10,10", "0,0,0,10"] ++
+              ["pct:-1,0,10,10", "pct:1e1,0,10,10", "pct:.5,0,10,10", "pct:0,0,0,10"] ++
+              ["0,0,10", "0,0,10,10,10", "0, 0,10,10"] do
+        assert {^region, {:error, %{tag: :malformed_url}}} =
+                 {region, parse(region, "max", "0", "default.jpg")}
+      end
     end
 
     test "garbage region → malformed_url" do
@@ -53,17 +63,17 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
   end
 
   describe "size" do
-    test "max → Resize{upscale?: false}" do
+    test "max → the largest size, not beyond the region" do
       assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "default.jpg")
 
-      assert %Operations.Resize{upscale?: false, width: nil, height: nil} =
+      assert %Operations.Resize{largest?: true, upscale?: false, width: nil, height: nil} =
                Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
-    test "^max → Resize{upscale?: true}" do
+    test "^max → the largest size the server allows" do
       assert {:ok, %Pipeline{operations: operations}} = parse("full", "^max", "0", "default.jpg")
 
-      assert %Operations.Resize{upscale?: true} =
+      assert %Operations.Resize{largest?: true, upscale?: true} =
                Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
@@ -225,11 +235,11 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
       assert s == 0.0
     end
 
-    test "bitonal → Posterize{levels: 2}" do
+    test "bitonal → Threshold at 128" do
       assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "bitonal.png")
 
-      assert %Operations.Posterize{levels: 2} =
-               Enum.find(operations, &match?(%Operations.Posterize{}, &1))
+      assert %Operations.Threshold{level: 128} =
+               Enum.find(operations, &match?(%Operations.Threshold{}, &1))
     end
   end
 
@@ -254,9 +264,21 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
       assert out.type == :tiff
     end
 
-    test ".jp2 → :jp2" do
-      assert {:ok, %Pipeline{output: out}} = parse("full", "max", "0", "default.jp2")
-      assert out.type == :jp2
+    test "a format is taken only when this libvips writes it" do
+      for {format, type, writes?} <- [
+            {"jp2", :jp2, Image.Plug.Capabilities.jp2_write?()},
+            {"avif", :avif, Image.Plug.Capabilities.avif_write?()},
+            {"gif", :gif, Image.Plug.Capabilities.gif_write?()},
+            {"pdf", :pdf, false}
+          ] do
+        result = parse("full", "max", "0", "default." <> format)
+
+        if writes? do
+          assert {^format, {:ok, %Pipeline{output: %{type: ^type}}}} = {format, result}
+        else
+          assert {^format, {:error, %{tag: :malformed_url}}} = {format, result}
+        end
+      end
     end
 
     test ".bmp (unsupported) → malformed_url" do

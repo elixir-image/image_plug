@@ -18,10 +18,17 @@ defmodule Image.Plug.Pipeline.Operations.Crop do
     time, which means the same operation can be reused across sources of
     different dimensions.
 
+  * `:square` — the largest square the image holds, centred, as the IIIF
+    `square` region is. The four values are not used.
+
+  A region that starts outside the image, or is less than one pixel
+  wide or high once resolved, is an error (a 400); one that runs past
+  an edge is cut short there.
+
   ### Used by
 
   * The IIIF Image API 3.0 provider's `region` URL segment, which
-    accepts both `x,y,w,h` (pixels) and `pct:x,y,w,h` (percent) forms.
+    accepts `x,y,w,h` (pixels), `pct:x,y,w,h` (percent) and `square`.
 
   ### Canonical order
 
@@ -32,7 +39,7 @@ defmodule Image.Plug.Pipeline.Operations.Crop do
 
   """
 
-  @type units :: :pixels | :percent
+  @type units :: :pixels | :percent | :square
   @type t :: %__MODULE__{
           x: number(),
           y: number(),

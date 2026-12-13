@@ -155,6 +155,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
     {Operations.ReplaceColor, 75},
     # Pixel-domain effects.
     {Operations.Posterize, 76},
+    {Operations.Threshold, 76},
     {Operations.Pixelate, 77},
     {Operations.PixelateFaces, 78},
     {Operations.Blur, 80},
@@ -190,6 +191,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
     Operations.Tint,
     Operations.ReplaceColor,
     Operations.Posterize,
+    Operations.Threshold,
     Operations.Pixelate,
     Operations.PixelateFaces,
     Operations.Blur,
@@ -424,7 +426,8 @@ defmodule Image.Plug.Pipeline.Normaliser do
     Map.get(@order_map, operation.__struct__, 999)
   end
 
-  defp no_operation?(%Operations.Resize{width: nil, height: nil, size_pct: nil}), do: true
+  defp no_operation?(%Operations.Resize{width: nil, height: nil, size_pct: nil, largest?: false}),
+    do: true
 
   defp no_operation?(%Operations.Resize{width: nil, height: nil, size_pct: pct})
        when pct in [0, +0.0], do: true
@@ -466,7 +469,9 @@ defmodule Image.Plug.Pipeline.Normaliser do
   # treated as a no-operation. The IIIF spec requires servers to reject
   # such regions; the normaliser drops them quietly so a stray
   # `region={:pixels, 0, 0, 0, 0}` doesn't crash the pipeline.
-  defp no_operation?(%Operations.Crop{width: w, height: h}) when w <= 0 or h <= 0, do: true
+  defp no_operation?(%Operations.Crop{units: units, width: w, height: h})
+       when units != :square and (w <= 0 or h <= 0),
+       do: true
 
   defp no_operation?(_), do: false
 end

@@ -16,6 +16,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     ColorProfile,
     DisplayP3Adjust,
     EncodedAdjust,
+    Encoder,
     HslAdjust,
     Operations,
     ProminentColor,
@@ -205,7 +206,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp run_operation(operation, image, options) do
     max_pixels = Keyword.get(options, :max_pixels)
 
-    with {:ok, operation} <- upscale_policy(operation, image),
+    with {:ok, operation} <- largest_size(operation, image, options),
+         {:ok, operation} <- upscale_policy(operation, image),
          :ok <- check_projected(projected_dimensions(operation, image), max_pixels, operation),
          {:ok, result} <- apply_op_in_values(operation, image, options),
          :ok <- check_growth(image, result, max_pixels, operation) do
@@ -272,6 +274,59 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp with_profile_of(_image, error) do
     error
+  end
+
+  # `largest?` sizes the image as large as `:max_pixels` and the output
+  # format's longest side allow, and no larger than it is without
+  # `upscale?`. Rounding down keeps the area within the limit.
+  defp largest_size(%Operations.Resize{largest?: true} = resize, image, options) do
+    width = Image.width(image)
+    height = Image.height(image)
+    scale = largest_scale(resize, {width, height}, options)
+
+    {:ok,
+     %{
+       resize
+       | largest?: false,
+         width: max(floor(width * scale), 1),
+         height: max(floor(height * scale), 1),
+         fit: :squeeze
+     }}
+  end
+
+  defp largest_size(operation, _image, _options) do
+    {:ok, operation}
+  end
+
+  defp largest_scale(%Operations.Resize{upscale?: upscale?}, {width, height}, options) do
+    by_area = area_scale(Keyword.get(options, :max_pixels), width * height)
+
+    by_side =
+      side_scale(Encoder.max_side(Keyword.get(options, :output_format)), max(width, height))
+
+    scale = min(by_area, by_side)
+
+    if upscale? do
+      scale
+    else
+      min(scale, 1.0)
+    end
+  end
+
+  defp area_scale(nil, _area) do
+    1.0
+  end
+
+  defp area_scale(max_pixels, area) do
+    :math.sqrt(max_pixels / area)
+  end
+
+  defp side_scale(:infinity, _longest) do
+    1.0e300
+  end
+
+  defp side_scale(max_side, longest) do
+    max_side / longest
   end
 
   # A Resize with `upscale?: false` (IIIF sizes without `^`) never
@@ -407,11 +462,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Crop ----------
 
-  # Pixel coordinates pass straight through to `Image.crop/5`. The
-  # source dimensions are read at apply time so an out-of-bounds
-  # region can be clamped (the IIIF spec wants a 400 with a "could
-  # be returned smaller than requested" note rather than a hard
-  # rejection).
+  # A region is cut short where it runs past an edge. One that starts
+  # outside the image, or that is less than a pixel wide or high once
+  # resolved, is refused, as the IIIF Image API asks.
   defp apply_operation(
          %Operations.Crop{units: :pixels, x: x, y: y, width: w, height: h},
          image,
@@ -436,6 +489,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     pw = trunc(src_w * w / 100)
     ph = trunc(src_h * h / 100)
     do_crop(image, px, py, pw, ph)
+  end
+
+  # The largest square, centred in the longer dimension.
+  defp apply_operation(%Operations.Crop{units: :square}, image, _options) do
+    side = min(Image.width(image), Image.height(image))
+    x = div(Image.width(image) - side, 2)
+    y = div(Image.height(image) - side, 2)
+    do_crop(image, x, y, side, side)
   end
 
   # ---------- Adjust ----------
@@ -659,6 +720,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # ---------- Threshold ----------
+
+  defp apply_operation(%Operations.Threshold{level: level}, image, _options) do
+    case Image.threshold(image, level) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, operation_error("threshold", reason)}
+    end
+  end
+
   # ---------- Rounded ----------
 
   defp apply_operation(%Operations.Rounded{radius: radius} = rounded, image, _options) do
@@ -746,12 +816,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp do_crop(image, x, y, w, h) do
     src_w = Image.width(image)
     src_h = Image.height(image)
-    clamp_x = x |> max(0) |> min(src_w - 1)
-    clamp_y = y |> max(0) |> min(src_h - 1)
-    clamp_w = w |> max(1) |> min(src_w - clamp_x)
-    clamp_h = h |> max(1) |> min(src_h - clamp_y)
 
-    case Image.crop(image, clamp_x, clamp_y, clamp_w, clamp_h) do
+    if region_outside?({x, y, w, h}, src_w, src_h) do
+      {:error,
+       Error.new(:invalid_option, "the region is outside the image or has no pixels",
+         details: %{region: {x, y, w, h}, image: {src_w, src_h}}
+       )}
+    else
+      cut(image, x, y, min(w, src_w - x), min(h, src_h - y))
+    end
+  end
+
+  defp region_outside?({x, y, width, height}, image_width, image_height) do
+    x < 0 or y < 0 or x >= image_width or y >= image_height or width < 1 or height < 1
+  end
+
+  defp cut(image, x, y, width, height) do
+    case Image.crop(image, x, y, width, height) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, operation_error("crop", reason)}
     end
@@ -1703,9 +1784,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
     do_resize(%{resize | face_fallback: pixel_focal(x, y, image)}, image)
   end
 
+  # A size under one pixel is refused, as the IIIF Image API asks.
   defp do_resize(%Operations.Resize{size_pct: pct} = resize, image)
        when is_number(pct) and pct > 0 do
-    do_resize(percent_resize(resize, image), image)
+    case percent_resize(resize, image) do
+      %Operations.Resize{width: width, height: height} when width < 1 or height < 1 ->
+        {:error,
+         Error.new(:invalid_option, "the requested size is less than one pixel",
+           details: %{size_pct: pct, image: {Image.width(image), Image.height(image)}}
+         )}
+
+      sized ->
+        do_resize(sized, image)
+    end
   end
 
   # With one side given there is nothing to crop. The other side is rounded,
@@ -1928,8 +2019,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp percent_resize(%Operations.Resize{size_pct: pct} = resize, image) do
-    new_w = max(trunc(Image.width(image) * pct / 100), 1)
-    new_h = max(trunc(Image.height(image) * pct / 100), 1)
+    new_w = trunc(Image.width(image) * pct / 100)
+    new_h = trunc(Image.height(image) * pct / 100)
     %{resize | size_pct: nil, width: new_w, height: new_h}
   end
 

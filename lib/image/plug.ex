@@ -221,7 +221,11 @@ defmodule Image.Plug do
     # `:request_timeout` is a budget for the whole request, so the
     # deadline is fixed here and every load and render takes what remains.
     deadline = System.monotonic_time(:millisecond) + options.request_timeout
-    conn = Plug.Conn.put_private(original_conn, :image_plug_deadline, deadline)
+
+    conn =
+      original_conn
+      |> Plug.Conn.put_private(:image_plug_deadline, deadline)
+      |> register_provider_headers(options)
 
     :telemetry.execute(
       options.telemetry_prefix ++ [:request, :start],
@@ -291,6 +295,27 @@ defmodule Image.Plug do
 
   defp abort_response(_reason, _conn) do
     true
+  end
+
+  # Adds the provider's own headers to whatever response is sent. A request
+  # the provider does not recognise returns the original conn, so they are
+  # added only to responses this plug sends.
+  defp register_provider_headers(conn, %Options{provider: provider} = options) do
+    if provider_headers?(provider) do
+      Plug.Conn.register_before_send(conn, fn sending ->
+        sending
+        |> provider.response_headers(options.provider_options)
+        |> Enum.reduce(sending, fn {key, value}, acc ->
+          Plug.Conn.put_resp_header(acc, key, value)
+        end)
+      end)
+    else
+      conn
+    end
+  end
+
+  defp provider_headers?(provider) do
+    Code.ensure_loaded?(provider) and function_exported?(provider, :response_headers, 2)
   end
 
   # Resolves and validates the application-environment configuration for the
@@ -492,18 +517,26 @@ defmodule Image.Plug do
 
   # Info-document requests (currently only IIIF Image API 3.0
   # `info.json`). Loads the source long enough to read its
-  # dimensions, builds the JSON document, and sends it as
-  # `application/ld+json` per the IIIF spec. No transform happens —
+  # dimensions, builds the JSON document, and sends it as JSON-LD, or
+  # as plain JSON to a client that asks for that. No transform happens —
   # the source bytes are not encoded into the response.
   defp run_info(conn, :iiif_image_info, source, options) do
     with {:ok, image, _meta} <- wrap(load_source(conn, source, options)) do
-      id = canonical_iiif_id(conn)
-      doc = Image.Plug.Provider.IIIF.InfoJson.build(id, upright_dimensions(image))
-      body = :json.encode(doc) |> IO.iodata_to_binary()
+      id = iiif_base_uri(conn)
+
+      doc =
+        Image.Plug.Provider.IIIF.InfoJson.build(id, upright_dimensions(image),
+          max_area: options.max_pixels
+        )
+
+      body =
+        doc
+        |> :json.encode()
+        |> IO.iodata_to_binary()
 
       conn
-      |> put_content_type("application/ld+json")
-      |> Plug.Conn.put_resp_header("link", iiif_profile_link())
+      |> Plug.Conn.put_resp_header("content-type", iiif_info_type(accept_header(conn)))
+      |> Plug.Conn.put_resp_header("vary", "accept")
       |> Plug.Conn.put_resp_header("cache-control", "public, max-age=86400")
       |> Plug.Conn.send_resp(200, body)
       |> then(&{:ok, &1})
@@ -513,18 +546,32 @@ defmodule Image.Plug do
   # A bare IIIF identifier, the image's base URI, redirects to its
   # info.json (IIIF Image API 3.0 §2.2).
   defp run_info(conn, :iiif_base_uri, _source, _options) do
-    location =
-      conn
-      |> Plug.Conn.request_url()
-      |> URI.parse()
-      |> Map.put(:query, nil)
-      |> URI.to_string()
-
     conn
-    |> Plug.Conn.put_resp_header("location", location <> "/info.json")
+    |> Plug.Conn.put_resp_header("location", iiif_base_uri(conn) <> "/info.json")
     |> Plug.Conn.put_resp_header("cache-control", "public, max-age=86400")
     |> Plug.Conn.send_resp(303, "")
     |> then(&{:ok, &1})
+  end
+
+  # A CORS preflight: no body, the methods a client may use, and the
+  # headers it asked to send. The provider adds the allowed origin.
+  defp run_info(conn, :cors_preflight, _source, _options) do
+    requested = Plug.Conn.get_req_header(conn, "access-control-request-headers")
+
+    conn
+    |> Plug.Conn.put_resp_header("access-control-allow-methods", "GET, HEAD, OPTIONS")
+    |> put_allowed_headers(requested)
+    |> Plug.Conn.put_resp_header("access-control-max-age", "86400")
+    |> Plug.Conn.send_resp(204, "")
+    |> then(&{:ok, &1})
+  end
+
+  defp put_allowed_headers(conn, []) do
+    conn
+  end
+
+  defp put_allowed_headers(conn, [_ | _] = requested) do
+    Plug.Conn.put_resp_header(conn, "access-control-allow-headers", Enum.join(requested, ", "))
   end
 
   # The size of the image once it is turned upright from its EXIF
@@ -540,17 +587,47 @@ defmodule Image.Plug do
     end
   end
 
-  # The IIIF spec wants the `id` to be the canonical URL of the
-  # image service — i.e. the request URL with `/info.json` stripped.
-  defp canonical_iiif_id(%Plug.Conn{} = conn) do
-    full = Plug.Conn.request_url(conn)
-    String.replace_suffix(full, "/info.json", "")
+  # The image's base URI, which is the `id` of its info.json: the request
+  # URL without its query and without `/info.json` (IIIF Image API 3.0
+  # §5.2).
+  defp iiif_base_uri(%Plug.Conn{} = conn) do
+    conn
+    |> Plug.Conn.request_url()
+    |> URI.parse()
+    |> Map.put(:query, nil)
+    |> URI.to_string()
+    |> String.replace_suffix("/info.json", "")
   end
 
-  # Per IIIF Image API 3.0 §6, servers SHOULD include a `Link`
-  # header pointing to the profile URI in info.json responses.
-  defp iiif_profile_link do
-    ~s(<http://iiif.io/api/image/3/level2.json>;rel="profile")
+  # JSON-LD with the IIIF context as its profile, unless the client asks
+  # for plain JSON and not for JSON-LD (IIIF Image API 3.0 §5.1).
+  defp iiif_info_type(accept) do
+    if plain_json?(accept) do
+      "application/json"
+    else
+      ~s(application/ld+json;profile="http://iiif.io/api/image/3/context.json")
+    end
+  end
+
+  defp plain_json?(nil) do
+    false
+  end
+
+  defp plain_json?(accept) do
+    types =
+      accept
+      |> String.split(",")
+      |> Enum.map(&media_type/1)
+
+    "application/json" in types and "application/ld+json" not in types
+  end
+
+  defp media_type(entry) do
+    entry
+    |> String.split(";", parts: 2)
+    |> hd()
+    |> String.trim()
+    |> String.downcase()
   end
 
   # Lifts `{:ok, ...}` and `{:error, %Error{}}` into the
