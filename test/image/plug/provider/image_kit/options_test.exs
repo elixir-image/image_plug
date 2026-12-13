@@ -854,7 +854,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
     # Pixels measured on the live CDN (2026-12-13), on an opaque photo and on a
     # transparent logo.
-    test "a translucent bg- colours what it adds to an opaque image, and lies behind one with transparency" do
+    test "a translucent bg- colours what it adds to an opaque image, and lies behind one with transparency, under the border" do
       opaque = Image.new!(40, 40, color: [120, 90, 60])
       clear = Image.new!(40, 40, color: [0, 0, 0, 0])
 
@@ -867,7 +867,9 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {opaque, "b-2_0000FF50,bg-FF000050", {0, 0}, [0, 0, 255, 128]},
             {opaque, "rt-20,r-5,bg-40404050", {6, 0}, [104, 104, 104, 191]},
             {clear, "rt-20,bg-FF000050,e-grayscale", {0, 0}, [255, 0, 0, 128]},
-            {clear, "w-40,h-30,cm-pad_resize,bg-FF000050,e-grayscale", {0, 0}, [255, 0, 0, 128]}
+            {clear, "w-40,h-30,cm-pad_resize,bg-FF000050,e-grayscale", {0, 0}, [255, 0, 0, 128]},
+            {clear, "b-2_0000FF50,bg-FF000050", {0, 0}, [0, 0, 255, 128]},
+            {clear, "b-2_0000FF50,bg-FF000050,e-grayscale", {10, 10}, [255, 0, 0, 128]}
           ] do
         {:ok, pipeline} = Options.parse(options)
         {:ok, pipeline} = Normaliser.normalise(pipeline)

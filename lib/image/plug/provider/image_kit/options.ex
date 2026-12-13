@@ -596,7 +596,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       ])
 
     {turns, start} = split_turns(stage_start(acc))
-    [turns | in_groups(start, middle ++ last)]
+    [turns | in_groups(start, framed(acc, border_fill(acc)) ++ middle ++ last)]
   end
 
   # ImageKit trims an image after it has flipped and rotated it, where the
@@ -638,9 +638,20 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # `bg-` colours the corners that `r-` cuts off as well. A translucent one is
   # filled in only here, as a second time would make it more opaque.
   defp last_fill(acc) do
+    if find_one(acc.appended, Operations.Rounded) do
+      find_one(acc.appended, Operations.Background)
+    else
+      nil
+    end
+  end
+
+  # Without `r-`, a translucent `bg-` is laid behind the image after
+  # `e-grayscale` and before the border, which it leaves as it is (measured
+  # on the live CDN, 2026-12-13).
+  defp border_fill(acc) do
     background = find_one(acc.appended, Operations.Background)
 
-    if find_one(acc.appended, Operations.Rounded) || translucent_fill?(background) do
+    if translucent_fill?(background) and is_nil(find_one(acc.appended, Operations.Rounded)) do
       background
     else
       nil
@@ -671,9 +682,32 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       find_one(acc.appended, Operations.Rotate),
       find_one(acc.appended, Operations.Flip),
       acc.resize,
-      first_fill(acc),
+      first_fill(acc)
+      | framing(acc, border_fill(acc))
+    ])
+  end
+
+  # The border and `e-grayscale`, which comes before a fill behind the border.
+  defp framing(acc, nil) do
+    [
       find_one(acc.appended, Operations.Border),
       acc.adjust,
+      find_one(acc.appended, Operations.Enhance)
+    ]
+  end
+
+  defp framing(acc, _fill) do
+    [acc.adjust]
+  end
+
+  defp framed(_acc, nil) do
+    []
+  end
+
+  defp framed(acc, fill) do
+    compact([
+      fill,
+      find_one(acc.appended, Operations.Border),
       find_one(acc.appended, Operations.Enhance)
     ])
   end
