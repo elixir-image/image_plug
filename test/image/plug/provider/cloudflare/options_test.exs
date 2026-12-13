@@ -41,7 +41,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"contain", :contain},
             {"cover", :cover},
             {"crop", :crop},
-            {"pad", :pad_scale_down},
+            {"pad", :pad},
             {"scale-down", :scale_down},
             {"scale-up", :scale_up},
             {"squeeze", :squeeze}

@@ -60,8 +60,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     "contain" => :contain,
     "cover" => :cover,
     "crop" => :crop,
-    # Cloudflare's `pad` never enlarges the image within the canvas.
-    "pad" => :pad_scale_down,
+    # Cloudflare documents that `pad` never enlarges the image, but the live
+    # CDN enlarges it to fill the box (measured 2026-12-13).
+    "pad" => :pad,
     "scale-down" => :scale_down,
     "scale-up" => :scale_up,
     "squeeze" => :squeeze

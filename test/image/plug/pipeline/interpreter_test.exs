@@ -1411,7 +1411,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       end
     end
 
-    test "Cloudflare scale-up never shrinks and pad never enlarges" do
+    # Cloudflare documents that pad never enlarges; the live CDN enlarges it
+    # to fill the box (measured 2026-12-13).
+    test "Cloudflare scale-up never shrinks and pad enlarges, as the live CDN does" do
       cloudflare = Image.Plug.Provider.Cloudflare.Options
 
       assert padded_size(cloudflare, "width=2000,height=1500,fit=scale-up", {864, 576}) ==
@@ -1421,7 +1423,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
                {{864, 576}, {864, 576}}
 
       assert padded_size(cloudflare, "width=2000,height=1500,fit=pad", {864, 576}) ==
-               {{2000, 1500}, {864, 576}}
+               {{2000, 1500}, {2000, 1333}}
     end
 
     # A 300×100 image stored with EXIF orientation 6 (a quarter turn
