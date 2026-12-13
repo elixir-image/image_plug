@@ -418,6 +418,44 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
+    # Measured on the live CDN, 2026-12-13: each is a 400 there.
+    test "a number written with a plus sign is refused" do
+      for options <- [
+            "w_+300",
+            "w_300,h_+200,c_fill",
+            "a_+90",
+            "c_thumb,g_face,w_100,h_100,z_+0.5",
+            "e_blur:+300",
+            "e_brightness:+30",
+            "e_sharpen:+100",
+            "e_saturation:+20",
+            "e_gamma:+20",
+            "e_pixelate:+20",
+            "e_pixelate_faces:+20",
+            "e_vignette:+50",
+            "e_auto_brightness:+50",
+            "e_fade:+0"
+          ] do
+        assert {options, {:error, :invalid_option}} ==
+                 {options,
+                  options
+                  |> Options.parse()
+                  |> error_tag()}
+      end
+    end
+
+    # The live CDN reads these as the number without the sign.
+    test "contrast, replace_color, trim and cartoonify read a plus sign" do
+      for {signed, unsigned} <- [
+            {"e_contrast:+60", "e_contrast:60"},
+            {"e_replace_color:blue:+10:red", "e_replace_color:blue:10:red"},
+            {"e_trim:+30", "e_trim:30"},
+            {"e_cartoonify:50:+20", "e_cartoonify:50:20"}
+          ] do
+        assert {signed, Options.parse(signed)} == {signed, Options.parse(unsigned)}
+      end
+    end
+
     defp error_tag({:error, %Error{tag: tag}}) do
       {:error, tag}
     end

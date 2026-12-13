@@ -52,6 +52,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # CDN, 2026-12-12).
   @largest_block 200
 
+  # Cloudinary refuses a number written with a plus sign, as these keys and
+  # the parameters of every effect but these take one (measured on the live
+  # CDN, 2026-12-13). The effects read `+20` as 20.
+  @plus_refused_keys ~w(w h a z)
+  @plus_signed_effects ~w(contrast replace_color trim cartoonify)
+
   # Cloudinary `c_` modes → canonical fit. `c_crop` cuts the region out
   # of the original without resizing (`:extract`); `c_lfill` fills the
   # box but never enlarges (`:crop`).
@@ -1244,6 +1250,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # ---------- per-key parsers ----------
   # Sizing -----------------------------------------------------------
 
+  defp apply_entry(key, "+" <> _number = value, _acc, _strict?) when key in @plus_refused_keys do
+    {:error, invalid(key, value)}
+  end
+
   defp apply_entry("w", value, acc, _strict?) do
     with {:ok, side} <- parse_side("w", value) do
       {:ok,
@@ -1382,7 +1392,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_entry("e", value, acc, _strict?) when is_binary(value) do
     case String.split(value, ":", parts: 2) do
       [name] -> apply_effect(name, "", acc)
-      [name, sub_value] -> apply_effect(name, sub_value, acc)
+      [name, sub_value] -> apply_effect_parameters(name, sub_value, acc)
     end
   end
 
@@ -1559,6 +1569,20 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
      Error.new(:unknown_option, "unknown cloudinary option key",
        details: %{key: key, value: value}
      )}
+  end
+
+  defp apply_effect_parameters(name, parameters, acc) do
+    if name not in @plus_signed_effects and plus_signed?(parameters) do
+      {:error, invalid("e_" <> name, parameters)}
+    else
+      apply_effect(name, parameters, acc)
+    end
+  end
+
+  defp plus_signed?(parameters) do
+    parameters
+    |> String.split(":")
+    |> Enum.any?(&String.starts_with?(&1, "+"))
   end
 
   defp written_dpr(dpr, value) do
@@ -1788,10 +1812,6 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # image as it is (measured on the live CDN, 2026-12-13).
   defp apply_effect("sepia", "", acc) do
     apply_effect("sepia", "80", acc)
-  end
-
-  defp apply_effect("sepia", "+" <> _digits = value, _acc) do
-    {:error, invalid("e_sepia", value)}
   end
 
   defp apply_effect("sepia", value, acc) do

@@ -84,6 +84,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudinary refuses a number written with a plus sign (`w_+300`, `a_+90`, `e_blur:+300`), as the live CDN does; `e_contrast`, `e_replace_color`, `e_trim` and `e_cartoonify` still read it.
+
 * Cloudinary `c_fit` and `c_limit` with a `dpr_` written as a decimal, such as `dpr_1.0` or `dpr_1.37`, round each side of the box toward the image, as the live CDN does, instead of coming out a pixel off.
 
 * ImageKit `r-` past half the shorter side makes elliptical corners, each radius reduced to half its own side, and fits its arcs to the radius as given, as the live CDN does. This needs `Image.rounded/2` with `radius: {x_radius, y_radius}`.

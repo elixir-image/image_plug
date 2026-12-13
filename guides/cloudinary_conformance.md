@@ -163,6 +163,10 @@ Cloudinary chains transforms with `/`: `c_crop,w_400,h_400/c_scale,w_200`. Each 
 
 When a component repeats a parameter, the last one applies and the others are ignored, as on Cloudinary. All effects are one parameter, `e_`, so `e_sepia,e_blur:400` is the blur alone, and `e_brightness:50,e_contrast:50` the contrast alone. Put each effect in a component of its own to apply them all: `e_sepia/e_blur:400`. An ignored value is not checked, so `w_0,w_100` is 100 wide. Flags (`fl_`) are the exception: they add up.
 
+### Signed numbers
+
+A number written with a plus sign, such as `w_+300` or `e_blur:+300`, is an `:invalid_option`, as Cloudinary refuses it. `e_contrast`, `e_replace_color`, `e_trim` and `e_cartoonify` read `+20` as 20, as on the live CDN.
+
 ### Canonical-string for signing
 
 The signature is the SHA-256 digest of `<transforms>/<source><api_secret>`, in URL-safe base64 cut to 32 characters. The version and any query are left out, and the source is signed escaped as the SDKs escape it (`cat%402x.png`), however the URL writes it. It is tested against URLs signed by Cloudinary's SDK.
