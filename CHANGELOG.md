@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* imgix `cs=adobergb1998` and `cs=rgb` convert to Adobe RGB (1998) and Apple Generic RGB and embed the profile, with the compatible profiles of `image`.
+
 * `Image.Plug.Provider` has an optional `c:Image.Plug.Provider.response_headers/2`, whose headers go on every response to a request the provider recognised. IIIF uses it for CORS and its profile `Link`, and answers `OPTIONS` as a CORS preflight.
 
 * `Resize` `largest?: true` sizes the image as large as `:max_pixels` and the output format allow, for IIIF `max` and `^max`; `Crop` `units: :square` cuts the largest centred square, and `Operations.Threshold` turns an image black and white.
@@ -76,7 +78,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Operations.Posterize` with 256 levels quantises a 16-bit image as `Image.posterize/2` does, where it was skipped as a no-op, which it is only for 8-bit.
 
-* imgix `cs=tinysrgb` converts to sRGB, `cs=cmyk` gives sRGB rather than CMYK, `cs` is read in any case and an unknown value is ignored, as on the live CDN. `cs=rgb` is refused, as Apple's Generic RGB profile does not ship.
+* imgix `cs=tinysrgb` converts to sRGB, `cs=cmyk` gives sRGB rather than CMYK, `cs` is read in any case and an unknown value is ignored, as on the live CDN.
 
 * imgix `fm=gif` and Cloudinary `f_gif` encode a GIF, as the live CDNs do. imgix reads `fm` in any case and ignores an unknown value, and ImageKit ignores an `f-` it does not encode, `f-gif` among them, as theirs do.
 

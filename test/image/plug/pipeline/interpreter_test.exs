@@ -2202,6 +2202,24 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Colorspace to a profile" do
+    for {target, description} <- [
+          adobe_rgb: "Compatible with Adobe RGB (1998)",
+          apple_rgb: "Compatible with Apple Generic RGB"
+        ] do
+      test "#{target} converts and embeds its profile" do
+        pipeline =
+          Pipeline.append(Pipeline.new(), %Operations.Colorspace{target: unquote(target)})
+
+        {:ok, result} = Interpreter.execute(pipeline, Image.new!(2, 2, color: [255, 0, 0]))
+        {:ok, profile} = Vix.Vips.Image.header_value(result, "icc-profile-data")
+
+        assert String.contains?(profile, unquote(description))
+        refute Image.get_pixel!(result, 0, 0) == [255, 0, 0]
+      end
+    end
+  end
+
   describe "Posterize" do
     defp posterized(image, levels) do
       pipeline = Pipeline.append(Pipeline.new(), %Operations.Posterize{levels: levels})

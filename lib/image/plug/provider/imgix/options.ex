@@ -144,20 +144,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
   }
 
   # imgix's `cs=<value>`, as the live CDN reads it (measured 2026-12-13):
-  # `srgb`, `tinysrgb`, `strip` and `cmyk` all give sRGB, `cmyk` included.
-  # `adobergb1998` and `rgb` (Apple's Generic RGB) convert to a profile that
-  # neither libvips nor `image` ships, so they are refused. Any other value
-  # is ignored.
+  # `srgb`, `tinysrgb`, `strip` and `cmyk` all give sRGB, `cmyk` included,
+  # `adobergb1998` gives Adobe RGB (1998) and `rgb` Apple's Generic RGB, each
+  # with its profile. Any other value is ignored.
   @cs_to_target %{
     "srgb" => :srgb,
     "tinysrgb" => :srgb,
     "strip" => :srgb,
-    "cmyk" => :srgb
-  }
-
-  @unsupported_cs %{
-    "adobergb1998" => "Adobe RGB (1998)",
-    "rgb" => "Apple Generic RGB"
+    "cmyk" => :srgb,
+    "adobergb1998" => :adobe_rgb,
+    "rgb" => :apple_rgb
   }
 
   @unsupported_auto %{
@@ -604,20 +600,6 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  defp unsupported_cs(cs, acc) do
-    case Map.fetch(@unsupported_cs, cs) do
-      {:ok, profile} ->
-        {:error,
-         unsupported(
-           "cs",
-           "imgix cs=#{cs} converts to #{profile}, whose ICC profile neither libvips nor image ships"
-         )}
-
-      :error ->
-        {:ok, acc}
-    end
-  end
-
   defp unsupported(key, message) do
     Error.new(:unsupported_option, message, details: %{key: key})
   end
@@ -1030,7 +1012,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
         {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
-        unsupported_cs(cs, acc)
+        {:ok, acc}
     end
   end
 

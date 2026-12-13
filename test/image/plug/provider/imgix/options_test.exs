@@ -591,9 +591,14 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "unsupported / unknown" do
-    test "cs=adobergb1998 and cs=rgb return :unsupported_option (no profile ships for them)" do
-      for cs <- ["adobergb1998", "rgb", "AdobeRGB1998"] do
-        assert {:error, %Error{tag: :unsupported_option}} = Options.parse("cs=" <> cs)
+    test "cs=adobergb1998 and cs=rgb convert to Adobe RGB and Apple Generic RGB" do
+      for {cs, target} <- [
+            {"adobergb1998", :adobe_rgb},
+            {"AdobeRGB1998", :adobe_rgb},
+            {"rgb", :apple_rgb}
+          ] do
+        assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: ^target}]}} =
+                 Options.parse("cs=" <> cs)
       end
     end
 

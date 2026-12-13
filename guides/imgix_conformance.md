@@ -114,7 +114,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Key | Status | Notes |
 |---|---|---|
 | `cs=srgb` / `cs=tinysrgb` / `cs=strip` / `cs=cmyk` | ✅ | Wraps `Image.to_colorspace/2`. Converts by the colour profile of the source, if it has one, and removes it. All four give sRGB, `cmyk` included, as on the live CDN. Read in any case, and a value imgix does not know is ignored, as live. |
-| `cs=adobergb1998` / `cs=rgb` | ❌ | The live CDN converts to Adobe RGB (1998) and to Apple's Generic RGB, and neither libvips nor `image` ships those profiles (their built-in ones are sRGB, CMYK and Display P3). Returns `:unsupported_option`. |
+| `cs=adobergb1998` / `cs=rgb` | ✅ | Convert to Adobe RGB (1998) and to Apple's Generic RGB and embed the profile, as on the live CDN. The profiles are `image`'s own compatible ones, so the pixels match live and the profile bytes differ. |
 | `expires` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
 | `s` | ✅ | The signature. |
 | `ixlib` / `ixid` | ✅ | imgix client-identification keys. Recognised and silently ignored. |
@@ -158,7 +158,7 @@ An animated GIF or WebP source is served as its first frame, where the live CDN 
 | Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`/`sepia`) | High | Measured against the live CDN. |
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
 | Overlays (`mark*`) | High | Every documented watermark parameter, measured on the live CDN; tiling with an explicit alignment follows imgix's default grid. |
-| Colour-space (`cs`) | High | `srgb`/`tinysrgb`/`strip`/`cmyk` supported; `adobergb1998` and `rgb` refused, as no Adobe RGB or Generic RGB profile ships with libvips or `image`. |
+| Colour-space (`cs`) | High | Every value imgix takes: `srgb`, `tinysrgb`, `strip`, `cmyk`, `adobergb1998` and `rgb`. |
 | Signed URLs | Full | URLs signed by imgix's SDKs verify, and the reverse. |
 
 ## Reporting gaps

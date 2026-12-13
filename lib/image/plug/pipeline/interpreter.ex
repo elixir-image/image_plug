@@ -38,6 +38,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # Those that keep the whole image, and the one that extends its edges.
   @whole_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extend]
 
+  # Colour spaces `Image.to_colorspace/3` reaches by an ICC profile of its own.
+  @profile_targets [:adobe_rgb, :apple_rgb]
+
   # The gravities that place the box of `:extract` by its edges.
   @compass [
     :center,
@@ -573,6 +576,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
     with {:ok, converted} <- color_converted(Image.to_colorspace(image, :cmyk), "colorspace") do
       color_converted(Image.ICCProfile.remove(converted), "colorspace")
     end
+  end
+
+  # A colour space given by an ICC profile rather than an interpretation
+  # converts by profile and embeds it.
+  defp apply_operation(%Operations.Colorspace{target: target}, image, _options)
+       when target in @profile_targets do
+    color_converted(Image.to_colorspace(image, target, []), "colorspace")
   end
 
   defp apply_operation(%Operations.Colorspace{target: target}, image, _options) do

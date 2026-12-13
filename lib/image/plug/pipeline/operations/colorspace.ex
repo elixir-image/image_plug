@@ -16,6 +16,11 @@ defmodule Image.Plug.Pipeline.Operations.Colorspace do
     `Image.Interpretation.known_interpretations/0` for the full
     list `Image.to_colorspace/2` accepts.
 
+  * **Colour profile conversion** — `:adobe_rgb` or `:apple_rgb`
+    converts with `Image.to_colorspace/3` to an ICC profile that
+    `image` ships, and embeds it. Used by imgix's `cs=adobergb1998`
+    and `cs=rgb`.
+
   ### Pipeline ordering
 
   The `Image.Plug.Pipeline.Normaliser` slots `Colorspace` between
