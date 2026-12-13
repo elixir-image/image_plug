@@ -83,7 +83,7 @@ A `saturation` over `1` turns the Okhsl saturation `s` of a pixel into `1 - (1 -
 | `rotate` | ⚠️ | Cloudflare documents `90`, `180`, `270`. We accept any multiple of 90 (and reject the rest), so `360` works while Cloudflare may reject it. Rotation runs before the resize, so `width` and `height` refer to the rotated image, as Cloudflare documents. |
 | `flip` | ✅ | `h`, `v`, `hv`. Runs before rotation and resizing, as Cloudflare documents. |
 | `trim` | ✅ | `border` (auto-trim) and explicit `top;right;bottom;left`. |
-| `border` | ✅ | Uniform `color=<color>;width=N` and per-side `color=<color>;top=N;right=N;bottom=N;left=N`, in output pixels, with the colours of `background`. Added around the image. A translucent colour keeps its opacity. Cloudflare takes a border only in its Workers binding, so it was not compared with the live CDN. |
+| `border` | ✅ | Uniform `color=<color>;width=N` and per-side `color=<color>;top=N;right=N;bottom=N;left=N`, in output pixels, with the colours of `background`. Added around the image. A translucent colour keeps its opacity. Cloudflare takes a border only in its Workers binding and refuses one in a URL with a 400, so this grammar is an extension: each field is given once as `key=value`, a width is not mixed with sides, and any other value is refused. An empty `border=` is ignored, as on the live CDN. |
 
 ### Drawing / overlays
 

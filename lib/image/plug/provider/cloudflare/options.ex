@@ -116,6 +116,11 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     "none" => :none
   }
 
+  # The fields of a `border` value. Cloudflare takes a border only in its
+  # Workers binding, so this grammar is ours, and nothing outside it is read.
+  @border_sides ["top", "right", "bottom", "left"]
+  @border_keys ["color", "width" | @border_sides]
+
   @doc """
   Parses an options string into a `Image.Plug.Pipeline`.
 
@@ -466,6 +471,11 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
+  # An empty border is ignored, as on the live CDN.
+  defp apply_entry("border", "", acc, _strict?) do
+    {:ok, acc}
+  end
+
   defp apply_entry("border", value, acc, _strict?) do
     with {:ok, operation} <- parse_border(value) do
       {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
@@ -726,36 +736,66 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   # `border=color=#hex;width=N` or per-side: `border=color=#hex;top=N;...`.
+  # Each field is given once, as `key=value`, and a width is not mixed with
+  # sides: anything else is refused rather than read as no border.
   defp parse_border(value) when is_binary(value) do
-    parts =
-      value
-      |> String.split(";", trim: true)
-      |> Enum.map(&split_kv/1)
-      |> Map.new()
+    parts = String.split(value, ";", trim: true)
 
-    with {:ok, color} <- valid_color("border", Map.get(parts, "color", "#000000")) do
-      border_of(parts, color)
+    with {:ok, fields} <- border_fields(parts, %{}, value),
+         {:ok, color} <- valid_color("border", Map.get(fields, "color", "#000000")) do
+      border_of(fields, color, value)
     end
   end
 
-  defp parse_border(value), do: {:error, invalid("border", value)}
+  defp parse_border(value) do
+    {:error, invalid("border", value)}
+  end
 
-  defp border_of(parts, color) do
-    case Map.get(parts, "width") do
-      nil ->
-        with {:ok, top} <- border_side(parts, "top"),
-             {:ok, right} <- border_side(parts, "right"),
-             {:ok, bottom} <- border_side(parts, "bottom"),
-             {:ok, left} <- border_side(parts, "left") do
+  defp border_fields([], fields, _value) do
+    {:ok, fields}
+  end
+
+  defp border_fields([part | rest], fields, value) do
+    case border_field(part) do
+      {key, field} when key in @border_keys and not is_map_key(fields, key) ->
+        border_fields(rest, Map.put(fields, key, field), value)
+
+      _other ->
+        {:error, invalid("border", value)}
+    end
+  end
+
+  defp border_field(part) do
+    case String.split(part, "=", parts: 2) do
+      [key, field] -> {String.trim(key), String.trim(field)}
+      [_without_value] -> :error
+    end
+  end
+
+  defp border_of(fields, color, value) do
+    sides = Map.take(fields, @border_sides)
+
+    case {Map.get(fields, "width"), map_size(sides)} do
+      {nil, 0} ->
+        {:error, invalid("border", value)}
+
+      {nil, _count} ->
+        with {:ok, top} <- border_side(sides, "top"),
+             {:ok, right} <- border_side(sides, "right"),
+             {:ok, bottom} <- border_side(sides, "bottom"),
+             {:ok, left} <- border_side(sides, "left") do
           {:ok,
            %Operations.Border{color: color, top: top, right: right, bottom: bottom, left: left}}
         end
 
-      width_value ->
+      {width_value, 0} ->
         with {:ok, width} <- parse_non_neg_integer("border", width_value) do
           {:ok,
            %Operations.Border{color: color, top: width, right: width, bottom: width, left: width}}
         end
+
+      {_width_value, _count} ->
+        {:error, invalid("border", value)}
     end
   end
 
@@ -766,8 +806,8 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp border_side(parts, side) do
-    case Map.get(parts, side) do
+  defp border_side(sides, side) do
+    case Map.get(sides, side) do
       nil -> {:ok, 0}
       value -> parse_non_neg_integer("border", value)
     end

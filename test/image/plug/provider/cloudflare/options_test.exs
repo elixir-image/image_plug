@@ -366,6 +366,39 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
       end
     end
+
+    test "a border that is not color, width or sides, each given once as key=value, is an invalid option" do
+      for options <- [
+            "border=bogus",
+            "border=color:red;width:5",
+            "border=color=red;width:5",
+            "border=color=red;width=5;bogus=1",
+            "border={color:red;width:20}",
+            "border=w=5",
+            "border=color=red",
+            "border=width=5;top=2",
+            "border=width=5;width=6",
+            "border=top=1;top=2",
+            "border=width=",
+            "border"
+          ] do
+        result = Options.parse(options)
+        assert {^options, {:error, %Error{tag: :invalid_option}}} = {options, result}
+      end
+    end
+
+    test "an empty border is ignored, as on the live CDN" do
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("border=")
+    end
+
+    test "spaces and empty fields around a border's fields are allowed" do
+      assert {:ok,
+              %Pipeline{
+                operations: [
+                  %Operations.Border{color: "red", top: 5, right: 5, bottom: 5, left: 5}
+                ]
+              }} = Options.parse("border= color = red ;; width = 5 ")
+    end
   end
 
   # Accepted on developers.cloudflare.com, 2026-12-12.

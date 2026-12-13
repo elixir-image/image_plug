@@ -68,6 +68,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudflare `border` refuses a value outside its `color`, `width` and per-side fields, each given once as `key=value`, where it drew no border or ignored the rest. An empty `border=` is ignored, as on the live CDN.
+
 * `:request_timeout` is enforced on a response to a slow client, which could hold a render slot for as long as it kept reading. The slot is freed when the time runs out.
 
 * A URL with many stages or layers, or a few costly effects on a transparent image, no longer ends the Erlang VM. The image is computed into memory every few steps, or refused with a 413 if it is over `:max_pixels`.
