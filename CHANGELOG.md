@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* A crop centred on a point given in pixels, such as Cloudinary `g_xy_center` with `x_` and `y_` and the point `g_face` falls back to, is placed exactly, where it could be a pixel off.
+
 * imgix `fit=fill` and `fit=fillmax` lay the image over the padding colour, so `fill-color` fills its transparency too, ahead of `bg`, as the live CDN does.
 
 * Cloudflare encodes `format=webp` and `format=avif` only for a request that accepts them, and a URL with no format, or a format the request does not accept, as PNG with an alpha band and JPEG without, as the live CDN does. `Operations.Format` gains the `:png_or_jpeg` type and the `:unaccepted` field.

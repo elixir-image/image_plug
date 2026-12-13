@@ -580,6 +580,18 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert Enum.take(Image.get_pixel!(resized, 9, 5), 3) == [255, 0, 0]
     end
 
+    test "a pixel focal point centres an odd crop on it exactly, half a pixel up" do
+      # 22 * (15 / 22) is 14.999999999999998: as a fraction the crop of 9
+      # would start at 10, not at 15 - 4.5 = 10.5 rounded up.
+      image = Image.Draw.rect!(Image.new!(22, 9), 11, 0, 1, 9, color: :white)
+
+      for fit <- [:cover, :crop] do
+        resize = %Operations.Resize{width: 9, height: 9, fit: fit, gravity: {:pixel, 15, 4}}
+        {:ok, resized} = Interpreter.execute(Pipeline.append(Pipeline.new(), resize), image)
+        assert {fit, Image.get_pixel!(resized, 0, 0)} == {fit, [255, 255, 255]}
+      end
+    end
+
     test "a pixel focal point outside the image is clamped to its edge" do
       assert Enum.take(Image.get_pixel!(cropped(:cover, {:pixel, 1000, 1000}), 9, 5), 3) ==
                [0, 255, 0]

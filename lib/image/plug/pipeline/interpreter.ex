@@ -2131,6 +2131,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     centred_on(y * side / source_side, side, cut)
   end
 
+  defp cut_offset({:focal_pixel, x, _y, width, _height}, :x, side, cut, _source_side) do
+    centred_on(x * side / width, side, cut)
+  end
+
+  defp cut_offset({:focal_pixel, _x, y, _width, height}, :y, side, cut, _source_side) do
+    centred_on(y * side / height, side, cut)
+  end
+
   defp cut_offset({:focal, x, _y}, :x, side, cut, _source_side) do
     centred_on(side * x, side, cut)
   end
@@ -2235,8 +2243,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {image, resize}
   end
 
+  # A point in pixels keeps the size of the image it is in, so that the image
+  # it is placed on, at that size or scaled, takes it without a fraction
+  # between: 22 * (15 / 22) is 14.999999999999998.
   defp pixel_focal(x, y, image) do
-    {:focal, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
+    width = Image.width(image)
+    height = Image.height(image)
+    {:focal_pixel, min(x, width), min(y, height), width, height}
   end
 
   # Where no face is found, or face detection is not loaded, the gravity
@@ -2680,6 +2693,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
       clamp_offset(round(h * fy - th / 2), h - th)
 
     {x, y}
+  end
+
+  defp focal_offset({:focal_pixel, x, y, width, height}, w, h, tw, th) do
+    {clamp_offset(round(x * w / width - tw / 2), w - tw),
+     clamp_offset(round(y * h / height - th / 2), h - th)}
   end
 
   defp focal_offset({:crop_offset, x, y}, w, h, tw, th) do
