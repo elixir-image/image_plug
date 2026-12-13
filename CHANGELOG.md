@@ -88,6 +88,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `sharp` takes a negative value, which blurs as on the live CDN: `sharp=-50` is a gaussian of sigma 1.7. It needs the negative `:amount` of `Image.unsharp_mask/2`.
+
 * imgix `fp-x` and `fp-y` place a crop by the fraction of the slack without `crop=focalpoint`, take 0.5 when one is missing, and are clamped to 0..1, as the live CDN does. A crop placed by a point rounds a half pixel as live does.
 
 * imgix numbers are read as the live CDN reads them, as C's `strtod` does: `w=1e2`, `w=0x64` and `w=+100` are `w=100`, for the sizes, `q`, `rot`, `blur`, `bri`, `gam`, `sat`, `px`, `sepia` and the focal point.

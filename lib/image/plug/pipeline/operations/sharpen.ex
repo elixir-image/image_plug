@@ -8,7 +8,8 @@ defmodule Image.Plug.Pipeline.Operations.Sharpen do
 
   * `:unsharp_mask` adds `:amount` times the difference between a pixel and
     the average of its neighbours, with `Image.unsharp_mask/2`. An `:amount`
-    of `0.0` is no sharpening. The other fields it uses are:
+    of `0.0` is no sharpening, and a negative one blurs. The other fields it
+    uses are:
 
     * `:average` is `:gaussian`, weighed by `:sigma`, or `:box`, where all
       neighbours count the same.

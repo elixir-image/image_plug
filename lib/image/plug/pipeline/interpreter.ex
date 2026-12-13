@@ -729,7 +729,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
          image,
          _options
        )
-       when amount > 0 do
+       when amount != 0 do
     case unsharp_mask_in_light(sharpen, image) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, operation_error("sharpen", reason)}

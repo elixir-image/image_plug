@@ -358,7 +358,14 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     end
 
     test "sharp=N adds N / 50 times the difference, in linear light, keeping the opacity" do
-      for {value, amount} <- [{"50", 1.0}, {"20.5", 0.41}, {"200", 4.0}, {"9999999", 1000.0}] do
+      for {value, amount} <- [
+            {"50", 1.0},
+            {"20.5", 0.41},
+            {"200", 4.0},
+            {"9999999", 1000.0},
+            {"-50", -1.0},
+            {"-9999999", -1000.0}
+          ] do
         assert {:ok, %Pipeline{operations: [operation]}} = Options.parse("sharp=#{value}")
 
         assert %Operations.Sharpen{
@@ -372,6 +379,22 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
 
       assert {:error, _} = Options.parse("sharp=abc")
+    end
+
+    test "a negative sharp blurs, and sharp=-50 is the average of sigma 1.7" do
+      source = Image.thumbnail!(Image.open!(@landscape), 200)
+      {:ok, pipeline} = Options.parse("sharp=-50")
+      {:ok, pipeline} = Normaliser.normalise(pipeline)
+      {:ok, blurred} = Interpreter.execute(pipeline, source)
+
+      {:ok, average} =
+        Image.with_colorspace(source, :scrgb, fn image ->
+          Image.unsharp_mask(image, sigma: 1.7, amount: -1, alpha: :keep)
+        end)
+
+      assert {:ok, +0.0, _} = Image.compare(blurred, average)
+      assert {:ok, difference, _} = Image.compare(blurred, source)
+      assert difference > 0.01
     end
 
     test "bri/con/sat/gam map to 1.0 + N/100 multipliers" do

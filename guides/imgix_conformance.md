@@ -77,7 +77,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `bg` | ✅ | Hex `RGB`, `ARGB`, `RRGGBB` or `AARRGGBB` (alpha first, as imgix reads it), or a colour keyword. Fills transparency, and pads `fit=fill` and `fit=fillmax`. A translucent colour stays translucent, and is opaque in a JPEG, as on the live CDN. |
 | `fill=solid` / `fill-color` | ✅ | `fill-color` pads `fit=fill` and `fit=fillmax`, ahead of `bg`, and the image is laid over the padding colour, so it fills the image's transparency too, as on the live CDN; `fill=solid` with no colour pads with transparency. With no colour at all imgix does not pad: `fill` acts as `clip` and `fillmax` as `max`. `fill=blur` and `fill=gen` are not supported. |
 | `blur` | ✅ | A Gaussian blur of sigma `n / 10`, in pixels of the resized image, over linear light and with the image mirrored at its edges, as on the live CDN. Decimals are read, up to `6` does nothing, and anything over `2000` is `2000`. |
-| `sharp` | ✅ | An unsharp mask of sigma `1.7` and amount `n / 50`, over linear light, as on the live CDN. Decimals are read, and values over `100` sharpen further, as they do there. |
+| `sharp` | ✅ | An unsharp mask of sigma `1.7` and amount `n / 50`, over linear light, as on the live CDN. Decimals are read, values over `100` sharpen further, and a negative value blurs (`sharp=-50` is a gaussian of sigma `1.7`), as they do there. |
 | `bri` | ✅ | Adds `N` percent of the full range to each channel, after the contrast. |
 | `con` | ✅ | Multiplies the distance of each channel from the middle by `1 + N/100`. |
 | `sat` | ✅ | Multiplies the distance of each channel from the grey `0.2126 R + 0.7152 G + 0.0722 B` by `1 + N/100`. |

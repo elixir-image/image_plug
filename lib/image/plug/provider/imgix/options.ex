@@ -788,14 +788,6 @@ defmodule Image.Plug.Provider.Imgix.Options do
     {:ok, number}
   end
 
-  defp non_negative(key, value, number) when number < 0 do
-    {:error, invalid(key, value)}
-  end
-
-  defp non_negative(_key, _value, number) do
-    {:ok, number}
-  end
-
   # Negative `sat` reads `-5e1` as something other than -50 (measured on the
   # live CDN, 2026-12-13), so it is not read here.
   defp parse_saturation(value) when is_binary(value) do
@@ -1060,13 +1052,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  # A negative `sharp` takes the difference away, which blurs: `sharp=-50` is
+  # a gaussian of sigma 1.7 (measured on the live CDN, 2026-12-13).
   defp apply_entry("sharp", value, acc, _strict?) do
-    with {:ok, n} <- parse_plain_number("sharp", value),
-         {:ok, n} <- non_negative("sharp", value, n) do
+    with {:ok, n} <- parse_plain_number("sharp", value) do
       operation = %Operations.Sharpen{
         method: :unsharp_mask,
         sigma: 1.7,
-        amount: min(n / 50, 1000.0),
+        amount: min(max(n / 50, -1000.0), 1000.0),
         light: :linear,
         alpha: :keep
       }
