@@ -59,6 +59,10 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   applies to a PNG named by `:type` and to one that `:source` or `:auto`
   resolves to. The default is `false`.
 
+  `:palette_quality` is the quality, `1..100`, of the quantisation when a
+  PNG is written as a palette (`lossy: true`): a lower quality keeps fewer
+  colours. The default, `nil`, keeps as many as the palette holds.
+
   `:max_side` is the longest side the CDN serves in any format, or `nil` for
   none beyond the format's own. A larger output is refused, as Cloudinary
   refuses one over 65,500 pixels a side.
@@ -101,6 +105,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           matte: String.t(),
           unaccepted: nil | type(),
           compress_png: boolean(),
+          palette_quality: nil | 1..100,
           max_side: nil | pos_integer()
         }
 
@@ -119,5 +124,6 @@ defmodule Image.Plug.Pipeline.Operations.Format do
             matte: "white",
             unaccepted: nil,
             compress_png: false,
+            palette_quality: nil,
             max_side: nil
 end

@@ -233,6 +233,27 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     # Measured on the live CDN, 2026-12-13.
+    test "a PNG is a palette unless lo-true, with fewer colours at a lower quality" do
+      for {options, lossy, palette_quality} <- [
+            {"w-100", true, 65},
+            {"w-100,q-10", true, 3},
+            {"w-100,q-50", true, 17},
+            {"w-100,q-80", true, 56},
+            {"w-100,q-1", true, 1},
+            {"w-100,lo-false,q-70", true, 40},
+            {"w-100,lo-true", false, 65}
+          ] do
+        assert {:ok,
+                %Pipeline{
+                  output: %Operations.Format{lossy: ^lossy, palette_quality: ^palette_quality}
+                }} = Options.parse(options)
+      end
+
+      assert {:ok, %Pipeline{output: %Operations.Format{palette_quality: 17}}} =
+               Options.parse("w-100", save_data: "on")
+    end
+
+    # Measured on the live CDN, 2026-12-13.
     test "Save-Data: on makes the quality 50 unless q- gives one, and varies on Save-Data" do
       for {options, save_data, quality, vary} <- [
             {"w-100", "on", 50, ["Save-Data"]},

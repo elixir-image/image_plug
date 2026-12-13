@@ -71,7 +71,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `q-<n>` | ✅ | 1..100. Without it a `Save-Data: on` request header makes the quality 50, as on the live CDN, and the response varies on `Save-Data`. |
 | `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | Any other value, `f-gif` among them, is ignored, as on the live CDN. A JPEG is black behind transparency, except for the corners of a rotation, which are white, as on the live CDN. |
 | `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. It is also what a URL with no `f-` gets, as with ImageKit's automatic format conversion, which is on unless the account turns it off. |
-| `lo-true` / `lo-false` (lossless) | ✅ | Sets `Format.lossy`; threaded to libvips for WebP / AVIF (lossless wire format) and PNG (palette quantisation). |
+| `lo-true` / `lo-false` (lossless) | ✅ | Sets `Format.lossy`; threaded to libvips for WebP / AVIF (lossless wire format) and PNG. A PNG is a palette unless `lo-true` is given, with fewer colours at a lower quality, as on the live CDN: from about 25 colours at `q-10` to 256 at `q-80` on a photograph. A palette drops an alpha that is wholly opaque, as the live CDN's does. |
 | `pr-true` / `pr-false` (progressive) | ✅ | Sets `Format.progressive`; threaded to libvips on JPEG / PNG. Without it a JPEG is baseline at any size, as on ImageKit. |
 | `cp-true` / `cp-false` | ✅ | The response is in sRGB without a colour profile either way. See [Colour profiles](#colour-profiles). |
 | `cp-<n>` (chroma subsampling) | ⚠️ | An extension, not an ImageKit parameter. `cp-0` = `:auto` (libvips default); `cp-1` = `:on` (4:2:0); `cp-2` / `cp-3` = `:off` (4:4:4 full chroma). Threaded to libvips on JPEG / AVIF. |
@@ -184,7 +184,7 @@ An animated GIF or WebP source keeps its animation when the response is GIF or W
 |---|---|---|
 | URL forms | Full | Path-prefix, query-string, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
-| Output format (`f-`, `q-`, `dpr-`, `lo-`, `pr-`, `cp-`) | High | A PNG without `lo-` is a palette image on the live CDN, with fewer colours at a lower `q-`; ours keeps every colour. |
+| Output format (`f-`, `q-`, `dpr-`, `lo-`, `pr-`, `cp-`) | High | A palette PNG holds about as many colours as the live CDN's on a photograph, but a few fewer on a logo (14 against 16 at the default quality), as the quantisers differ. |
 | Effects (`bg-`/`bl-`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects and `e-shadow` work; `e-gradient` and the AI-driven effects are not implemented. |
 | Geometry (`rt-`/`fl-`/`b-`/`t-`/`r-`) | High | `rt-auto` adds nothing, as every image is turned upright. |
 | Overlays (`l-image`) | Medium | Image layers work; text, video, solid blocks, layer modes and arithmetic are not implemented. |

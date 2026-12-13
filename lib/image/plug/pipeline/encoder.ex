@@ -650,6 +650,7 @@ defmodule Image.Plug.Pipeline.Encoder do
      []
      |> append_progressive(f.progressive)
      |> append_lossy(f.lossy)
+     |> append_palette_quality(f.palette_quality)
      |> append_strip_metadata(f.metadata)}
   end
 
@@ -761,6 +762,14 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   defp append_lossy(opts, value) when is_boolean(value) do
     opts ++ [lossy: value]
+  end
+
+  defp append_palette_quality(opts, nil) do
+    opts
+  end
+
+  defp append_palette_quality(opts, quality) do
+    opts ++ [quality: quality]
   end
 
   defp append_chroma_subsampling(opts, nil) do

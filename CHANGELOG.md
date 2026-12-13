@@ -92,6 +92,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* ImageKit writes a PNG as a palette unless `lo-true` is given, with fewer colours at a lower quality, as on the live CDN. `Format` has a `:palette_quality` for it.
+
 * imgix `auto=compress` writes quality 45 unless `q` is given, and a PNG as a JPEG when opaque and as a palette PNG otherwise, as on the live CDN.
 
 * imgix `dpr` is at most 5, and ImageKit `dpr-` takes 0.1 to 5 and ignores any other number, as on the live CDNs, instead of capping both at 3.

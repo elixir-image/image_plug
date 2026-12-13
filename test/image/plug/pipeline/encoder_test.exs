@@ -336,6 +336,24 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       assert <<_signature_and_header::binary-size(25), 3, _rest::binary>> = png
     end
 
+    test "palette_quality keeps fewer colours in a palette PNG at a lower quality" do
+      {:ok, thumbnail} =
+        Image.thumbnail(Path.expand("../../../fixtures/images/landscape.jpg", __DIR__), 200)
+
+      # Encoded twice, so not read sequentially.
+      {:ok, image} = Vix.Vips.Image.copy_memory(thumbnail)
+
+      palette_size = fn quality ->
+        format = %Operations.Format{type: :png, lossy: true, palette_quality: quality}
+        {:ok, {:bytes, png}, "image/png"} = Encoder.encode(image, format, buffer: :bytes)
+        {position, _length} = :binary.match(png, "PLTE")
+        <<length::32>> = binary_part(png, position - 4, 4)
+        div(length, 3)
+      end
+
+      assert palette_size.(5) < palette_size.(nil)
+    end
+
     test "PNG has no limit that a render reaches" do
       {:ok, image} = Image.new(200_000, 2, color: :red)
 

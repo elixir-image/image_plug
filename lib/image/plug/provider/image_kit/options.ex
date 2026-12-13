@@ -195,9 +195,37 @@ defmodule Image.Plug.Provider.ImageKit.Options do
         pipeline
         |> vary_on_hints(entries)
         |> save_data(entries, save_data)
+        |> palette_png()
 
       {:ok, pipeline}
     end
+  end
+
+  # The live CDN writes a PNG as a palette unless `lo-true` is given, with
+  # fewer colours at a lower quality. libvips' palette quality is not the
+  # CDN's: this one gives about the CDN's number of colours on photographs,
+  # from 25 at `q-10` to 256 at `q-80` or above (measured 2026-12-13).
+  defp palette_png(%Pipeline{output: output} = pipeline) do
+    output = %{
+      output
+      | lossy: palette_unless_lossless(output.lossy),
+        palette_quality: palette_quality(output.quality)
+    }
+
+    %{pipeline | output: output}
+  end
+
+  defp palette_unless_lossless(nil) do
+    true
+  end
+
+  defp palette_unless_lossless(lossy) do
+    lossy
+  end
+
+  defp palette_quality(quality) do
+    curve = round(:math.pow(quality, 2.5) / 1025)
+    Enum.max([curve, round(quality / 4), 1])
   end
 
   # With `Save-Data: on` the live CDN writes quality 50 where no `q-` gives

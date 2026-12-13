@@ -93,11 +93,13 @@ defmodule Image.Plug.Integration.ImageKitTest do
 
   test "e-shadow renders a drop shadow and returns 200", %{base_url: base_url} do
     {:ok, response} =
-      request("/tr:e-shadow-bl-8_st-50,f-png/portrait.jpg", base_url: base_url)
+      request("/tr:e-shadow-bl-8_st-50,f-png,lo-true/portrait.jpg", base_url: base_url)
 
     assert response.status == 200
     {:ok, decoded} = Image.from_binary(response.body)
-    # Drop shadow always emits an alpha channel (the silhouette).
+    # Drop shadow always emits an alpha channel (the silhouette). Without
+    # `lo-true` the PNG is a palette, which drops an alpha that is wholly
+    # opaque, as on the live CDN.
     assert Image.has_alpha?(decoded)
   end
 
