@@ -195,16 +195,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
          {:ok, prepared} <- prepare_profile(upright, output.color_profile) do
       rest
       |> Enum.flat_map(&split_layers/1)
-      |> run_operations(prepared, stage_options(options, output, prepared))
+      |> run_operations(prepared, Keyword.put(options, :color_profile, output.color_profile))
     end
-  end
-
-  # Whether the source has an alpha band is kept for `Operations.Background`'s
-  # `:opaque_fill`.
-  defp stage_options(options, output, source) do
-    options
-    |> Keyword.put(:color_profile, output.color_profile)
-    |> Keyword.put(:source_alpha?, Image.has_alpha?(source))
   end
 
   defp prepare_profile(image, mode) do
@@ -221,13 +213,30 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {:error, operation_error(operation, reason)}
   end
 
+  # Whether the image each stage starts from has an alpha band is kept for
+  # `Operations.Background`'s `:opaque_fill`. The groups of one stage start
+  # from the image the stage does.
   defp run_operations(operations, image, options) do
     Chain.reduce(
       operations,
       image,
-      &run_operation(&1, &2, options),
+      Image.has_alpha?(image),
+      &run_in_stage(&1, &2, &3, options),
       Keyword.take(options, [:max_pixels])
     )
+  end
+
+  defp run_in_stage(%Operations.Stage{group?: false}, image, _input_alpha?, _options) do
+    {:ok, image, Image.has_alpha?(image)}
+  end
+
+  defp run_in_stage(operation, image, input_alpha?, options) do
+    options = Keyword.put(options, :input_alpha?, input_alpha?)
+
+    case run_operation(operation, image, options) do
+      {:ok, result} -> {:ok, result, input_alpha?}
+      {:error, _reason} = error -> error
+    end
   end
 
   # A URL may ask for any number of layers, so each is drawn by an operation of its
@@ -631,7 +640,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp apply_operation(%Operations.Background{opaque_fill: fill} = background, image, options)
        when is_binary(fill) do
-    if Keyword.get(options, :source_alpha?, true) do
+    if Keyword.get(options, :input_alpha?, true) do
       apply_operation(%{background | opaque_fill: nil}, image, options)
     else
       fill_transparent(image, fill)

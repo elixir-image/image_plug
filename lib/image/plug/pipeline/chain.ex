@@ -116,19 +116,79 @@ defmodule Image.Plug.Pipeline.Chain do
           keyword()
         ) :: {:ok, Vimage.t()} | {:error, term()}
   def reduce(operations, %Vimage{} = image, fun, options \\ []) when is_function(fun, 2) do
-    reduce(operations, image, 0.0, fun, options)
+    reduce(operations, image, nil, &with_acc(fun, &1, &2, &3), options)
   end
 
-  defp reduce([], image, _length, _fun, _options) do
+  @doc """
+  Applies each operation to the image in turn, as `reduce/4` does, and
+  threads an accumulator through them.
+
+  ### Arguments
+
+  * `operations` is a list of pipeline operations.
+
+  * `image` is a `t:Vix.Vips.Image.t/0`.
+
+  * `acc` is the accumulator the first operation is given.
+
+  * `fun` takes an operation, the image so far and the accumulator, and
+    returns `{:ok, image, acc}` or `{:error, reason}`.
+
+  * `options` is a keyword list, as for `reduce/4`.
+
+  ### Options
+
+  * `:max_pixels` is the largest image, in pixels, that is computed into
+    memory. The default is no limit.
+
+  ### Returns
+
+  * `{:ok, image}`, or
+
+  * `{:error, reason}`, as for `reduce/4`.
+
+  ### Example
+
+      iex> alias Image.Plug.Pipeline.{Chain, Operations}
+      iex> flips = List.duplicate(%Operations.Flip{direction: :horizontal}, 3)
+      iex> image = Image.new!(10, 10, color: :red)
+      iex> {:ok, flipped} =
+      ...>   Chain.reduce(flips, image, 0, fn _flip, image, count ->
+      ...>     {:ok, Image.flip!(image, :horizontal), count + 1}
+      ...>   end, [])
+      iex> Image.shape(flipped)
+      {10, 10, 3}
+
+  """
+  @spec reduce(
+          [Pipeline.operation()],
+          Vimage.t(),
+          acc,
+          (Pipeline.operation(), Vimage.t(), acc -> {:ok, Vimage.t(), acc} | {:error, term()}),
+          keyword()
+        ) :: {:ok, Vimage.t()} | {:error, term()}
+        when acc: term()
+  def reduce(operations, %Vimage{} = image, acc, fun, options) when is_function(fun, 3) do
+    chain(operations, image, acc, 0.0, fun, options)
+  end
+
+  defp with_acc(fun, operation, image, acc) do
+    case fun.(operation, image) do
+      {:ok, result} -> {:ok, result, acc}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp chain([], image, _acc, _length, _fun, _options) do
     {:ok, image}
   end
 
-  defp reduce([operation | rest], image, length, fun, options) do
+  defp chain([operation | rest], image, acc, length, fun, options) do
     cost = cost(operation, image)
 
     with {:ok, image, length} <- make_room(image, length, cost, options),
-         {:ok, result} <- fun.(operation, image) do
-      reduce(rest, result, length + cost, fun, options)
+         {:ok, result, acc} <- fun.(operation, image, acc) do
+      chain(rest, result, acc, length + cost, fun, options)
     end
   end
 

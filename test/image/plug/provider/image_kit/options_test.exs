@@ -907,6 +907,24 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
+    # A later stage starts from an image with transparency, which `bg-` lies
+    # behind (measured on the live CDN, 2026-12-13).
+    test "a translucent bg- in a later stage lies behind the transparency of the stage before" do
+      opaque = Image.new!(40, 40, color: [120, 90, 60])
+
+      for options <- ["rt-20:bg-40404050", "rt-20:rt-20,bg-40404050"] do
+        {:ok, pipeline} = Options.parse(options)
+
+        assert Enum.any?(pipeline.operations, &match?(%Operations.Stage{group?: false}, &1))
+
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, image} = Interpreter.execute(pipeline, opaque, output_format: :png)
+        {least, _where} = Vix.Vips.Operation.min!(image[3])
+
+        assert least >= 127, options
+      end
+    end
+
     test "corners are cut off last, and bg- colours them" do
       assert {:ok,
               %Pipeline{

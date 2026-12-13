@@ -62,6 +62,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * `Image.Plug.Pipeline.Operations.Format` gains `:color_profile`, `:srgb` or `:keep`. Cloudinary `fl_strip_profile` and ImageKit `cp-true` and `cp-false` are accepted.
 
+* `Image.Plug.Pipeline.Chain.reduce/5` threads an accumulator through the operations, and `Operations.Stage` has `group?:` for the boundaries between groups of one stage of a URL.
+
 ### Changed
 
 * The middle of a centred crop with an odd margin rounds up, as on ImageKit and Cloudflare, so the crop can move by a pixel.
@@ -86,7 +88,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudinary `q_` drops a fraction, reads a value over 100 or below 0 as 100, and takes `q_0` as the live CDN does.
 
-* ImageKit translucent `bg-` colours the padding and the `rt-` corners of an opaque image itself, the corners and the grey padding of a turned image divided by its opacity, and lies behind an image with transparency, under its border and without `e-grayscale` greying it, as the live CDN does. `Operations.Background` gains `:opaque_fill`.
+* ImageKit translucent `bg-` colours the padding and the `rt-` corners of an opaque image itself, the corners and the grey padding of a turned image divided by its opacity, and lies behind an image with transparency, or a stage that starts from one, under its border and without `e-grayscale` greying it, as the live CDN does. `Operations.Background` gains `:opaque_fill`.
 
 * Cloudinary `bo_` with a translucent `b_` lays `b_` twice under the image and its padding and once under the border, as the live CDN does; it was once everywhere.
 

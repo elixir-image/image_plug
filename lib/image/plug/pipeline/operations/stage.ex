@@ -14,9 +14,15 @@ defmodule Image.Plug.Pipeline.Operations.Stage do
   A pipeline with one stage has no boundary, so the pipelines of
   providers without chained transformations are unchanged by it.
 
+  A provider may also apply the operations of one stage of its URL in
+  groups, each to the result of the one before. The boundaries between
+  those groups have `group?: true`. The image a stage starts from, which
+  `Image.Plug.Pipeline.Operations.Background`'s `:opaque_fill` looks at,
+  changes only at a boundary that is not a group's.
+
   """
 
-  @type t :: %__MODULE__{}
+  @type t :: %__MODULE__{group?: boolean()}
 
-  defstruct []
+  defstruct group?: false
 end

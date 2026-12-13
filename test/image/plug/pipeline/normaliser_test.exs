@@ -454,6 +454,38 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
 
       assert {:ok, ^once} = Normaliser.normalise(once)
     end
+
+    test "keeps the boundaries of groups, and joins those around an empty stage" do
+      group = %Operations.Stage{group?: true}
+      stage = %Operations.Stage{}
+
+      pipeline =
+        pipeline_of([
+          %Operations.Resize{width: 400},
+          group,
+          %Operations.Blur{sigma: 2.0},
+          group,
+          %Operations.Rotate{angle: 0},
+          stage,
+          %Operations.Flip{direction: :horizontal},
+          group,
+          %Operations.Rotate{angle: 0},
+          group,
+          %Operations.Blur{sigma: 1.0}
+        ])
+
+      assert {:ok, normalised} = Normaliser.normalise(pipeline)
+
+      assert [
+               %Operations.Resize{},
+               ^group,
+               %Operations.Blur{sigma: 2.0},
+               ^stage,
+               %Operations.Flip{},
+               ^group,
+               %Operations.Blur{sigma: 1.0}
+             ] = normalised.operations
+    end
   end
 
   describe "the operations of a layer" do

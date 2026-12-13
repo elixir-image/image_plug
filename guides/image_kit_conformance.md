@@ -139,7 +139,7 @@ Every source, and every overlay, is turned upright from its EXIF orientation bef
 
 ### Chained transforms
 
-ImageKit chains transforms with `:`: `tr:w-400,h-200,cm-extract:w-200`. Each stage is applied to the result of the one before, so that URL extracts a 400×200 region and then scales it to 200×100. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Operations.Stage`, and orders the operations of each stage on their own. The output settings (`f-`, `q-`, `lo-`, `pr-`, `cs-`, `dpr-`) belong to the whole delivery, whichever stage carries them. The results were checked against the live CDN for chained extracts, resizes, pads and rotations.
+ImageKit chains transforms with `:`: `tr:w-400,h-200,cm-extract:w-200`. Each stage is applied to the result of the one before, so that URL extracts a 400×200 region and then scales it to 200×100. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Operations.Stage`, and orders the operations of each stage on their own. The output settings (`f-`, `q-`, `lo-`, `pr-`, `cs-`, `dpr-`) belong to the whole delivery, whichever stage carries them. A translucent `bg-` treats the image a stage starts from as ImageKit does: when that image has transparency, from `rt-` or `r-` in the stage before, `bg-` lies behind it. The results were checked against the live CDN for chained extracts, resizes, pads and rotations.
 
 ### Repeated parameters
 

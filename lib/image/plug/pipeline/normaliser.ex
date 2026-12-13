@@ -269,18 +269,29 @@ defmodule Image.Plug.Pipeline.Normaliser do
   end
 
   defp normalise_operations(operations) do
-    stages = split_stages(operations)
+    {stages, boundaries} = split_stages(operations)
 
     with {:ok, normalised} <- normalise_stages(stages, []) do
-      {:ok, join_stages(normalised)}
+      {:ok, join_stages(normalised, boundaries)}
     end
   end
 
-  # The stages of a chained transformation, without their boundaries.
+  # The stages of a chained transformation, and the boundary before each one
+  # after the first.
   defp split_stages(operations) do
     operations
     |> Enum.chunk_by(&match?(%Operations.Stage{}, &1))
-    |> Enum.reject(&match?([%Operations.Stage{} | _], &1))
+    |> Enum.reduce({[[]], []}, &add_chunk/2)
+    |> then(fn {stages, boundaries} -> {Enum.reverse(stages), Enum.reverse(boundaries)} end)
+  end
+
+  # Each boundary starts a stage, so two in a row hold an empty one.
+  defp add_chunk([%Operations.Stage{} | _] = boundaries, {stages, before}) do
+    {List.duplicate([], length(boundaries)) ++ stages, Enum.reverse(boundaries) ++ before}
+  end
+
+  defp add_chunk(operations, {[current | stages], before}) do
+    {[current ++ operations | stages], before}
   end
 
   defp normalise_stages([], normalised) do
@@ -361,12 +372,34 @@ defmodule Image.Plug.Pipeline.Normaliser do
     end
   end
 
-  # A stage left with no operations is dropped, so its boundary goes with it.
-  defp join_stages(stages) do
-    stages
-    |> Enum.filter(&match?([_ | _], &1))
-    |> Enum.intersperse([%Operations.Stage{}])
-    |> Enum.concat()
+  # A stage left with no operations is dropped, and the boundaries around it
+  # become one, which is a group's only when both were.
+  defp join_stages([first | rest], boundaries) do
+    rest
+    |> Enum.zip(boundaries)
+    |> Enum.reduce({Enum.reverse(first), nil}, &join_stage/2)
+    |> elem(0)
+    |> Enum.reverse()
+  end
+
+  defp join_stage({[], boundary}, {joined, pending}) do
+    {joined, merge_boundary(pending, boundary)}
+  end
+
+  defp join_stage({operations, _boundary}, {[], _pending}) do
+    {Enum.reverse(operations), nil}
+  end
+
+  defp join_stage({operations, boundary}, {joined, pending}) do
+    {Enum.reverse(operations) ++ [merge_boundary(pending, boundary) | joined], nil}
+  end
+
+  defp merge_boundary(nil, boundary) do
+    boundary
+  end
+
+  defp merge_boundary(%Operations.Stage{group?: first}, %Operations.Stage{group?: second}) do
+    %Operations.Stage{group?: first and second}
   end
 
   defp validate_cardinalities(operations) do

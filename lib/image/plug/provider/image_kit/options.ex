@@ -302,7 +302,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     match?({:ok, %{alpha: alpha}} when is_number(alpha) and alpha < 1, Color.new(color))
   end
 
-  # The stages run in order, separated by `Operations.Stage` boundaries.
+  # The stages run in order, separated by `Operations.Stage` boundaries, and
+  # the groups each stage is applied in by boundaries with `group?: true`.
   defp build_pipeline(output, stages) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.ImageKit)
@@ -311,13 +312,21 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     pipeline =
       stages
       |> Enum.map(&translucent_fills(grey_fills(pad_background(order_rotation(&1)))))
-      |> Enum.flat_map(&stage_groups/1)
+      |> Enum.map(&grouped/1)
       |> Enum.filter(&match?([_ | _], &1))
       |> Enum.intersperse([%Operations.Stage{}])
       |> Enum.concat()
       |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
 
     {:ok, pipeline}
+  end
+
+  defp grouped(acc) do
+    acc
+    |> stage_groups()
+    |> Enum.filter(&match?([_ | _], &1))
+    |> Enum.intersperse([%Operations.Stage{group?: true}])
+    |> Enum.concat()
   end
 
   # `bg-` also colours the padding of `cm-pad_resize` and
