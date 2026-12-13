@@ -18,6 +18,14 @@ defmodule Image.Plug.SourceResolver.FileTest do
       assert %DateTime{} = meta.last_modified
     end
 
+    test "opens a JPEG shrunk by the factor :shrink gives" do
+      {:ok, source} = Source.path("/landscape.jpg")
+      shrink = fn header -> Image.width(header) / 100 end
+
+      assert {:ok, image, _meta} = FileResolver.load(source, root: @fixtures, shrink: shrink)
+      assert {Image.width(image), Image.height(image)} == {250, 166}
+    end
+
     @tag :tmp_dir
     test "opens a file that is cut short only as far as :fail_on allows", %{tmp_dir: tmp_dir} do
       bytes = File.read!(Path.join(@fixtures, "landscape.jpg"))

@@ -22,6 +22,13 @@ defmodule Image.Plug.SourceResolver do
   `Image.open/2` passes it on; one that ignores it serves the first frame
   of an animation.
 
+  For a still whose pipeline starts by scaling the whole image down,
+  `Image.Plug` also adds `shrink:`, a function of the header image (see
+  `Image.Plug.Pipeline.ShrinkOnLoad`). A resolver that opens with
+  `Image.open/2` or the Req stream functions passes it on, and the image
+  is opened at a fraction of its size; one that ignores it opens the
+  whole image, which serves the same response more slowly.
+
   `Image.Plug` calls a resolver in a task of its own, under
   `Image.Plug.Renderer.load/2`, and kills the task when the request's
   `:request_timeout` runs out. A resolver that raises gives a 500
@@ -55,6 +62,10 @@ defmodule Image.Plug.SourceResolver do
     `:cache_control` of its own the response then carries
     `public, max-age=31536000, immutable`.
 
+  * `:source_size` — `{width, height}` of the source before it was opened
+    shrunk. `Image.Plug` sets it from the `shrink:` function; a resolver
+    leaves it out.
+
   """
   @type meta :: %{
           required(:content_type) => String.t(),
@@ -62,7 +73,8 @@ defmodule Image.Plug.SourceResolver do
           optional(:last_modified) => DateTime.t(),
           optional(:byte_size) => non_neg_integer(),
           optional(:cache_control) => String.t(),
-          optional(:immutable?) => boolean()
+          optional(:immutable?) => boolean(),
+          optional(:source_size) => {pos_integer(), pos_integer()}
         }
 
   @doc """

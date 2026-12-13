@@ -367,9 +367,10 @@ defmodule Image.Plug do
   defp run_render(conn, parsed, options) do
     with {:ok, pipeline, source} <- wrap(resolve(parsed, options)),
          {:ok, normalised} <- wrap(Pipeline.Normaliser.normalise(pipeline)),
-         {:ok, loaded, meta} <- wrap(load_source(conn, source, options, pages(normalised))),
+         {:ok, loaded, meta} <- wrap(load_render_source(conn, source, normalised, options)),
          {:ok, image} <- wrap(frames(loaded, normalised, accept_header(conn), meta)),
-         :ok <- wrap_unit(check_source_pixels(image, options.max_source_pixels)),
+         :ok <-
+           wrap_unit(check_source_pixels(source_size(image, meta), options.max_source_pixels)),
          {:ok, layer_seeds} <- layer_seeds(conn, normalised, image, meta, options) do
       chosen_format = chosen_format(normalised, accept_header(conn), meta, image)
 
@@ -382,6 +383,64 @@ defmodule Image.Plug do
         serve(conn, normalised, image, meta, options, cache)
       end
     end
+  end
+
+  # A still whose pipeline starts by scaling the whole image down is opened
+  # shrunk (see `Image.Plug.Pipeline.ShrinkOnLoad`). The resolver passes the
+  # function to `Image.open/2`, which calls it with the header in the
+  # process that loads. When it shrinks, it sends the size before the
+  # shrink there, and the load reads it back into the meta as
+  # `:source_size`.
+  defp load_render_source(conn, source, normalised, options) do
+    pages = pages(normalised)
+    shrink = Pipeline.ShrinkOnLoad.shrink_function(normalised)
+
+    if is_nil(shrink) do
+      load_source(conn, source, options, pages)
+    else
+      load_shrunk_source(conn, source, options, pages, shrink)
+    end
+  end
+
+  defp load_shrunk_source(conn, source, options, pages, shrink) do
+    resolver_options = Keyword.put(options.source_resolver_options, :pages, pages)
+
+    within_deadline(conn, options, fn ->
+      loader = self()
+      reference = make_ref()
+
+      reported_shrink = fn header ->
+        factor = shrink.(header)
+
+        if factor > 1 do
+          send(loader, {reference, {Image.width(header), Image.height(header)}})
+        end
+
+        factor
+      end
+
+      resolver_options
+      |> Keyword.put(:shrink, reported_shrink)
+      |> then(&options.source_resolver.load(source, &1))
+      |> with_source_size(reference)
+    end)
+  end
+
+  defp with_source_size({:ok, image, meta}, reference) do
+    receive do
+      {^reference, size} -> {:ok, image, Map.put(meta, :source_size, size)}
+    after
+      0 -> {:ok, image, meta}
+    end
+  end
+
+  defp with_source_size(error, _reference) do
+    error
+  end
+
+  # The size of the source before it was opened shrunk.
+  defp source_size(image, meta) do
+    Map.get_lazy(meta, :source_size, fn -> {Image.width(image), Image.height(image)} end)
   end
 
   # Every call to the resolver goes through `Renderer.load/2`, so that a
@@ -754,7 +813,8 @@ defmodule Image.Plug do
     interpreter_options = [
       resolve_layer_source: &Map.fetch!(layers, &1),
       max_pixels: options.max_pixels,
-      output_format: chosen_format(normalised, accept_header(conn), meta, image)
+      output_format: chosen_format(normalised, accept_header(conn), meta, image),
+      source_size: Map.get(meta, :source_size)
     ]
 
     encode_options = [
@@ -863,17 +923,18 @@ defmodule Image.Plug do
     resolver_options = Keyword.put(options.source_resolver_options, :pages, 1)
 
     with {:ok, image, _meta} <- options.source_resolver.load(source, resolver_options),
-         :ok <- check_source_pixels(image, options.max_source_pixels) do
+         :ok <-
+           check_source_pixels(
+             {Image.width(image), Image.height(image)},
+             options.max_source_pixels
+           ) do
       {:ok, image}
     end
   end
 
   # Refuses a source larger than `:max_source_pixels`. Reads only the
   # header, so it runs before libvips decodes any pixels.
-  defp check_source_pixels(image, max_source_pixels) do
-    width = Image.width(image)
-    height = Image.height(image)
-
+  defp check_source_pixels({width, height}, max_source_pixels) do
     if width * height > max_source_pixels do
       {:error,
        Error.new(

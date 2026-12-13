@@ -25,6 +25,16 @@ defmodule Image.Plug.SourceResolver.CompositeTest do
              Composite.load(source, file: [root: @fixtures])
   end
 
+  test "passes :pages and :shrink on to the resolver of the kind" do
+    source = Source.hosted("acct", "img")
+    shrink = fn _header -> 4 end
+    Composite.load(source, hosted: {StubHosted, table: :foo}, pages: 1, shrink: shrink)
+
+    assert_received {:hosted_called, {"acct", "img"}, options}
+    assert options[:pages] == 1
+    assert options[:shrink] == shrink
+  end
+
   test "dispatches :hosted sources to the configured module" do
     source = Source.hosted("acct", "img")
 

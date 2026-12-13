@@ -21,7 +21,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
     HslAdjust,
     Operations,
     ProminentColor,
-    SepiaTone
+    SepiaTone,
+    ShrinkOnLoad
   }
 
   # libvips' largest coordinate, which it uses itself for the side of a
@@ -57,6 +58,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # Fits that keep the whole image inside the box.
   @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up, :pad_extend]
+
+  # The fit that scales the whole image as a pad fit does, without the
+  # padding.
+  @unpadded %{pad: :contain, pad_scale_down: :scale_down, pad_extend: :contain}
 
   # The least and the most that `Image.shift_color/2` gets as its threshold. The
   # a and b of a grey pixel are not exactly 0 once it is in Lab.
@@ -138,7 +143,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # When a frame comes out another size (a trim that differs between
   # frames), the first frame is served rather than a broken animation.
   defp execute_frames(pipeline, image, options) do
-    frame_options = frame_budget(options, div(Image.height(image), Frames.frame_height(image)))
+    # Only a still is opened shrunk.
+    frame_options =
+      options
+      |> Keyword.delete(:source_size)
+      |> frame_budget(div(Image.height(image), Frames.frame_height(image)))
 
     with {:ok, first} <- Frames.first(image),
          {:ok, first_result} <- execute_still(pipeline, first, frame_options) do
@@ -190,13 +199,124 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp execute_still(%Pipeline{operations: operations, output: output}, image, options) do
     {overrides, rest} = Enum.split_with(operations, &match?(%Operations.Orientation{}, &1))
+    override = List.last(overrides)
+    source_size = upright_source_size(image, override, Keyword.get(options, :source_size))
 
-    with {:ok, upright} <- orient_upright(image, List.last(overrides)),
-         {:ok, prepared} <- prepare_profile(upright, output.color_profile) do
+    with {:ok, upright} <- orient_upright(image, override),
+         {:ok, prepared} <- prepare_profile(upright, output.color_profile),
+         {:ok, rest, prepared} <- from_shrunk_source(rest, prepared, source_size) do
       rest
       |> Enum.flat_map(&split_layers/1)
       |> run_operations(prepared, Keyword.put(options, :color_profile, output.color_profile))
     end
+  end
+
+  defp upright_source_size(_image, _override, nil) do
+    nil
+  end
+
+  defp upright_source_size(_image, %Operations.Orientation{value: value}, size) do
+    ShrinkOnLoad.upright_size(size, value)
+  end
+
+  defp upright_source_size(image, nil, size) do
+    case Vix.Vips.Image.header_value(image, "orientation") do
+      {:ok, orientation} -> ShrinkOnLoad.upright_size(size, orientation)
+      _untagged -> size
+    end
+  end
+
+  # A source opened shrunk (see `Image.Plug.Pipeline.ShrinkOnLoad`) is
+  # scaled to the size the first resize would scale the whole source to,
+  # worked out on a stand-in of the source's own size. The resize then runs
+  # on it with its sides in pixels of the source, so it scales nothing and
+  # only pads or places the image, and the output is the size it would be.
+  defp from_shrunk_source([%Operations.Resize{} = resize | rest] = operations, image, size)
+       when is_tuple(size) do
+    if {Image.width(image), Image.height(image)} == size do
+      {:ok, operations, image}
+    else
+      prescale(resize, rest, image, size)
+    end
+  end
+
+  defp from_shrunk_source(operations, image, _size) do
+    {:ok, operations, image}
+  end
+
+  defp prescale(resize, rest, image, {width, height} = size) do
+    prescaled =
+      with {:ok, stand_in} <- stand_in(width, height),
+           {:ok, absolute} <- absolute_resize(resize, stand_in),
+           {:ok, {scaled_width, scaled_height}} <- scaled_size(resize, size),
+           {:ok, scaled} <- prescaled(image, scaled_width, scaled_height) do
+        {:ok, [absolute | rest], scaled}
+      end
+
+    shrunk_source_error(prescaled, size)
+  end
+
+  defp shrunk_source_error(:error, size) do
+    {:error,
+     Error.new(:pipeline_failed, "the resize of a source opened shrunk could not be sized",
+       details: %{source_size: size}
+     )}
+  end
+
+  defp shrunk_source_error(result, _size) do
+    result
+  end
+
+  defp prescaled(image, width, height) do
+    case Image.thumbnail(image, "#{width}x#{height}", fit: :fill) do
+      {:ok, _scaled} = success -> success
+      {:error, reason} -> {:error, thumbnail_error(reason)}
+    end
+  end
+
+  @doc false
+  # The size `resize` scales the whole of an image of `size` to, before any
+  # padding, worked out on a stand-in that libvips never computes. `:error`
+  # for a resize that does not scale the whole image.
+  @spec scaled_size(Operations.Resize.t(), {pos_integer(), pos_integer()}) ::
+          {:ok, {pos_integer(), pos_integer()}} | :error
+  def scaled_size(%Operations.Resize{fit: fit} = resize, {width, height}) do
+    unpadded = %{resize | fit: Map.get(@unpadded, fit, fit)}
+
+    with {:ok, stand_in} <- stand_in(width, height),
+         {:ok, absolute} <- absolute_resize(unpadded, stand_in) do
+      stand_in_size(run_operation(absolute, stand_in, []))
+    end
+  end
+
+  defp stand_in_size({:ok, scaled}) do
+    {:ok, {Image.width(scaled), Image.height(scaled)}}
+  end
+
+  defp stand_in_size({:error, _reason}) do
+    :error
+  end
+
+  # An image of the source's size whose pixels are never computed.
+  defp stand_in(width, height) do
+    case Vix.Vips.Operation.black(width, height, bands: 3) do
+      {:ok, _image} = success -> success
+      {:error, _reason} -> :error
+    end
+  end
+
+  # The resize with its sides, offsets and percentage in pixels of the
+  # source, so that it means the same on an image of another size.
+  defp absolute_resize(%Operations.Resize{size_pct: pct} = resize, stand_in)
+       when is_number(pct) and pct > 0 do
+    case percent_resize(in_pixels(resize, stand_in), stand_in) do
+      %Operations.Resize{width: width, height: height} when width < 1 or height < 1 -> :error
+      absolute -> {:ok, absolute}
+    end
+  end
+
+  defp absolute_resize(resize, stand_in) do
+    {:ok, in_pixels(resize, stand_in)}
   end
 
   defp prepare_profile(image, mode) do

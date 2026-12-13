@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* ImageKit, Cloudinary and imgix requests that scale the whole image down open a JPEG or WebP source shrunk, as libvips `thumbnail` does, for less time and memory. ImageKit `w-` on a JPEG or WebP now matches the live CDN exactly; resolvers receive the factor as `shrink:`.
+
 * Animated GIF and WebP sources stay animated in GIF and WebP output on every provider, each frame running the whole URL; other formats get the first frame.
 
 * Cloudinary `pg_<n>`, imgix `frame=1` and Cloudflare `anim=false` serve one frame, as the live CDNs do. Resolvers receive `pages: :all` when the response may animate.

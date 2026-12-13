@@ -464,6 +464,12 @@ libvips is C; image decode/encode work happens outside the BEAM heap. Two implic
 
 * OOMs from libvips look like `:enomem` or NIF crashes, not Erlang errors. Set OS-level limits (cgroups, `ulimit`) if running multiple workers; one libvips operation can spike RSS by 2-4× the source's uncompressed size momentarily.
 
+### Shrink-on-load
+
+An ImageKit, Cloudinary or imgix request that starts by scaling the whole image down (a width or height alone, a fit or a pad) opens a JPEG or WebP source shrunk, as libvips `thumbnail` does: a JPEG at 1/2, 1/4 or 1/8 of its size and a WebP at the size asked for. The response is the same size, made in less time and memory; ImageKit's own resize is this, so it matches the live CDN more closely. Crops, a pad with a background colour, animations and the Cloudflare and IIIF providers decode the whole source.
+
+A custom `Image.Plug.SourceResolver` receives the factor function as `shrink:` in its options; one that passes it on to `Image.open/2` or the Req stream functions opens the source shrunk, and one that does not decodes it whole.
+
 ### Source caching
 
 `image_plug` does not cache source bytes: every render reads its source again. A derivative cache (below) answers repeated requests without reading the source at all; for many different transforms of the same remote source, put a CDN or a caching proxy in front of the origin `SourceResolver.HTTP` reads from.

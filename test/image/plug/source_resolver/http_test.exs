@@ -32,6 +32,22 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
     assert is_binary(meta.etag_seed)
   end
 
+  test "opens a JPEG shrunk by the factor :shrink gives", %{bypass: bypass, port: port} do
+    bytes = File.read!(Path.join(Path.dirname(@fixture), "landscape.jpg"))
+
+    Bypass.expect_once(bypass, "GET", "/landscape.jpg", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("image/jpeg")
+      |> Plug.Conn.resp(200, bytes)
+    end)
+
+    {:ok, source} = Source.url("http://localhost:#{port}/landscape.jpg")
+    shrink = fn header -> Image.width(header) / 100 end
+
+    assert {:ok, image, _meta} = HTTP.load(source, allowed_hosts: ["localhost"], shrink: shrink)
+    assert {Image.width(image), Image.height(image)} == {250, 166}
+  end
+
   test "rejects hosts not on the allow-list", %{port: port} do
     {:ok, source} = Source.url("http://localhost:#{port}/sample.jpg")
 

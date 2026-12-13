@@ -51,6 +51,12 @@ defmodule Image.Plug.SourceResolver.File do
     `:all` to open every frame. `Image.Plug` sets it for each request,
     to `:all` when the response may be an animation. Defaults to `1`.
 
+  * `:shrink` — a function of the header image that returns the factor
+    the request reduces the image by, as for `Image.open/2`, which then
+    opens a JPEG or WebP at a fraction of its size. `Image.Plug` sets it
+    for a request that scales the whole image down (see
+    `Image.Plug.Pipeline.ShrinkOnLoad`). Omit it to open the whole image.
+
   ### Security
 
   Path traversal is blocked at three levels: `Image.Plug.Source.path/1`
@@ -81,7 +87,7 @@ defmodule Image.Plug.SourceResolver.File do
 
     with {:ok, absolute_path, %{mtime: mtime, size: size}} <- locate(ref, options),
          {:ok, fail_on} <- SourceFormat.fail_on(options),
-         {:ok, image} <- open(absolute_path, fail_on, Keyword.get(options, :pages, 1)),
+         {:ok, image} <- open(absolute_path, fail_on, open_options(options)),
          {:ok, format} <- SourceFormat.loaded(image),
          :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
       meta = %{
@@ -390,10 +396,10 @@ defmodule Image.Plug.SourceResolver.File do
   # The 2048-byte chunk size matches Image's documented examples;
   # libvips reads from the enum on demand, so memory use stays
   # bounded regardless of source size.
-  defp open(absolute_path, fail_on, pages) do
+  defp open(absolute_path, fail_on, open_options) do
     stream = File.stream!(absolute_path, 2048, [])
 
-    case Image.open(stream, fail_on: fail_on, pages: pages) do
+    case Image.open(stream, [fail_on: fail_on] ++ open_options) do
       {:ok, image} ->
         {:ok, image}
 
@@ -403,6 +409,11 @@ defmodule Image.Plug.SourceResolver.File do
            details: %{path: absolute_path, reason: format_reason(reason)}
          )}
     end
+  end
+
+  # The options of a request that `Image.open/2` takes as they are.
+  defp open_options(options) do
+    [pages: Keyword.get(options, :pages, 1)] ++ Keyword.take(options, [:shrink])
   end
 
   defp mtime_to_unix(unix) when is_integer(unix) do

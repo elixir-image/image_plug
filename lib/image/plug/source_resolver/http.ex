@@ -57,6 +57,10 @@ defmodule Image.Plug.SourceResolver.HTTP do
   * `:pages` — `1` or `:all`, as for `Image.Plug.SourceResolver.File`.
     `Image.Plug` sets it for each request. Defaults to `1`.
 
+  * `:shrink` — a function of the header image, as for
+    `Image.Plug.SourceResolver.File`. `Image.Plug` sets it for a request
+    that scales the whole image down. Omit it to open the whole image.
+
   ### Start order
 
   Two things must be running before a request is served: the `:req`
@@ -338,7 +342,10 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   defp open_stream(url, fail_on, options) do
     timeout = Keyword.get(options, :timeout, @default_timeout)
-    stream_options = [timeout: timeout, fail_on: fail_on, pages: Keyword.get(options, :pages, 1)]
+
+    stream_options =
+      [timeout: timeout, fail_on: fail_on, pages: Keyword.get(options, :pages, 1)] ++
+        Keyword.take(options, [:shrink])
 
     case Image.from_req_stream_with_response(request(url, options), stream_options) do
       {:ok, image, response} ->

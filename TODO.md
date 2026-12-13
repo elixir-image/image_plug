@@ -14,6 +14,10 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 * [ ] **Content-aware auto-contrast** — ImageKit `e-contrast` is approximated as `Adjust{contrast: 1.1}`; one of the `enhance/1` family would be sharper.
 
+## In progress
+
+* [ ] **Shrink-on-load** — decode a JPEG or WebP source at a fraction of its size when the pipeline starts with a resize, as ImageKit does (exact live) and for far less memory. Whole-image fits on ImageKit, Cloudinary and imgix are done; crops, pads with a background, Cloudflare and IIIF remain, in [plans/0005-shrink-on-load.md](plans/0005-shrink-on-load.md).
+
 ## Deferred
 
 * [ ] **Auto-quality model** — a content-aware quality picker for Cloudinary `q_auto`. Out of scope for `Image`; would need a calibrated heuristic.
