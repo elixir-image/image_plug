@@ -15,6 +15,11 @@ defmodule Image.Plug.Pipeline.Operations.Border do
     follows, as in `Image.Plug.Pipeline.Operations.Rounded`, or `nil` for a square
     one.
 
+  * `:background` is an `Image.Plug.Pipeline.Operations.Background` the
+    bordered image is laid over, or `nil` for none.
+    Cloudinary draws `bo_` on a canvas of `b_`, so a translucent `b_` shows
+    once under the border and twice under the image, with the final `b_`.
+
   A `:color` with transparency keeps it outside the image, and inside it lets
   the image show through.
 
@@ -28,7 +33,8 @@ defmodule Image.Plug.Pipeline.Operations.Border do
           left: non_neg_integer(),
           placement: :outside | :inside,
           order: :before_effects | :after_effects | :last,
-          radius: nil | pos_integer() | :max
+          radius: nil | pos_integer() | :max,
+          background: nil | Image.Plug.Pipeline.Operations.Background.t()
         }
 
   @enforce_keys [:color]
@@ -38,6 +44,7 @@ defmodule Image.Plug.Pipeline.Operations.Border do
             bottom: 0,
             left: 0,
             placement: :outside,
+            background: nil,
             order: :before_effects,
             radius: nil
 

@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   doctest Image.Plug.Provider.Cloudinary.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Operations
+  alias Image.Plug.Pipeline.{Interpreter, Normaliser, Operations}
   alias Image.Plug.Provider.Cloudinary.Options
 
   describe "sizing" do
@@ -912,18 +912,47 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Enum.find(operations, &is_struct(&1, Operations.Background))
     end
 
-    test "a translucent border is drawn over b_" do
-      for {border, background, color} <- [
-            {"rgb:00ff0080", "rgb:ff000080", "#55aa00c0"},
-            {"rgb:00ff0080", "red", "#7f8000"},
-            {"rgb:00ff00", "rgb:ff000080", "#00ff00"},
-            {"transparent", "rgb:ff000000", "transparent"}
-          ] do
-        assert {:ok, %Pipeline{operations: operations}} =
-                 Options.parse("bo_9px_solid_#{border},b_#{background}")
+    test "a border is drawn on a canvas of b_, finished as b_ is" do
+      assert {:ok, %Pipeline{operations: operations}} =
+               Options.parse("bo_9px_solid_rgb:00ff0080,b_rgb:ff000080")
 
-        assert %Operations.Border{color: ^color} =
-                 Enum.find(operations, &is_struct(&1, Operations.Border))
+      assert %Operations.Border{
+               color: "#00ff0080",
+               background: %Operations.Background{color: "#ff000080", jpeg: :drop_opacity}
+             } = Enum.find(operations, &is_struct(&1, Operations.Border))
+
+      assert {:ok, %Pipeline{operations: operations}} =
+               Options.parse("bo_9px_solid_blue,b_rgb:ff000080,w_9,h_9,c_pad")
+
+      assert %Operations.Border{background: %Operations.Background{jpeg: :blend}} =
+               Enum.find(operations, &is_struct(&1, Operations.Border))
+
+      assert {:ok, %Pipeline{operations: [%Operations.Border{background: nil}]}} =
+               Options.parse("bo_9px_solid_blue")
+    end
+
+    # A transparent 20x10 source, rendered as on the live CDN (2026-12-13): a
+    # translucent b_ is there twice under the image and its padding, and once
+    # under the border.
+    test "a translucent b_ with bo_ fills the image twice" do
+      source = Image.new!(20, 10, color: [0, 0, 0, 0])
+
+      for {options, point, expected} <- [
+            {"bo_2px_solid_blue,b_rgb:ff000080", {10, 5}, [255, 0, 0, 191]},
+            {"bo_2px_solid_blue,b_rgb:ff000040", {10, 5}, [255, 0, 0, 112]},
+            {"bo_2px_solid_blue,b_rgb:ff000080", {0, 0}, [0, 0, 255, 255]},
+            {"bo_2px_solid_rgb:0000ff80,b_rgb:ff000080", {0, 0}, [109, 0, 146, 223]},
+            {"bo_2px_solid_blue,b_rgb:ff000080,w_20,h_20,c_pad", {10, 4}, [255, 0, 0, 191]},
+            {"bo_2px_solid_rgb:0000ff80,b_rgb:ff000080,w_20,h_20,c_pad", {0, 0},
+             [85, 0, 170, 191]},
+            {"b_rgb:ff000080", {10, 5}, [255, 0, 0, 128]}
+          ] do
+        {:ok, pipeline} = Options.parse(options)
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, image} = Interpreter.execute(pipeline, source, output_format: :png)
+        {x, y} = point
+
+        assert_in_delta_list(Image.get_pixel!(image, x, y), expected, 1, options)
       end
     end
 
@@ -1210,6 +1239,14 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
     test "leaves the frame unset without it" do
       assert {:ok, %Pipeline{output: %Operations.Format{frame: nil}}} = Options.parse("w_100")
+    end
+  end
+
+  defp assert_in_delta_list(actual, expected, delta, message) do
+    assert length(actual) == length(expected), message
+
+    for {a, e} <- Enum.zip(actual, expected) do
+      assert_in_delta a, e, delta, message
     end
   end
 end

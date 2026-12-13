@@ -80,6 +80,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudinary `bo_` with a translucent `b_` lays `b_` twice under the image and its padding and once under the border, as the live CDN does; it was once everywhere.
+
 * Cloudinary `e_cartoonify` renders with `Image.cartoonify/2` and reads `[:<line_strength>][:<color_reduction>|bw]` as the live CDN does, where it only posterized and refused most values.
 
 * `Operations.Posterize` with 256 levels quantises a 16-bit image as `Image.posterize/2` does, where it was skipped as a no-op, which it is only for 8-bit.

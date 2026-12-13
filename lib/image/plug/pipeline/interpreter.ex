@@ -684,8 +684,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Border ----------
 
-  defp apply_operation(%Operations.Border{} = border, image, _options) do
+  defp apply_operation(%Operations.Border{background: nil} = border, image, _options) do
     do_border(border, image)
+  end
+
+  defp apply_operation(%Operations.Border{background: background} = border, image, options) do
+    with {:ok, bordered} <- do_border(border, image) do
+      apply_operation(background, bordered, options)
+    end
   end
 
   # ---------- Enhance ----------
