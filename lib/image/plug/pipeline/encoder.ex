@@ -519,7 +519,7 @@ defmodule Image.Plug.Pipeline.Encoder do
     with {:ok, image} <- frames_for(image, format.type),
          {suffix, content_type, write_options} =
            format_settings(settle(format, image, encode_options)),
-         :ok <- check_sides(image, format.type) do
+         :ok <- check_sides(image, format) do
       case flatten_and_prepare(image, suffix, format) do
         {:ok, prepared} ->
           encode_buffered_or_streamed(prepared, suffix, content_type, write_options, buffer)
@@ -531,19 +531,20 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   # Reads only the header, so it runs before libvips computes any pixels.
-  defp check_sides(image, type) do
-    if takes_sides?(type, image) do
+  defp check_sides(image, %Operations.Format{type: type} = format) do
+    max_side = served_side(format)
+
+    if max(Image.width(image), Frames.frame_height(image)) <= max_side do
       :ok
     else
       width = Image.width(image)
       height = Frames.frame_height(image)
-      max_side = Map.fetch!(@max_sides, type)
 
       {:error,
        Error.new(
          :output_too_large,
          "the requested output of #{width}x#{height} pixels is over the #{max_side} pixels " <>
-           "a side that #{type} takes",
+           "a side served as #{type}",
          details: %{width: width, height: height, max_side: max_side, type: type}
        )}
     end
@@ -552,6 +553,16 @@ defmodule Image.Plug.Pipeline.Encoder do
   # `:infinity`, like every atom, compares greater than any number.
   defp takes_sides?(type, image) do
     max(Image.width(image), Frames.frame_height(image)) <= max_side(type)
+  end
+
+  # `:infinity` is the larger in `min/2` too, so it
+  # keeps the CDN's limit over a format without one.
+  defp served_side(%Operations.Format{type: type, max_side: nil}) do
+    max_side(type)
+  end
+
+  defp served_side(%Operations.Format{type: type, max_side: limit}) do
+    min(limit, max_side(type))
   end
 
   # GIF and WebP keep the frames of an animation; any other type is written

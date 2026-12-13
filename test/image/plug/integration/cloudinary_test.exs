@@ -50,6 +50,32 @@ defmodule Image.Plug.Integration.CloudinaryTest do
     end
   end
 
+  test "dpr_auto reads Sec-CH-DPR, then DPR, and varies on both", %{base_url: base_url} do
+    for {headers, width} <- [
+          {[], 100},
+          {[{"dpr", "2"}], 200},
+          {[{"dpr", "1.37"}], 200},
+          {[{"sec-ch-dpr", "3"}, {"dpr", "2"}], 300}
+        ] do
+      {:ok, response} =
+        request("/demo/image/upload/dpr_auto,w_100/portrait.jpg",
+          base_url: base_url,
+          headers: headers
+        )
+
+      assert response.status == 200
+      assert "DPR, Sec-CH-DPR" in response.headers["vary"]
+      {:ok, decoded} = Image.from_binary(response.body)
+      assert {headers, Image.width(decoded)} == {headers, width}
+    end
+  end
+
+  test "a side over 65,500 pixels is refused", %{base_url: base_url} do
+    {:ok, response} = request("/demo/image/upload/w_1,h_65501/portrait.jpg", base_url: base_url)
+
+    assert response.status == 413
+  end
+
   test "f_auto respects Accept header", %{base_url: base_url} do
     {:ok, response} =
       request("/demo/image/upload/f_auto/portrait.jpg",

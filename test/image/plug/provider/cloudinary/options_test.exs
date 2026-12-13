@@ -219,14 +219,35 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("w_100,h_100,c_fill,g_xy_center")
     end
 
-    test "dpr is capped at 3" do
-      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 3}]}} =
-               Options.parse("w_100,dpr_5")
+    # `dpr_1000,w_10` is 10000 pixels wide on the live CDN.
+    test "dpr has no cap of its own" do
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 1000}]}} =
+               Options.parse("w_10,dpr_1000")
+    end
+
+    test "dpr_auto is the client's hint rounded up, as a decimal, and 1.0 without one" do
+      for {hint, dpr} <- [
+            {nil, 1.0},
+            {"2", 2.0},
+            {"1.37", 2.0},
+            {" 1.5 ", 2.0},
+            {"8", 8.0},
+            {"abc", 1.0},
+            {"-2", 1.0},
+            {"0.01", 1.0}
+          ] do
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: ^dpr}], vary: vary}} =
+                 Options.parse("w_100,dpr_auto", client_dpr: hint)
+
+        assert vary == ["DPR", "Sec-CH-DPR"]
+      end
+
+      assert {:ok, %Pipeline{vary: []}} = Options.parse("w_100,dpr_2", client_dpr: "3")
     end
 
     # A decimal stays a float, which `c_fit` and `c_limit` round by.
     test "dpr_ may be a decimal" do
-      for {value, dpr} <- [{"2.0", 2.0}, {"1.5", 1.5}, {"0.5", 0.5}, {"2.", 2.0}, {"9.5", 3.0}] do
+      for {value, dpr} <- [{"2.0", 2.0}, {"1.5", 1.5}, {"0.5", 0.5}, {"2.", 2.0}, {"9.5", 9.5}] do
         assert {:ok,
                 %Pipeline{
                   operations: [%Operations.Resize{dpr: ^dpr}],
@@ -256,9 +277,43 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                  {options, {:relative, width, :down}, {:relative, height, :down}}
       end
 
-      for value <- ["", ".5", "-0.5", "0.5.5", "1e2", "0"] do
+      for value <- ["", ".5", "0.5.5", "1e2", "0", "-", "-abc", "--1"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("w_" <> value)
       end
+    end
+
+    # Measured on the live CDN, 2026-12-13.
+    test "a negative side is one pixel whatever the density, and so is a missing other side" do
+      source = Image.new!(864, 576, color: [40, 80, 120])
+
+      for {options, width, height} <- [
+            {"w_-300", 1, 1},
+            {"h_-200", 1, 1},
+            {"w_-0", 1, 1},
+            {"w_-0.5", 1, 1},
+            {"w_-300,dpr_2.0", 1, 1},
+            {"w_-300,h_-200", 1, 1},
+            {"w_-300,h_200", 1, 200},
+            {"w_300,h_-200", 300, 1},
+            {"w_-300,h_200,dpr_2.0", 1, 400},
+            {"w_-300,h_200,c_fill", 1, 200},
+            {"w_-300,h_200,c_crop", 1, 200},
+            {"w_-300,h_200,c_pad", 1, 200},
+            {"w_-300,h_200,c_fit", 1, 1},
+            {"w_-300,c_limit", 1, 1}
+          ] do
+        {:ok, pipeline} = Options.parse(options)
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, image} = Interpreter.execute(pipeline, source, output_format: :png)
+
+        assert {options, {Image.width(image), Image.height(image)}} ==
+                 {options, {width, height}}
+      end
+    end
+
+    test "no side may be over 65,500 pixels" do
+      assert {:ok, %Pipeline{output: %Operations.Format{max_side: 65_500}}} =
+               Options.parse("w_100")
     end
 
     # A pixel on the live CDN in c_crop and c_scale, and a 400 in c_fill.
@@ -768,7 +823,14 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"e_trim:0", 0, nil},
             {"e_trim:100", 255, nil},
             {"e_trim:50:yellow", 127, [255, 255, 0]},
-            {"e_trim:10:ffffff", 25, [255, 255, 255]}
+            {"e_trim:10:ffffff", 25, [255, 255, 255]},
+            {"e_trim:10:white:x", 25, [255, 255, 255]},
+            {"e_trim:10:+white", 25, [0, 0, 0]},
+            {"e_trim:10:-red", 25, [0, 0, 0]},
+            {"e_trim:10:", 25, [0, 0, 0]},
+            {"e_trim:10:rgb", 25, [0, 0, 0]},
+            {"e_trim:10:rgb:ffffff", 25, [0, 0, 0]},
+            {"e_trim:10:hsl", 25, [0, 0, 0]}
           ] do
         assert {:ok,
                 %Pipeline{
@@ -783,8 +845,12 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             "e_trim:101",
             "e_trim:-1",
             "e_trim:x",
-            "e_trim:10:rgb:ffffff",
-            "e_trim:10:bogus"
+            "e_trim:10:bogus",
+            "e_trim:10:+",
+            "e_trim:10:-",
+            "e_trim:10:+5",
+            "e_trim:10:+ff0000",
+            "e_trim:10:+bogus"
           ] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
       end
@@ -1114,6 +1180,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
       for {options, progressive} <- [
             {"w_600,q_80", false},
+            {"w_600,q_0", false},
+            {"w_600,q_0.5", false},
             {"w_600,q_auto", {:above_pixels, 13_000}},
             {"w_600,q_80,fl_progressive", true},
             {"w_600,fl_progressive,q_80", true},
@@ -1222,6 +1290,17 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "unsupported / unknown" do
+    # A video effect, which changes nothing in a still image on the live CDN.
+    test "e_fade takes a whole number of either sign and changes nothing" do
+      for options <- ["e_fade", "e_fade:", "e_fade:500", "e_fade:-500", "e_fade:-100000"] do
+        assert {^options, {:ok, %Pipeline{operations: []}}} = {options, Options.parse(options)}
+      end
+
+      for options <- ["e_fade:abc", "e_fade:0.5", "e_fade:5:6", "e_fade:-"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
+      end
+    end
+
     test "e_vignette emits a Vignette operation" do
       assert {:ok, %Pipeline{operations: [%Operations.Vignette{strength: 0.2}]}} =
                Options.parse("e_vignette")

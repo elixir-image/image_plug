@@ -54,6 +54,10 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   `:source` keeps it whole unless the source is a JPEG whose colour is
   sampled less, as Cloudinary does.
 
+  `:max_side` is the longest side the CDN serves in any format, or `nil` for
+  none beyond the format's own. A larger output is refused, as Cloudinary
+  refuses one over 65,500 pixels a side.
+
   """
 
   @type type ::
@@ -90,7 +94,8 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           progressive: nil | boolean() | {:above_pixels, pos_integer()},
           chroma_subsampling: chroma_subsampling(),
           matte: String.t(),
-          unaccepted: nil | type()
+          unaccepted: nil | type(),
+          max_side: nil | pos_integer()
         }
 
   defstruct type: :auto,
@@ -106,5 +111,6 @@ defmodule Image.Plug.Pipeline.Operations.Format do
             progressive: nil,
             chroma_subsampling: nil,
             matte: "white",
-            unaccepted: nil
+            unaccepted: nil,
+            max_side: nil
 end

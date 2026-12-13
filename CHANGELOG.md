@@ -20,6 +20,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* Cloudinary `dpr_auto` is the client's `Sec-CH-DPR` or `DPR` hint rounded up, as on the live CDN, and the response varies on both. `Pipeline` has a `:vary` field for the headers a provider reads.
+
 * imgix `strict?: false` ignores a parameter whose value cannot be read, such as `monochrome=xyz` or an unknown `crop`, as the live CDN does, and logs it; `strict?: true`, the default, still refuses it.
 
 * ImageKit, Cloudinary and imgix requests that scale the whole image down open a JPEG or WebP source shrunk, as libvips `thumbnail` does, for less time and memory. ImageKit `w-` on a JPEG or WebP now matches the live CDN exactly; resolvers receive the factor as `shrink:`.
@@ -87,6 +89,14 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* Cloudinary `dpr_` has no cap of 3, and no side may be over 65,500 pixels in any format, as on the live CDN. `Operations.Format` has a `:max_side` for it.
+
+* Cloudinary negative `w_` and `h_` are one pixel whatever the density, and `q_0` writes a baseline JPEG, as on the live CDN.
+
+* Cloudinary `e_trim` reads a colour name after a sign, an empty colour, `rgb` and `hsl` as black, as the live CDN does.
+
+* Cloudinary `e_fade` changes nothing in a still image and takes a whole number of either sign, as on the live CDN, instead of fading the bottom edge.
 
 * imgix `px` makes blocks of exactly the size from the top left, each the colour at its centre, as the live CDN does. `Operations.Pixelate` has a `:method`, `:average` or `:center`.
 

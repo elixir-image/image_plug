@@ -306,6 +306,22 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       end
     end
 
+    test "a provider's own limit refuses a longer side in any format" do
+      {:ok, fits} = Image.new(20, 2, color: :red)
+      {:ok, over} = Image.new(21, 2, color: :red)
+
+      for type <- [:png, :jpeg] do
+        format = %Operations.Format{type: type, max_side: 20}
+
+        assert {:ok, {:bytes, _}, _} = Encoder.encode(fits, format, buffer: :bytes)
+
+        assert {:error, %Image.Plug.Error{tag: :output_too_large, details: details}} =
+                 Encoder.encode(over, format)
+
+        assert %{type: ^type, max_side: 20} = details
+      end
+    end
+
     test "PNG has no limit that a render reaches" do
       {:ok, image} = Image.new(200_000, 2, color: :red)
 

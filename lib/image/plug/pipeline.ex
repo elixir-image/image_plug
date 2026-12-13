@@ -4,8 +4,9 @@ defmodule Image.Plug.Pipeline do
 
   A pipeline is an ordered list of typed operation structs (under
   `Image.Plug.Pipeline.Operations.*`) plus pipeline-wide settings: the
-  output format, an error policy, and a debug breadcrumb identifying
-  the provider that produced it.
+  output format, an error policy, a debug breadcrumb identifying the
+  provider that produced it, and the request headers other than `Accept`
+  that the provider read to build it, which the response varies on.
 
   Pipelines are pure data. Behaviour lives in
   `Image.Plug.Pipeline.Interpreter` (executes operations),
@@ -58,13 +59,15 @@ defmodule Image.Plug.Pipeline do
           operations: [operation()],
           output: Operations.Format.t(),
           on_error: on_error(),
-          provider: nil | module()
+          provider: nil | module(),
+          vary: [String.t()]
         }
 
   defstruct operations: [],
             output: %Operations.Format{},
             on_error: :auto,
-            provider: nil
+            provider: nil,
+            vary: []
 
   @doc """
   Builds a new, empty pipeline.
@@ -85,6 +88,10 @@ defmodule Image.Plug.Pipeline do
   * `:provider` is an optional debug breadcrumb identifying the provider
     module that produced the pipeline.
 
+  * `:vary` is the list of request headers, other than `Accept`, that the
+    provider read to build the pipeline, such as `"DPR"`. The response
+    names them in its `Vary` header. Defaults to `[]`.
+
   ### Returns
 
   * An empty `Image.Plug.Pipeline` struct.
@@ -104,7 +111,8 @@ defmodule Image.Plug.Pipeline do
       operations: [],
       output: Keyword.get(options, :output, %Operations.Format{}),
       on_error: Keyword.get(options, :on_error, :auto),
-      provider: Keyword.get(options, :provider)
+      provider: Keyword.get(options, :provider),
+      vary: Keyword.get(options, :vary, [])
     }
   end
 

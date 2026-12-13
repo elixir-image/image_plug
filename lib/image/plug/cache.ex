@@ -99,8 +99,9 @@ defmodule Image.Plug.Cache do
 
   ### Returns
 
-  * A `t:cache_info/0` map. `:vary` is `["Accept"]` when the request's
-    `Accept` header chooses the format, and otherwise empty.
+  * A `t:cache_info/0` map. `:vary` holds `"Accept"` when the request's
+    `Accept` header chooses the format, then the pipeline's own `:vary`
+    headers.
 
   ### Example
 
@@ -336,18 +337,22 @@ defmodule Image.Plug.Cache do
     @default_cache_control
   end
 
+  defp vary(%Pipeline{vary: headers} = pipeline) do
+    accept_vary(pipeline) ++ headers
+  end
+
   # The `Accept` header chooses the format of an `:auto` output, and whether
   # an AVIF or WebP output that has an `:unaccepted` fallback is encoded.
-  defp vary(%Pipeline{output: %{type: :auto}}) do
+  defp accept_vary(%Pipeline{output: %{type: :auto}}) do
     ["Accept"]
   end
 
-  defp vary(%Pipeline{output: %{type: type, unaccepted: unaccepted}})
+  defp accept_vary(%Pipeline{output: %{type: type, unaccepted: unaccepted}})
        when type in [:avif, :webp] and not is_nil(unaccepted) do
     ["Accept"]
   end
 
-  defp vary(%Pipeline{}) do
+  defp accept_vary(%Pipeline{}) do
     []
   end
 end

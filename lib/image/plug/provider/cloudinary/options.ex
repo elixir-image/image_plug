@@ -52,6 +52,25 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # CDN, 2026-12-12).
   @largest_block 200
 
+  # The longest side the live CDN serves: "Maximum image width/height is
+  # 65500" (measured 2026-12-13).
+  @max_side 65_500
+
+  # A negative `w_` or `h_` until the stage is finished.
+  @negative_side -1
+
+  # The `e_trim` colours that Cloudinary reads as black, and the form of a
+  # colour name.
+  @black_trim_colors ["", "rgb", "hsl"]
+  @color_name ~r/\A[A-Za-z]+\z/
+
+  # The request headers that carry the client's device pixel ratio, in the
+  # order the live CDN names them in `Vary`.
+  @hint_headers ["DPR", "Sec-CH-DPR"]
+
+  # A whole number with an optional minus sign, as `e_fade` takes it.
+  @whole_number ~r/\A-?[0-9]+\z/
+
   # Cloudinary refuses a number written with a plus sign, as these keys and
   # the parameters of every effect but these take one (measured on the live
   # CDN, 2026-12-13). The effects read `+20` as 20.
@@ -213,6 +232,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   * `:strict?` — when `true`, the default, an unknown key returns an
     `:unknown_option` error; when `false` it is logged and ignored.
 
+  * `:client_dpr` is the device pixel ratio the client sent as a hint,
+    the value of its `Sec-CH-DPR` or `DPR` request header, or `nil`, the
+    default, when it sent none. `dpr_auto` is that ratio rounded up to a
+    whole number, and `1.0` without one or when it is not a positive
+    number. The pipeline then varies on both headers.
+
   ### Returns
 
   * `{:ok, pipeline}` on success.
@@ -233,10 +258,44 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   @spec parse(String.t(), keyword()) :: {:ok, Pipeline.t()} | {:error, Error.t()}
   def parse(transform_string, parser_options \\ []) when is_binary(transform_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
+    automatic = automatic_dpr(Keyword.get(parser_options, :client_dpr))
+    entries = split_entries(transform_string)
+    resolved = Enum.map(entries, &resolve_dpr(&1, automatic))
 
-    transform_string
-    |> split_entries()
-    |> reduce_entries(strict?)
+    with {:ok, pipeline} <- reduce_entries(resolved, strict?) do
+      {:ok, vary_on_hints(pipeline, entries)}
+    end
+  end
+
+  # `dpr_auto` is the client's hint rounded up and read as a decimal `dpr_`:
+  # `DPR: 1.37` is `dpr_2.0`, and no hint, or one that is not a positive
+  # number, is `dpr_1.0`. `Sec-CH-DPR` wins over `DPR` (measured on the
+  # live CDN, 2026-12-13).
+  defp automatic_dpr(hint) when is_binary(hint) do
+    case Number.parse(String.trim(hint)) do
+      {:ok, ratio} when ratio > 0 -> "#{ceil(ratio)}.0"
+      _other -> "1.0"
+    end
+  end
+
+  defp automatic_dpr(_hint) do
+    "1.0"
+  end
+
+  defp resolve_dpr({"dpr", "auto", stage}, automatic) do
+    {"dpr", automatic, stage}
+  end
+
+  defp resolve_dpr(entry, _automatic) do
+    entry
+  end
+
+  defp vary_on_hints(pipeline, entries) do
+    if Enum.any?(entries, &match?({"dpr", "auto", _stage}, &1)) do
+      %{pipeline | vary: @hint_headers}
+    else
+      pipeline
+    end
   end
 
   defp split_entries("") do
@@ -302,12 +361,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # without `fl_progressive`, with `q_auto` or no `q_` (measured
   # 2026-12-13, where the account's default quality is automatic). A JPEG
   # samples its colour as a JPEG source does, and keeps it whole otherwise.
+  # No side may be over 65,500 pixels, in any format.
   defp initial_output do
     %Operations.Format{
       type: :source,
       color_profile: :keep,
       progressive: {:above_pixels, 13_000},
-      chroma_subsampling: :source
+      chroma_subsampling: :source,
+      max_side: @max_side
     }
   end
 
@@ -384,8 +445,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     %{output | compression: :fast}
   end
 
+  # `q_0` keeps the source's quality, and writes a baseline JPEG as a
+  # numeric `q_` does (measured on the live CDN, 2026-12-13).
   defp put_quality(output, :source) do
-    output
+    %{output | progressive: numeric_quality_progressive(output.progressive)}
   end
 
   defp put_quality(output, quality) do
@@ -602,6 +665,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp finish_stage(acc, dpr) do
     radius = corner_radius(acc, dpr)
     appended = Enum.map(acc.appended, &finish_operation(&1, acc.resize, radius, dpr))
+    acc = %{acc | resize: one_pixel_sides(acc.resize, dpr)}
 
     resize =
       acc
@@ -715,6 +779,38 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp nearest(side) do
+    side
+  end
+
+  # Cloudinary keeps a negative side negative through the density and the
+  # aspect of the image, and serves anything negative as one pixel: `w_-300`
+  # and `h_-200` are 1x1, with `dpr_2.0` too, and `w_-300,h_200` is 1x200
+  # (measured on the live CDN, 2026-12-13). The side is `1 / dpr`, which the
+  # density makes one pixel, and so is a missing other side.
+  defp one_pixel_sides(%Operations.Resize{width: width, height: height} = resize, dpr)
+       when width == @negative_side or height == @negative_side do
+    one_pixel = 1 / dpr
+
+    %{
+      resize
+      | width: one_pixel_side(width, height, one_pixel),
+        height: one_pixel_side(height, width, one_pixel)
+    }
+  end
+
+  defp one_pixel_sides(resize, _dpr) do
+    resize
+  end
+
+  defp one_pixel_side(@negative_side, _other, one_pixel) do
+    one_pixel
+  end
+
+  defp one_pixel_side(nil, @negative_side, one_pixel) do
+    one_pixel
+  end
+
+  defp one_pixel_side(side, _other, _one_pixel) do
     side
   end
 
@@ -1131,6 +1227,15 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # With a point, a side is a fraction of the image's, to two decimals, and
   # `1.0` is the whole of it. Without one it is in pixels. A fraction under
   # 0.01 is 0, which `check_sides/1` allows in some modes.
+  # A negative side, even `-0`, stays negative until the stage is finished:
+  # see `one_pixel_sides/2`. `0` is refused.
+  defp parse_side(key, "-" <> number = value) do
+    case Number.parse(number) do
+      {:ok, _number} -> {:ok, @negative_side}
+      _other -> {:error, invalid(key, value)}
+    end
+  end
+
   defp parse_side(key, value) when is_binary(value) do
     if String.contains?(value, ".") do
       parse_relative_side(key, value)
@@ -1209,23 +1314,6 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  # Range-bounded integer parser. Returns `{:ok, n}` or `:error`
-  # without wrapping in a typed error so callers can produce
-  # context-specific messages.
-  defp parse_int_in_range_value(value, range) when is_binary(value) do
-    case Number.parse_integer(value) do
-      {n, ""} ->
-        if n in range do
-          {:ok, n}
-        else
-          :error
-        end
-
-      _ ->
-        :error
-    end
-  end
-
   # An integer is a coordinate in source pixels; a decimal is relative to the
   # image. Cloudinary refuses a plus sign.
   defp parse_coordinate(key, "+" <> _rest = value) do
@@ -1280,7 +1368,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_entry("dpr", value, acc, _strict?) do
     case Number.parse(value) do
       {:ok, number} when number > 0 ->
-        dpr = written_dpr(min(number, 3), value)
+        dpr = written_dpr(number, value)
 
         resize =
           Map.put(ensure_resize(acc.resize), :dpr, dpr)
@@ -1860,25 +1948,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
-  # `e_fade[:N]` — N is a 0..100 length percentage applied to
-  # the bottom edge by default (matches Cloudinary's documented
-  # default). Cloudinary's directional flavours
-  # (`e_fade_top` etc.) aren't modelled.
-  defp apply_effect("fade", "", acc) do
-    apply_effect("fade", "20", acc)
-  end
-
+  # `e_fade[:N]` fades a video in, or out for a negative N. On a still image
+  # the live CDN takes any whole number, of either sign, and changes nothing,
+  # and refuses anything else (measured 2026-12-13).
   defp apply_effect("fade", value, acc) do
-    case parse_int_in_range_value(value, 0..100) do
-      {:ok, 0} ->
-        {:ok, acc}
-
-      {:ok, percent} ->
-        operation = %Operations.Fade{edges: [:bottom], length: percent / 100}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
-
-      :error ->
-        {:error, invalid("e_fade", value)}
+    if value == "" or Regex.match?(@whole_number, value) do
+      {:ok, acc}
+    else
+      {:error, invalid("e_fade", value)}
     end
   end
 
@@ -1957,7 +2034,27 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, nil}
   end
 
+  # The colour is read up to a further colon. An empty one, `rgb` and `hsl`
+  # are black, and so is a colour name after a sign, where anything else
+  # after a sign is refused (measured on the live CDN, 2026-12-13).
   defp trim_color(color, value) do
+    [name | _rest] = String.split(color, ":", parts: 2)
+    trim_color_name(name, value)
+  end
+
+  defp trim_color_name(name, _value) when name in @black_trim_colors do
+    {:ok, [0, 0, 0]}
+  end
+
+  defp trim_color_name(<<sign, name::binary>>, value) when sign in [?+, ?-] do
+    if Regex.match?(@color_name, name) and match?({:ok, _color}, Color.new(name)) do
+      {:ok, [0, 0, 0]}
+    else
+      {:error, invalid("e_trim", value)}
+    end
+  end
+
+  defp trim_color_name(color, value) do
     case Color.new(color) do
       {:ok, %Color.SRGB{r: r, g: g, b: b}} ->
         {:ok, [round(r * 255), round(g * 255), round(b * 255)]}
