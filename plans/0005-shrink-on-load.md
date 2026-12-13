@@ -4,7 +4,7 @@
 
 Kip, 2026-12-13: shrink-on-load is a large performance and memory win with libvips, so image_plug uses it wherever it does not change what a CDN does.
 
-Whole-image fits on ImageKit, Cloudinary and imgix are done (uncommitted, 2026-12-13). Crops, pads with a background, Cloudflare and IIIF are not yet.
+Whole-image fits on ImageKit, Cloudinary and imgix are done (uncommitted, 2026-12-13). A `Background` before the resize rides along for an opaque source (2026-12-13). Crops, Cloudflare and IIIF are not yet.
 
 ## Problem
 
@@ -69,7 +69,7 @@ Cloudinary and imgix are not libvips either way; shrink-on-load moves them sligh
 
 * [ ] **Crops** — `:cover` and `:crop` with both sides and a compass gravity; measure against live first.
 
-* [ ] **Pads with a background** — a `Background` before the resize keeps the whole decode today.
+* [x] **Pads with a background** — a `Background` before the resize changes nothing in an opaque source, so the source is shrunk and the background runs after the scale; a source with alpha is decoded whole. 2026-12-13.
 
 * [ ] **Cloudflare and IIIF** — measure against live, then add to `@providers`.
 

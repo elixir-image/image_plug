@@ -71,7 +71,10 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
             {Provider.Cloudinary, "w_100,c_fit"},
             {Provider.Cloudinary, "w_100,h_100,c_pad"},
             {Provider.Imgix, "w=100&h=100&fit=clip"},
-            {Provider.Imgix, "w=0.1"}
+            {Provider.Imgix, "w=0.1"},
+            {Provider.Imgix, "w=100&bg=fff"},
+            {Provider.ImageKit, "w-200,h-150,cm-pad_resize,bg-FF0000"},
+            {Provider.Cloudinary, "w_100,h_100,c_pad,b_red"}
           ] do
         assert is_function(ShrinkOnLoad.shrink_function(pipeline(provider, url)), 1),
                "#{inspect(provider)} #{url}"
@@ -87,8 +90,6 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
             {Provider.Cloudinary, "c_crop,w_100,h_100"},
             {Provider.Imgix, "w=100&h=100&fit=crop"},
             {Provider.Imgix, "trim=auto&w=100"},
-            {Provider.ImageKit, "w-200,h-150,cm-pad_resize,bg-FF0000"},
-            {Provider.Cloudinary, "w_100,h_100,c_pad,b_red"},
             {Provider.Cloudflare, "width=100"}
           ] do
         assert is_nil(ShrinkOnLoad.shrink_function(pipeline(provider, url))),
@@ -98,6 +99,14 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
 
     test "gives the factor the resize reduces the source by" do
       shrink = ShrinkOnLoad.shrink_function(pipeline(Provider.ImageKit, "w-100"))
+      assert shrink.(Image.new!(1000, 666)) == 10.0
+    end
+
+    # The background fills the transparent parts before the resize, so a
+    # source with them is scaled whole.
+    test "gives 1 for a background before the resize of a source with alpha" do
+      shrink = ShrinkOnLoad.shrink_function(pipeline(Provider.Imgix, "w=100&bg=fff"))
+      assert shrink.(Image.new!(1000, 666, bands: 4)) == 1
       assert shrink.(Image.new!(1000, 666)) == 10.0
     end
 
@@ -129,7 +138,10 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
             {Provider.Imgix, "w=111&h=200&fit=clip", "landscape.jpg"},
             {Provider.Imgix, "w=120&h=120&fit=fill", "sample.webp"},
             {Provider.Imgix, "w=0.1", "landscape.jpg"},
-            {Provider.Imgix, "w=100&h=30&fit=scale", "landscape.jpg"}
+            {Provider.Imgix, "w=100&h=30&fit=scale", "landscape.jpg"},
+            {Provider.Imgix, "w=120&h=120&fit=fill&bg=f00", "landscape.jpg"},
+            {Provider.ImageKit, "w-200,h-150,cm-pad_resize,bg-FF0000", "landscape.jpg"},
+            {Provider.Cloudinary, "w_100,h_100,c_pad,b_red", "landscape.jpg"}
           ] do
         {whole, shrunk, _opened} = render_both(pipeline(provider, url), fixture(name))
 
@@ -144,6 +156,18 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
         render_both(pipeline(Provider.ImageKit, "w-100"), fixture("landscape.jpg"))
 
       assert {Image.width(opened), Image.height(opened)} == {250, 166}
+    end
+
+    # Measured on the live CDN, 2026-12-13: imgix `bg` leaves an opaque
+    # photo as it is.
+    test "a background leaves an opaque source as it is without one" do
+      {_whole, with_background, _opened} =
+        render_both(pipeline(Provider.Imgix, "w=120&bg=f00"), fixture("landscape.jpg"))
+
+      {_whole, without, _opened} =
+        render_both(pipeline(Provider.Imgix, "w=120"), fixture("landscape.jpg"))
+
+      assert {:ok, +0.0, _difference} = Image.compare(with_background, without)
     end
 
     test "differs from the whole source only as libvips thumbnail does" do

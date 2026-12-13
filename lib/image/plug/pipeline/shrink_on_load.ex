@@ -13,7 +13,8 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
   a resize of the whole image. ImageKit is libvips `thumbnail` itself.
 
   A pipeline qualifies when its first operation, after any
-  `Operations.Orientation`, is an `Operations.Resize` that fits the whole
+  `Operations.Orientation`, and any `Operations.Background` when the
+  source is opaque, is an `Operations.Resize` that fits the whole
   image in its box (`:contain`, `:scale_down`, `:squeeze` and the pad
   fits, or `:cover` and `:crop` given one side), without faces or
   saliency, and its provider is one whose live CDN it matches at least
@@ -61,9 +62,10 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
   @spec shrink_function(Pipeline.t()) :: (Vix.Vips.Image.t() -> number()) | nil
   def shrink_function(%Pipeline{provider: provider} = pipeline) when provider in @providers do
     {orientation, operations} = leading_orientation(pipeline.operations)
+    {backgrounds, operations} = leading_backgrounds(operations)
 
     case operations do
-      [%Operations.Resize{} = resize | _rest] -> resize_shrink(resize, orientation)
+      [%Operations.Resize{} = resize | _rest] -> resize_shrink(resize, orientation, backgrounds)
       _other -> nil
     end
   end
@@ -110,9 +112,9 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
 
   # A resize the source may be shrunk for, and the function that finds by
   # how much from the header.
-  defp resize_shrink(resize, orientation) do
+  defp resize_shrink(resize, orientation, backgrounds) do
     if whole_image?(resize) do
-      fn header -> header_factor(resize, orientation, header) end
+      fn header -> header_factor(resize, orientation, backgrounds, header) end
     end
   end
 
@@ -144,19 +146,34 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
     {nil, operations}
   end
 
+  # A background before the resize fills the transparent parts of the
+  # image, so it changes nothing in an opaque one, and the image may be
+  # shrunk before it as well as after.
+  defp leading_backgrounds(operations) do
+    Enum.split_while(operations, &match?(%Operations.Background{}, &1))
+  end
+
   # How much smaller than the source the pipeline scales it, on the side it
   # reduces least. A pipeline that enlarges or keeps the size reduces by 1.
   # An animation is never shrunk: each frame is resized as an image of its
   # own. The factor is that of the side the box binds, which is the larger
   # ratio, as libvips `thumbnail` takes it.
-  defp header_factor(resize, orientation, header) do
-    if Frames.animated?(header) do
+  defp header_factor(resize, orientation, backgrounds, header) do
+    if Frames.animated?(header) or filled?(backgrounds, header) do
       1
     else
       orientation = orientation || header_orientation(header)
       size = upright_size({Image.width(header), Image.height(header)}, orientation)
       size_factor(Interpreter.scaled_size(resize, size), size)
     end
+  end
+
+  defp filled?([], _header) do
+    false
+  end
+
+  defp filled?([_ | _], header) do
+    Image.has_alpha?(header)
   end
 
   defp size_factor({:ok, {scaled_width, scaled_height}}, {width, height}) do

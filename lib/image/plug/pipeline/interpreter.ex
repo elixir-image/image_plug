@@ -231,8 +231,21 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # worked out on a stand-in of the source's own size. The resize then runs
   # on it with its sides in pixels of the source, so it scales nothing and
   # only pads or places the image, and the output is the size it would be.
-  defp from_shrunk_source([%Operations.Resize{} = resize | rest] = operations, image, size)
-       when is_tuple(size) do
+  # A background before the resize, which `ShrinkOnLoad` allows only for an
+  # opaque source, changes nothing in it, and runs on the scaled image.
+  defp from_shrunk_source(operations, image, size) when is_tuple(size) do
+    {backgrounds, rest} = Enum.split_while(operations, &match?(%Operations.Background{}, &1))
+
+    with {:ok, rest, image} <- from_shrunk_resize(rest, image, size) do
+      {:ok, backgrounds ++ rest, image}
+    end
+  end
+
+  defp from_shrunk_source(operations, image, _size) do
+    {:ok, operations, image}
+  end
+
+  defp from_shrunk_resize([%Operations.Resize{} = resize | rest] = operations, image, size) do
     if {Image.width(image), Image.height(image)} == size do
       {:ok, operations, image}
     else
@@ -240,7 +253,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp from_shrunk_source(operations, image, _size) do
+  defp from_shrunk_resize(operations, image, _size) do
     {:ok, operations, image}
   end
 

@@ -88,6 +88,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* A background on an opaque JPEG or WebP no longer stops it opening shrunk, so imgix `bg`, ImageKit `bg-` and Cloudinary `b_` leave an opaque photo as it is without them, as the live CDNs do.
+
 * ImageKit places each axis of a crop on its own, so `x-10,yc-200` is served instead of refused, and a `cm-extract` box centred by `xc`/`yc` past the right or bottom edge is cut short there, as the live CDN does.
 
 * Cloudinary refuses a number written with a plus sign (`w_+300`, `a_+90`, `e_blur:+300`), as the live CDN does; `e_contrast`, `e_replace_color`, `e_trim` and `e_cartoonify` still read it.
