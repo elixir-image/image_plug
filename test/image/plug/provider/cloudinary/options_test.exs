@@ -388,10 +388,11 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("o_50.5")
 
       assert {:ok, %Pipeline{operations: []}} = Options.parse("o_100.0")
-      assert {:ok, %Pipeline{output: %Operations.Format{quality: 1}}} = Options.parse("q_0.4")
-      assert {:ok, %Pipeline{output: %Operations.Format{quality: 81}}} = Options.parse("q_80.5")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 85}}} = Options.parse("q_0.4")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 1}}} = Options.parse("q_1.9")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 80}}} = Options.parse("q_80.5")
 
-      for options <- ["r_-1", "r_abc", "o_100.5", "o_-1", "q_0", "q_100.5", "q_1e1"] do
+      for options <- ["r_-1", "r_abc", "o_100.5", "o_-1", "q_1e1", "q_+5", "q_.5"] do
         assert {options, {:error, :invalid_option}} ==
                  {options,
                   options
@@ -442,8 +443,30 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("q_auto:eco")
     end
 
-    test "q out of range errors :invalid_option" do
-      assert {:error, %Error{tag: :invalid_option}} = Options.parse("q_150")
+    # Measured on res.cloudinary.com, 2026-12-13.
+    test "q_ reads its value and chroma as Cloudinary does" do
+      for {value, quality, chroma} <- [
+            {"150", 100, :source},
+            {"-5", 100, :source},
+            {"99.9", 99, :source},
+            {"0", 85, :source},
+            {"80:444", 80, :off},
+            {"80:420", 80, :on},
+            {"80:422", 80, :on},
+            {"80:440", 80, :on},
+            {"auto:good:444", 85, :off},
+            {"auto:420", 85, :on},
+            {"auto:", 85, :source}
+          ] do
+        assert {:ok, %Pipeline{output: %Operations.Format{} = output}} =
+                 Options.parse("q_" <> value)
+
+        assert {output.quality, output.chroma_subsampling} == {quality, chroma}, value
+      end
+
+      for value <- ~w(80:411 80:400 80: 80:444:1 auto:bogus auto:420:444 abc) do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("q_" <> value), value
+      end
     end
   end
 

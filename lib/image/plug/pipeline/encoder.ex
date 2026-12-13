@@ -105,6 +105,10 @@ defmodule Image.Plug.Pipeline.Encoder do
     format for `:source`, and for `:auto` when neither AVIF nor WebP is
     acceptable.
 
+  * `:source_chroma_subsampling` — how the source JPEG samples its colour,
+    as libvips reads it (`"4:2:0"`, `"4:4:4"` and so on), or `nil` for a
+    source of another format. Decides a `:chroma_subsampling` of `:source`.
+
   * `:accept` — the request's `Accept` header value (a single string
     or `nil`). Used by the `:auto` selector to negotiate the output
     format.
@@ -514,7 +518,7 @@ defmodule Image.Plug.Pipeline.Encoder do
 
     with {:ok, image} <- frames_for(image, format.type),
          {suffix, content_type, write_options} =
-           format_settings(settle_progressive(format, image)),
+           format_settings(settle(format, image, encode_options)),
          :ok <- check_sides(image, format.type) do
       case flatten_and_prepare(image, suffix, format) do
         {:ok, prepared} ->
@@ -683,6 +687,25 @@ defmodule Image.Plug.Pipeline.Encoder do
   # `{:above_pixels, limit}` is a JPEG rule of the CDNs: a progressive JPEG
   # only for an image of more than `limit` pixels, and nothing for another
   # format.
+  defp settle(format, image, encode_options) do
+    format
+    |> settle_progressive(image)
+    |> settle_chroma(Keyword.get(encode_options, :source_chroma_subsampling))
+  end
+
+  # libvips halves the colour of a JPEG (4:2:0), or keeps it whole.
+  defp settle_chroma(%Operations.Format{chroma_subsampling: :source} = format, sampling) do
+    if is_nil(sampling) or sampling == "4:4:4" do
+      %{format | chroma_subsampling: :off}
+    else
+      %{format | chroma_subsampling: :on}
+    end
+  end
+
+  defp settle_chroma(format, _sampling) do
+    format
+  end
+
   defp settle_progressive(%Operations.Format{progressive: {:above_pixels, limit}} = format, image) do
     if format.type == :jpeg do
       %{format | progressive: Image.width(image) * Image.height(image) > limit}

@@ -48,6 +48,12 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   has more than `limit` pixels, as imgix, Cloudflare and Cloudinary do by
   default. A PNG takes `true` as interlaced.
 
+  `:chroma_subsampling` is how a JPEG samples its colour. `nil` leaves it to
+  libvips, which halves it below quality 90. `:on` halves it (4:2:0), `:off`
+  keeps it whole (4:4:4), and `:auto` is libvips' choice by quality.
+  `:source` keeps it whole unless the source is a JPEG whose colour is
+  sampled less, as Cloudinary does.
+
   """
 
   @type type ::
@@ -68,7 +74,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   @type metadata :: :copyright | :keep | :none
   @type color_profile :: :srgb | :keep
   @type compression :: nil | :fast
-  @type chroma_subsampling :: nil | :auto | :on | :off
+  @type chroma_subsampling :: nil | :auto | :on | :off | :source
 
   @type t :: %__MODULE__{
           type: type(),

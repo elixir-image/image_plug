@@ -74,8 +74,8 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 
 | Key | Status | Notes |
 |---|---|---|
-| `q_<n>` | ✅ | 1..100. A decimal is rounded to a whole quality. |
-| `q_auto` / `q_auto:eco` / `q_auto:good` / `q_auto:best` | ⚠️ | All map to encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model is not implemented. |
+| `q_<n>[:<chroma>]` | ✅ | A fraction is dropped, and a value over 100, or below 0, is 100, as on the live CDN. `q_0` and a value below 1 keep the source's quality on the live CDN; we use the default (85), as libvips cannot read the quality of a JPEG. `<chroma>` is `444`, which keeps the colour of a JPEG whole, or `420`, `422` or `440`, which halve it (4:2:0). Without it a JPEG samples its colour as a JPEG source does, and keeps it whole from any other source, as on the live CDN. |
+| `q_auto[:<level>][:<chroma>]` | ⚠️ | `<level>` is `best`, `good`, `eco`, `low` or `sensitive`, and `<chroma>` as for `q_<n>`; any other value is refused, as on the live CDN. All levels map to the encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model, which also chooses the chroma sampling by the picture, is not implemented. |
 | `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` / `f_gif` | ✅ | Written in lower case; any other value is refused, as on the live CDN. |
 | `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. Without an `f_`, the image keeps the source's format, whatever the `Accept` header names. Cloudinary serves the original file when there are no transforms; we encode it again, which removes its metadata. |
 | `f_jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |

@@ -144,6 +144,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     "br" => "cloudinary bitrate `br_` is video-only"
   }
 
+  # The levels of `q_auto`, and what each chroma of `q_` does to a JPEG.
+  @auto_quality_levels ["", "best", "good", "eco", "low", "sensitive"]
+
+  @chroma_subsampling %{"444" => :off, "420" => :on, "422" => :on, "440" => :on}
+
   # A colour is `rgb:` and hex digits, as Cloudinary writes it, hex digits
   # alone, with or without `#`, or a CSS name.
   defp cloudinary_color(key, "rgb:" <> hex = value) do
@@ -289,13 +294,104 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # A JPEG of more than 13,000 pixels is progressive on the live CDN
   # without `fl_progressive`, with `q_auto` or no `q_` (measured
-  # 2026-12-13, where the account's default quality is automatic).
+  # 2026-12-13, where the account's default quality is automatic). A JPEG
+  # samples its colour as a JPEG source does, and keeps it whole otherwise.
   defp initial_output do
     %Operations.Format{
       type: :source,
       color_profile: :keep,
-      progressive: {:above_pixels, 13_000}
+      progressive: {:above_pixels, 13_000},
+      chroma_subsampling: :source
     }
+  end
+
+  defp parse_quality(value) do
+    case String.split(value, ":") do
+      ["auto" | rest] -> auto_quality(rest, value)
+      [number] -> numeric_quality(number, nil, value)
+      [number, chroma] -> numeric_quality(number, chroma, value)
+      _other -> {:error, invalid("q", value)}
+    end
+  end
+
+  # `q_auto` is content-aware on Cloudinary; we leave the encoder's quality,
+  # and lean on its faster path.
+  defp auto_quality([], _value) do
+    {:ok, :auto, nil}
+  end
+
+  defp auto_quality([level], _value) when level in @auto_quality_levels do
+    {:ok, :auto, nil}
+  end
+
+  defp auto_quality([level], value) do
+    with_chroma(:auto, level, value)
+  end
+
+  defp auto_quality([level, chroma], value) when level in @auto_quality_levels do
+    with_chroma(:auto, chroma, value)
+  end
+
+  defp auto_quality(_rest, value) do
+    {:error, invalid("q", value)}
+  end
+
+  defp numeric_quality("-" <> number, chroma, value) do
+    case Number.parse(number) do
+      {:ok, _quality} -> with_chroma(100, chroma, value)
+      _other -> {:error, invalid("q", value)}
+    end
+  end
+
+  defp numeric_quality(number, chroma, value) do
+    case Number.parse(number) do
+      {:ok, quality} -> with_chroma(clamp_quality(quality), chroma, value)
+      _other -> {:error, invalid("q", value)}
+    end
+  end
+
+  # A fraction is dropped, and a value over 100 is 100.
+  defp clamp_quality(quality) when quality > 100 do
+    100
+  end
+
+  defp clamp_quality(quality) when quality < 1 do
+    :source
+  end
+
+  defp clamp_quality(quality) do
+    trunc(quality)
+  end
+
+  defp with_chroma(quality, nil, _value) do
+    {:ok, quality, nil}
+  end
+
+  defp with_chroma(quality, chroma, value) do
+    case Map.fetch(@chroma_subsampling, chroma) do
+      {:ok, mode} -> {:ok, quality, mode}
+      :error -> {:error, invalid("q", value)}
+    end
+  end
+
+  defp put_quality(output, :auto) do
+    %{output | compression: :fast}
+  end
+
+  defp put_quality(output, :source) do
+    output
+  end
+
+  defp put_quality(output, quality) do
+    %{output | quality: quality, progressive: numeric_quality_progressive(output.progressive)}
+  end
+
+  defp put_chroma(output, nil) do
+    output
+  end
+
+  defp put_chroma(output, mode) do
+    %{output | chroma_subsampling: mode}
   end
 
   # A numeric `q_` makes a baseline JPEG at any size on the live CDN,
@@ -1223,33 +1319,19 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
+  # `q_<n>` or `q_auto[:<level>]`, either with `:<chroma>`: `444` keeps the
+  # colour of a JPEG whole and `420`, `422` and `440` halve it (measured on
+  # the live CDN, 2026-12-13). Otherwise a JPEG samples its colour as a JPEG
+  # source does. `q_0` keeps the quality of the source on the live CDN, which
+  # libvips cannot read, so it leaves the default.
   defp apply_entry("q", value, acc, _strict?) do
-    case value do
-      # `q_auto` and `q_auto:eco` etc. are Cloudinary's content-aware
-      # quality. The Image library doesn't have an "auto quality"
-      # knob; we leave the encoder default (85) in place. The
-      # `:compression: :fast` flag is set so the encoder leans on
-      # libvips' faster encode path.
-      "auto" ->
-        {:ok, %{acc | output: %{acc.output | compression: :fast}}}
+    with {:ok, quality, chroma} <- parse_quality(value) do
+      output =
+        acc.output
+        |> put_quality(quality)
+        |> put_chroma(chroma)
 
-      "auto:" <> _ ->
-        {:ok, %{acc | output: %{acc.output | compression: :fast}}}
-
-      _ ->
-        case Number.parse(value) do
-          {:ok, quality} when quality > 0 and quality <= 100 ->
-            output = %{
-              acc.output
-              | quality: max(round(quality), 1),
-                progressive: numeric_quality_progressive(acc.output.progressive)
-            }
-
-            {:ok, %{acc | output: output}}
-
-          _ ->
-            {:error, invalid("q", value)}
-        end
+      {:ok, %{acc | output: output}}
     end
   end
 

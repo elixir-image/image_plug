@@ -80,6 +80,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudinary JPEGs sample their colour as the source JPEG does, and whole from any other source, as the live CDN does; `q_` takes a `:444`, `:420`, `:422` or `:440` chroma and refuses an unknown `q_auto` level. `Operations.Format` gains `chroma_subsampling: :source`.
+
+* Cloudinary `q_` drops a fraction, reads a value over 100 or below 0 as 100, and takes `q_0` as the live CDN does.
+
 * ImageKit translucent `bg-` colours the padding and the `rt-` corners of an opaque image itself, the corners divided by its opacity, and lies behind an image with transparency without `e-grayscale` greying it, as the live CDN does. `Operations.Background` gains `:opaque_fill`.
 
 * Cloudinary `bo_` with a translucent `b_` lays `b_` twice under the image and its padding and once under the border, as the live CDN does; it was once everywhere.

@@ -520,4 +520,25 @@ defmodule Image.Plug.Pipeline.EncoderTest do
                Encoder.source_format("image/gif")
     end
   end
+
+  describe "chroma subsampling" do
+    test ":source samples the colour of a JPEG as the source JPEG does, and whole otherwise" do
+      image = Image.new!(32, 32, color: [200, 40, 90])
+      format = %Operations.Format{type: :jpeg, chroma_subsampling: :source}
+
+      for {source, written} <- [
+            {"4:2:0", "4:2:0"},
+            {"4:2:2", "4:2:0"},
+            {"4:4:4", "4:4:4"},
+            {nil, "4:4:4"}
+          ] do
+        assert {:ok, {:bytes, bytes}, "image/jpeg"} =
+                 Encoder.encode(image, format, buffer: :bytes, source_chroma_subsampling: source)
+
+        encoded = Image.from_binary!(IO.iodata_to_binary(bytes))
+
+        assert {:ok, ^written} = Vix.Vips.Image.header_value(encoded, "jpeg-chroma-subsample")
+      end
+    end
+  end
 end

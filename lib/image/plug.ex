@@ -760,6 +760,7 @@ defmodule Image.Plug do
     encode_options = [
       animated: Pipeline.Frames.animated?(image),
       source_content_type: meta.content_type,
+      source_chroma_subsampling: chroma_subsampling(image),
       accept: accept_header(conn),
       buffer: body_form(conn)
     ]
@@ -777,6 +778,14 @@ defmodule Image.Plug do
     with {:ok, body, content_type, extra_headers} <-
            render(render, conn, options, on_complete: cache_writer(options, cache.etag)) do
       {:ok, send_body(conn, body, content_type, extra_headers, cache)}
+    end
+  end
+
+  # How a JPEG source samples its colour, which Cloudinary keeps.
+  defp chroma_subsampling(image) do
+    case Vix.Vips.Image.header_value(image, "jpeg-chroma-subsample") do
+      {:ok, sampling} when is_binary(sampling) -> sampling
+      _other -> nil
     end
   end
 
