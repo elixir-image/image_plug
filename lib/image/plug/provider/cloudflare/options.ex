@@ -253,7 +253,24 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # `background` also colours the padding of `fit=pad`, white without it.
   defp pad_background(acc) do
     resize = Operations.Resize.put_background(acc.resize, background_color(acc))
-    %{acc | resize: opaque_in_jpeg(resize)}
+    white_under_pad(%{acc | resize: opaque_in_jpeg(resize)})
+  end
+
+  # A `fit=pad` to a box puts the image on white, even where it adds no
+  # padding, unless `background` says otherwise; with one side given it leaves
+  # transparency as it is (measured on the live CDN, 2026-12-13).
+  defp white_under_pad(%{resize: %Operations.Resize{width: width, height: height} = resize} = acc)
+       when not is_nil(width) and not is_nil(height) do
+    if Operations.Resize.pad?(resize) and is_nil(background_color(acc)) do
+      white = %Operations.Background{color: "white", jpeg: :opaque}
+      %{acc | appended: acc.appended ++ [white]}
+    else
+      acc
+    end
+  end
+
+  defp white_under_pad(acc) do
+    acc
   end
 
   defp opaque_in_jpeg(nil) do

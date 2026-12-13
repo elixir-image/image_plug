@@ -503,6 +503,29 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
                Enum.find(operations, &is_struct(&1, Operations.Resize))
     end
 
+    # Measured on developers.cloudflare.com, 2026-12-13.
+    test "a pad to a box puts the image on white unless background says otherwise" do
+      image = Image.open!(Path.expand("../../../../fixtures/images/alpha.png", __DIR__))
+
+      for {options, alpha?} <- [
+            {"width=80,height=40,fit=pad", false},
+            {"width=40,height=41,fit=pad", false},
+            {"width=80,height=40,fit=pad,background=red", false},
+            {"width=80,height=40,fit=pad,background=transparent", true},
+            {"width=40,fit=pad", true},
+            {"width=80,height=40,fit=contain", true}
+          ] do
+        assert {:ok, pipeline} = Options.parse(options)
+        assert {:ok, result} = Interpreter.execute(pipeline, image)
+        assert {options, Image.has_alpha?(result)} == {options, alpha?}
+      end
+
+      # The corners of alpha.png are transparent black: they come out white.
+      assert {:ok, pipeline} = Options.parse("width=80,height=40,fit=pad")
+      assert {:ok, padded} = Interpreter.execute(pipeline, image)
+      assert Image.get_pixel!(padded, 21, 1) == [255, 255, 255]
+    end
+
     # Measured on developers.cloudflare.com, 2026-12-12: N is rounded to
     # a whole radius of a triangular kernel, and N / 2 is far too weak
     # for a small N.
