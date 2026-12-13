@@ -54,7 +54,8 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `crop=top,left` etc. | ✅ | A list, in any order and any case. `entropy` and `edges` win over the rest, then `focalpoint`, then the edges, of which `top` wins over `bottom` and `left` over `right`, as on the live CDN. A value imgix does not define is an `:invalid_option`, or ignored with `strict?: false`, as imgix ignores it. |
 | `crop=faces` | ✅ | Face-aware crop when `:image_vision` is loaded. Where no face is found, or without it, the rest of the list applies (`crop=faces,top` is the top), or the centre, as on the live CDN. |
 | `crop=entropy` / `edges` | ⚠️ | Both map to libvips' `:attention` saliency crop, which picks other regions than imgix. |
-| `crop=focalpoint` + `fp-x` + `fp-y` | ✅ | 0..1 focal point; the crop is centred on it and clamped to the image, as imgix does. |
+| `crop=focalpoint` + `fp-x` + `fp-y` | ✅ | 0..1 focal point; the crop is centred on it and clamped to the image, with 0.5 for one not given, as imgix does. A value outside 0..1 is at the nearest edge. |
+| `fp-x` / `fp-y` without `crop=focalpoint` | ✅ | As on the live CDN, each places the crop by that fraction of the spare width or height, over any edge `crop=` names; the edge or the centre places the other axis, and `crop=faces` falls back to that place. A half pixel rounds back across the image and on down it. |
 
 ### Format / output
 

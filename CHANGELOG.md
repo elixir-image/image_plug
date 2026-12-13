@@ -88,6 +88,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `fp-x` and `fp-y` place a crop by the fraction of the slack without `crop=focalpoint`, take 0.5 when one is missing, and are clamped to 0..1, as the live CDN does. A crop placed by a point rounds a half pixel as live does.
+
 * imgix numbers are read as the live CDN reads them, as C's `strtod` does: `w=1e2`, `w=0x64` and `w=+100` are `w=100`, for the sizes, `q`, `rot`, `blur`, `bri`, `gam`, `sat`, `px`, `sepia` and the focal point.
 
 * A background on an opaque JPEG or WebP no longer stops it opening shrunk, so imgix `bg`, ImageKit `bg-` and Cloudinary `b_` leave an opaque photo as it is without them, as the live CDNs do.

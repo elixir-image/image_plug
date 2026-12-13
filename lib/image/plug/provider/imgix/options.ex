@@ -126,6 +126,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
     {"bottom", "right"} => :south_east
   }
 
+  # Where each compass gravity places the crop, as fractions of the slack.
+  @gravity_fractions %{
+    center: {0.5, 0.5},
+    north: {0.5, 0.0},
+    south: {0.5, 1.0},
+    west: {0.0, 0.5},
+    east: {1.0, 0.5},
+    north_west: {0.0, 0.0},
+    north_east: {1.0, 0.0},
+    south_west: {0.0, 1.0},
+    south_east: {1.0, 1.0}
+  }
+
+  @compass_gravities Map.keys(@gravity_fractions)
+
   @fm_atoms %{
     "jpg" => :jpeg,
     "jpeg" => :jpeg,
@@ -309,38 +324,63 @@ defmodule Image.Plug.Provider.Imgix.Options do
       Pipeline.new(provider: Image.Plug.Provider.Imgix)
       |> Pipeline.put_output(acc.output)
       |> append_in_canonical_order(
-        apply_focal_point(order_rotation(place_crop(pad_background(acc))))
+        place_crop(apply_focal_point(order_rotation(pad_background(acc))))
       )
 
     {:ok, pipeline}
   end
 
   # imgix centres a `crop=focalpoint` crop on `fp-x`/`fp-y`, clamped to
-  # the image, which is `{:focal, x, y}`.
+  # the image, which is `{:focal, x, y}`, with 0.5 for one not given.
   defp apply_focal_point(
          %{resize: %Operations.Resize{gravity: :focalpoint} = resize, focal_point: fp} = acc
-       )
-       when not is_nil(fp.x) and not is_nil(fp.y) do
-    %{acc | resize: %{resize | gravity: {:focal, fp.x, fp.y}}}
-  end
-
-  defp apply_focal_point(%{resize: %Operations.Resize{gravity: :focalpoint} = resize} = acc) do
-    # focalpoint crop without fp-x/fp-y → centre
-    %{acc | resize: %{resize | gravity: :center}}
+       ) do
+    %{acc | resize: %{resize | gravity: focal_gravity(fp)}}
   end
 
   # `crop=faces,focalpoint` falls back to the focal point.
   defp apply_focal_point(
          %{resize: %Operations.Resize{gravity: :face, face_fallback: :focalpoint} = resize} = acc
        ) do
-    %{resize: %{gravity: fallback}} =
-      apply_focal_point(%{acc | resize: %{resize | gravity: :focalpoint}})
+    %{acc | resize: %{resize | face_fallback: focal_gravity(acc.focal_point)}}
+  end
 
-    %{acc | resize: %{resize | face_fallback: fallback}}
+  # Without `crop=focalpoint`, `fp-x` and `fp-y` place the crop by the
+  # fraction of the slack on their own axes, over any edge `crop=` names,
+  # and the edge or the centre places the other axis. `crop=faces` falls
+  # back to that place when it finds no face (measured on the live CDN,
+  # 2026-12-13).
+  defp apply_focal_point(
+         %{resize: %Operations.Resize{gravity: :face, face_fallback: fallback} = resize} = acc
+       )
+       when is_atom(fallback) do
+    %{acc | resize: %{resize | face_fallback: slack_gravity(fallback, acc.focal_point)}}
+  end
+
+  defp apply_focal_point(%{resize: %Operations.Resize{gravity: gravity} = resize} = acc)
+       when gravity in @compass_gravities do
+    %{acc | resize: %{resize | gravity: slack_gravity(gravity, acc.focal_point)}}
   end
 
   defp apply_focal_point(acc) do
     acc
+  end
+
+  defp focal_gravity(%{x: nil, y: nil}) do
+    :center
+  end
+
+  defp focal_gravity(%{x: x, y: y}) do
+    {:focal, x || 0.5, y || 0.5}
+  end
+
+  defp slack_gravity(gravity, %{x: nil, y: nil}) do
+    gravity
+  end
+
+  defp slack_gravity(gravity, %{x: x, y: y}) do
+    {edge_x, edge_y} = Map.fetch!(@gravity_fractions, gravity)
+    {:xy, x || edge_x, y || edge_y}
   end
 
   # Order matches the Cloudflare provider's canonical order (which
@@ -541,6 +581,23 @@ defmodule Image.Plug.Provider.Imgix.Options do
            acc
        )
        when fit in [:cover, :crop] and fallback in @centred_across do
+    %{acc | resize: %{resize | x_position: {:center_down, 0}}}
+  end
+
+  # A crop placed by a point rounds a half pixel as a centred one does.
+  defp place_crop(%{resize: %Operations.Resize{fit: fit, gravity: {form, _x, _y}} = resize} = acc)
+       when fit in [:cover, :crop] and form in [:focal, :xy] do
+    %{acc | resize: %{resize | x_position: {:center_down, 0}}}
+  end
+
+  defp place_crop(
+         %{
+           resize:
+             %Operations.Resize{fit: fit, gravity: :face, face_fallback: {form, _x, _y}} = resize
+         } =
+           acc
+       )
+       when fit in [:cover, :crop] and form in [:focal, :xy] do
     %{acc | resize: %{resize | x_position: {:center_down, 0}}}
   end
 
@@ -829,10 +886,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
     sigma * :math.sqrt(1 - 2 * reach * density / :math.erf(reach / :math.sqrt(2)))
   end
 
+  # A focal point outside 0..1 is at the nearest edge (measured on the live
+  # CDN, 2026-12-13).
   defp parse_unit_float(key, value) when is_binary(value) do
     case read_number(value) do
-      {:ok, number} when number >= 0 and number <= 1 -> {:ok, number / 1}
-      _other -> {:error, invalid(key, value)}
+      {:ok, number} -> {:ok, min(max(number, 0), 1) / 1}
+      :error -> {:error, invalid(key, value)}
     end
   end
 

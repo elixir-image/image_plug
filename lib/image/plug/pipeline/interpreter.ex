@@ -2836,8 +2836,40 @@ defmodule Image.Plug.Pipeline.Interpreter do
     extract_span(image, x, y, width, height)
   end
 
+  # A point places the box at whole pixels, a half pixel rounding up, or
+  # down on an axis whose position is `{:center_down, _}` (imgix, measured on
+  # the live CDN, 2026-12-13).
+  defp place_box(image, %Operations.Resize{gravity: {form, fx, fy}} = resize, width, height)
+       when form in [:focal, :xy] do
+    image_width = Image.width(image)
+    image_height = Image.height(image)
+    x = point_start(form, fx, image_width, width, resize.x_position)
+    y = point_start(form, fy, image_height, height, resize.y_position)
+
+    case Image.crop(image, x, y, min(width, image_width), min(height, image_height)) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, operation_error("crop", reason)}
+    end
+  end
+
   defp place_box(image, %Operations.Resize{gravity: gravity}, width, height) do
     compass_crop(image, gravity, width, height)
+  end
+
+  defp point_start(:focal, fraction, side, box, position) do
+    clamp_offset(round_half(side * fraction - box / 2, position), side - box)
+  end
+
+  defp point_start(:xy, fraction, side, box, position) do
+    clamp_offset(round_half((side - box) * fraction, position), side - box)
+  end
+
+  defp round_half(value, {:center_down, _offset}) do
+    ceil(value - 0.5)
+  end
+
+  defp round_half(value, _position) do
+    round(value)
   end
 
   # A centre is the corner half the box before it, and a box that then runs

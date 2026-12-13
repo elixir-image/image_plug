@@ -6,6 +6,8 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   alias Image.Plug.Pipeline.{Interpreter, Normaliser, Operations}
   alias Image.Plug.Provider.Imgix.Options
 
+  @landscape Path.expand("../../../../fixtures/images/landscape.jpg", __DIR__)
+
   describe "sizing" do
     test "w + h" do
       assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200, height: 100}]}} =
@@ -131,6 +133,60 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     test "crop=focalpoint with fp-x/fp-y centres the crop on the point" do
       assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
                Options.parse("w=100&fit=crop&crop=focalpoint&fp-x=0.25&fp-y=0.75")
+    end
+
+    test "fp-x and fp-y place a crop by the slack without crop=focalpoint" do
+      for {query, gravity} <- [
+            {"fp-y=0.2", {:xy, 0.5, 0.2}},
+            {"fp-x=0.2&fp-y=0.9", {:xy, 0.2, 0.9}},
+            {"crop=top&fp-y=1", {:xy, 0.5, 1.0}},
+            {"crop=left&fp-y=0.2", {:xy, 0.0, 0.2}},
+            {"crop=bottom,right&fp-x=0.3", {:xy, 0.3, 1.0}}
+          ] do
+        {:ok, %Pipeline{operations: [resize]}} = Options.parse("w=100&h=90&fit=crop&" <> query)
+        assert {query, resize.gravity} == {query, gravity}
+      end
+    end
+
+    test "crop=faces falls back to the slack placed by fp-x and fp-y" do
+      {:ok, %Pipeline{operations: [resize]}} =
+        Options.parse("w=100&h=90&fit=crop&crop=faces&fp-x=0")
+
+      assert {resize.gravity, resize.face_fallback} == {:face, {:xy, 0.0, 0.5}}
+    end
+
+    test "crop=focalpoint takes 0.5 for a missing fp-x or fp-y" do
+      {:ok, %Pipeline{operations: [resize]}} =
+        Options.parse("w=100&h=90&fit=crop&crop=focalpoint&fp-y=0.2")
+
+      assert resize.gravity == {:focal, 0.5, 0.2}
+    end
+
+    test "a focal point outside 0 to 1 is at the nearest edge" do
+      {:ok, %Pipeline{operations: [resize]}} =
+        Options.parse("w=100&h=90&fit=crop&crop=focalpoint&fp-x=7&fp-y=-3")
+
+      assert resize.gravity == {:focal, 1.0, 0.0}
+    end
+
+    test "a point crop rounds a half pixel back across the image and on down it" do
+      source = Image.crop!(Image.open!(@landscape), 0, 0, 400, 192)
+
+      # 400 * 0.25125 - 50 is 50.5, cut at 50; 192 * 0.3671875 - 50 is 20.5,
+      # cut at 21 (measured on the live CDN, 2026-12-13).
+      for {query, {left, top, width, height}} <- [
+            {"w=100&h=192&fp-x=0.25125", {50, 0, 100, 192}},
+            {"w=100&h=192&fp-x=0.2525", {51, 0, 100, 192}},
+            {"w=400&h=100&fp-y=0.3671875", {0, 21, 400, 100}}
+          ] do
+        {:ok, pipeline} = Options.parse("fit=crop&crop=focalpoint&" <> query)
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, cropped} = Interpreter.execute(pipeline, source)
+        expected = Image.crop!(source, left, top, width, height)
+
+        assert {query, Image.shape(cropped)} == {query, Image.shape(expected)}
+        assert {^query, {:ok, +0.0, _}} = {query, Image.compare(cropped, expected)}
+      end
     end
 
     test "crop=top maps to gravity :north" do
