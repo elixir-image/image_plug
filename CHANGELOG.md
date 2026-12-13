@@ -74,7 +74,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
-* JPEGs are progressive where each CDN makes them so: imgix `fm=pjpg` always (it was baseline), and above 16,384 pixels on imgix, from 22,500 on Cloudflare and above 13,000 on Cloudinary, which also takes `fl_progressive:none`, `:semi` and `:steep`.
+* JPEGs are progressive where each CDN makes them so: imgix `fm=pjpg` always (it was baseline), and above 16,384 pixels on imgix, from 22,500 on Cloudflare and above 13,000 on Cloudinary unless `q_` is a number, which also takes `fl_progressive:none`, `:semi` and `:steep`.
 
 * IIIF info.json lists only what the server does: formats the parser takes, `maxArea`, and the qualities and features beyond Level 2. Its `id` drops the query, and it is plain JSON when asked for.
 

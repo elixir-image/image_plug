@@ -2,7 +2,7 @@
 
 A practical end-to-end walkthrough: what to install, how to wire `image_plug` into a Phoenix or `Plug.Router` app, the configuration knobs, security considerations, deployment caveats, and recommended best practices.
 
-For the URL grammar itself, see the conformance guide for whichever provider you're using: [Cloudflare](cloudflare_conformance.md), [imgix](imgix_conformance.md), [Cloudinary](cloudinary_conformance.md), or [ImageKit](image_kit_conformance.md). For per-module API reference, see the generated module docs.
+For the URL grammar itself, see the conformance guide for whichever provider you're using: [Cloudflare](cloudflare_conformance.md), [imgix](imgix_conformance.md), [Cloudinary](cloudinary_conformance.md), [ImageKit](image_kit_conformance.md), or the [IIIF Image API](iiif_conformance.md). For per-module API reference, see the generated module docs.
 
 ## Contents
 
@@ -41,7 +41,7 @@ def deps do
 end
 ```
 
-Make sure `libvips` 8.x is installed on the host (the `image` library wraps it via `vix`). On macOS, `brew install vips`. On Debian/Ubuntu, `apt install libvips-dev`.
+The `:image` library is a transitive dependency. By default it downloads a precompiled `libvips`; see the [`image` notes on installing libvips](https://hexdocs.pm/image/readme.html#installing-libvips) to use a system `libvips` instead.
 
 Mount the plug, configure a source resolver, you're done:
 
@@ -64,7 +64,9 @@ Pick the provider that matches the URL grammar your clients speak:
 
 * `Image.Plug.Provider.ImageKit` — `tr:`-prefix grammar, `/<endpoint>/tr:<transforms>/<source>` (also accepts `?tr=` query-string form). Wire-format-compatible with ImageKit's hosted service. See the [ImageKit conformance guide](image_kit_conformance.md).
 
-The provider only governs URL parsing and signing — all four share the same canonical pipeline IR, the same source resolvers, and the same renderer.
+* `Image.Plug.Provider.IIIF` — the IIIF Image API 3.0, `/iiif/3/<identifier>/<region>/<size>/<rotation>/<quality>.<format>`, with `info.json`. See the [IIIF conformance guide](iiif_conformance.md).
+
+The provider only governs URL parsing, signing and each service's defaults — all five share the same canonical pipeline IR, the same source resolvers, and the same renderer.
 
 ## Mounting in Phoenix
 
@@ -164,7 +166,7 @@ defmodule MyImageServer do
 end
 ```
 
-Now `/cf/cdn-cgi/image/width=400/photo.jpg`, `/ix/photo.jpg?w=400`, `/cl/demo/image/upload/w_400/photo.jpg`, and `/ik/tr:w-400/photo.jpg` all produce the same bytes from the same source — useful when migrating clients off one URL grammar onto another, or when you genuinely have multiple consumer ecosystems.
+Now `/cf/cdn-cgi/image/width=400/photo.jpg`, `/ix/photo.jpg?w=400`, `/cl/demo/image/upload/w_400/photo.jpg`, and `/ik/tr:w-400/photo.jpg` all render the same 400-pixel-wide image from the same source, each with the defaults of its CDN (output format, colour profile, progressive JPEG) — useful when migrating clients off one URL grammar onto another, or when you genuinely have multiple consumer ecosystems.
 
 ## Source resolvers
 
@@ -309,17 +311,17 @@ The `:on_error` config value picks the policy:
 
 A request refused for its size or its time budget (413, 503, 504) gets a `:status_text` response under either `:render_error_image` or `:fallback_to_source`, so the refusal reaches the client and caches.
 
-Error tags map to status codes via `Image.Plug.Error.status/1`: `:malformed_url`/`:invalid_option`/`:unknown_option`/`:unsupported_option` → 400, `:variant_not_found`/`:source_not_found` → 404, `:variant_already_exists` → 409, `:source_too_large` → 413, `:unsupported_*_format` → 415, `:source_fetch_error` → 502, `:overloaded` → 503, `:request_timeout` → 504.
+Error tags map to status codes via `Image.Plug.Error.status/1`: `:malformed_url`/`:invalid_option`/`:unknown_option`/`:unsupported_option` → 400, `:signature_required`/`:invalid_signature`/`:signature_expired` → 401, `:source_not_allowed` → 403, `:variant_not_found`/`:source_not_found` → 404, `:variant_already_exists` → 409, `:source_too_large`/`:output_too_large` → 413, `:unsupported_source_format`/`:unsupported_output_format` → 415, `:pipeline_failed`/`:internal` → 500, `:not_implemented` → 501, `:source_fetch_error` → 502, `:overloaded` → 503, `:request_timeout` → 504.
 
 ## Telemetry
 
-Two events per request under the configured `:telemetry_prefix` (default `[:image_plug]`):
+Two events for each request the plug is called with, under the configured `:telemetry_prefix` (default `[:image_plug]`): `start`, then `stop` or, if a handler raises, `exception`. A request that passes through, not being addressed to the plug, gets them too, with a `nil` status.
 
 * `[:image_plug, :request, :start]` — at request entry. Measurements: `%{system_time}`. Metadata: `%{request_path, provider}`.
 
-* `[:image_plug, :request, :stop]` — at request completion. Measurements: `%{duration}` in monotonic native units. Metadata: `%{request_path, provider, status, error_tag}`.
+* `[:image_plug, :request, :stop]` — at request completion. Measurements: `%{duration}` in monotonic native units. Metadata: `%{request_path, provider, status, error_tag, cache}`, where `cache` is the derivative cache's `"hit"` or `"miss"`, or `nil`.
 
-* `[:image_plug, :request, :exception]` — only when a handler raises (the plug catches, emits, re-raises) or a response is cut short, when `reason` is an `Image.Plug.IncompleteResponseError`. Measurements: `%{duration}`. Metadata: `%{kind, reason, stacktrace}`.
+* `[:image_plug, :request, :exception]` — in place of `stop`, only when a handler raises (the plug catches, emits, re-raises) or a response is cut short, when `reason` is an `Image.Plug.IncompleteResponseError`. Measurements: `%{duration}`. Metadata: `%{kind, reason, stacktrace}`.
 
 Wire into `:telemetry_metrics` for Prometheus / StatsD:
 
@@ -470,9 +472,13 @@ libvips is C; image decode/encode work happens outside the BEAM heap. Two implic
 
 Configure `:derivative_cache` (see `Image.Plug.DerivativeCache`) to store each rendered response under its ETag and answer repeats without libvips. The ETag is canonicalised, so the same variant always produces the same key, and it covers the rendering library versions, so an upgrade never serves renders from before it.
 
+### Animated sources
+
+An animated GIF or WebP source is served as its first frame on every provider, whatever the URL asks for (Cloudflare's `anim=true` included).
+
 ### Telemetry overhead
 
-The handler emits at most 2 events per request (3 if it raises). Default ExUnit benchmarks show ~5 µs of overhead per request. Negligible for any realistic image-encode workload.
+The plug emits two events per request, `start` and then `stop` or `exception`, including requests it passes through. That is small beside any decode and encode.
 
 ## Best practices
 
@@ -486,7 +492,7 @@ The handler emits at most 2 events per request (3 if it raises). Default ExUnit 
 
 ### Format choice
 
-* `format=auto` is the right default for content images. The `Accept`-header negotiation picks AVIF/WebP/JPEG and `Vary: Accept` lets caches differentiate.
+* `format=auto` is the right default for content images. The `Accept`-header negotiation picks AVIF or WebP when the browser names them, and otherwise the source's own format, and `Vary: Accept` lets caches differentiate.
 
 * Specify `format=jpeg` explicitly for hero/LCP images where you want a single canonical URL across all browsers (avoids `Vary` cache fragmentation).
 
@@ -512,11 +518,7 @@ The handler emits at most 2 events per request (3 if it raises). Default ExUnit 
 
 ### Sister package: `image_components`
 
-For Phoenix LiveView apps, install [`image_components`](https://hex.pm/packages/image_components) to render `<.image>` and `<.picture>` markup against the same Cloudflare URL grammar `image_plug` parses. The `:host` option lets you point the component at a different deployment than the one rendering the LiveView, mirroring `unpic`'s `domain` option.
-
-### Mix toolchain
-
-Develop and CI against Elixir 1.20.0-rc.4-otp-28 (the project's pinned toolchain). Library `mix.exs` declares `elixir: "~> 1.17"` so consumers can stay on older Elixir; the floor only constrains downstream apps, not local development.
+For Phoenix LiveView apps, install [`image_components`](https://hex.pm/packages/image_components) to render `<.image>` and `<.picture>` markup in the same URL grammars `image_plug` parses. The `:host` option lets you point the component at a different deployment than the one rendering the LiveView, mirroring `unpic`'s `domain` option.
 
 ## Where to go next
 
@@ -527,6 +529,14 @@ Develop and CI against Elixir 1.20.0-rc.4-otp-28 (the project's pinned toolchain
 * [Cloudinary conformance guide](cloudinary_conformance.md) — option-by-option support matrix for the Cloudinary grammar.
 
 * [ImageKit conformance guide](image_kit_conformance.md) — option-by-option support matrix for the ImageKit grammar.
+
+* [IIIF conformance guide](iiif_conformance.md) — what the IIIF provider serves against the IIIF Image API 3.0 at Level 2.
+
+* [Sources](sources.md) — the source resolvers, and how to write one.
+
+* [`image_plug` as a CDN-side service](cdn_origin.md) — running `image_plug` as the origin behind a CDN.
+
+* [Face-aware crops](face_aware.md) — the face gravities and the optional `:image_vision` dependency.
 
 * The `Image.Plug` moduledoc — request lifecycle in detail.
 

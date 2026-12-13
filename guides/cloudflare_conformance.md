@@ -146,8 +146,8 @@ Cloudflare's documented URL grammar is consumed by client markup the developer w
 | Effects (`background`/`blur`/`sharpen`/colour adjustments) | Full | Every documented value handled. |
 | Geometry (`rotate`/`flip`/`trim`/`border`) | Full | `rotate` is slightly more permissive than Cloudflare. |
 | Drawing/overlays (`draw=`) | Partial | URL grammar invented (Cloudflare doesn't define one); size, fit, gravity, rotation, position, opacity, background and `repeat=true|x|y` implemented. |
-| Metadata (`metadata=copyright`) | Partial | Treats `:copyright` as `:none` for now. |
-| Animation (`anim=false`) | Stub | Parsed; encoder doesn't yet collapse animated inputs. |
+| Metadata (`metadata`) | Full | `keep`, `none`, and `copyright`, which keeps the copyright and orientation. |
+| Animation (`anim`) | Partial | Animated sources are served as their first frame, so `anim=false` is what every request gets; `anim=true` is parsed and does nothing. |
 | Subject segmentation (`segment=foreground`) | Stub | Parsed; interpreter is a no-operation. |
 | URL-level `onerror=redirect` | Partial | Parsed; plug-level `:on_error` config wins until the request-level override lands. |
 | Signed URLs | Full | Same parameter names (`sig`, `exp`), algorithm (HMAC-SHA256), and canonical string as Cloudflare's hosted Images. URL format interchangeable; HMAC value differs because secrets do. |

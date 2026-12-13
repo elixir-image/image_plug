@@ -37,7 +37,7 @@ Every successful response carries:
 
 * `Vary: Accept` when the pipeline used `format=auto`. Tells the CDN to differentiate cache entries by the client's `Accept` header so a Chrome client (which gets AVIF) and a legacy Safari client (which gets WebP or JPEG) hit different cache entries despite sharing the URL.
 
-* `Last-Modified: <RFC 1123 date>` when the source resolver populated `meta.last_modified`. The default `File` resolver does this from the file's mtime; the `HTTP` resolver does not (response headers aren't surfaced through the streaming decode path).
+* `Last-Modified: <RFC 1123 date>` when the source resolver populated `meta.last_modified`. The default `File` resolver does this from the file's mtime. The `HTTP` resolver does not: it uses the upstream `Last-Modified` in the `etag_seed` when there is no upstream `ETag`, but does not forward it.
 
 * `Content-Type: image/<format>` for the chosen output format.
 

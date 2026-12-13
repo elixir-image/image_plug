@@ -114,7 +114,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Key | Status | Notes |
 | --- | --- | --- |
 | `cs=srgb` / `cs=cmyk` / `cs=rgb` / `cs=strip` | ✅ | Wraps `Image.to_colorspace/2`. Converts by the colour profile of the source, if it has one, and removes it. `strip` is the same as `srgb`. |
-| `cs=adobergb1998` | ❌ | Adobe RGB is an ICC-profile target, not one of libvips' built-in interpretations. Needs a 3-arity `to_colorspace` (or `icc_transform`) helper in the Image library that accepts ICC profile strings. Returns `:unsupported_option`. |
+| `cs=adobergb1998` | ❌ | Adobe RGB is an ICC-profile target, and neither libvips nor `image` ships its profile (their built-in ones are sRGB, CMYK and Display P3). Returns `:unsupported_option`. |
 | `expires` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
 | `s` | ✅ | The signature. |
 | `ixlib` / `ixid` | ✅ | imgix client-identification keys. Recognised and silently ignored. |
@@ -138,11 +138,15 @@ The signature is the lowercase hex MD5 digest of `<token><path>?<query>`, with t
 
 ### Multi-value `auto`
 
-`auto=format,compress` is two effects in one parameter. The parser splits on `,` before per-effect dispatch. If any one effect is unsupported (`auto=enhance` for example) the whole parameter errors with `:unsupported_option` naming the offending sub-value.
+`auto=format,compress` is two effects in one parameter. The parser splits on `,` before per-effect dispatch. If any one effect is unsupported (`auto=redeye` for example) the whole parameter errors with `:unsupported_option` naming the offending sub-value.
 
 ### `crop=` requires `fit=crop` to take effect
 
 imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`) is set. The provider doesn't enforce this — `crop=top` without `fit=` parses cleanly and the gravity is recorded on the Resize operation. If no resize happens (no `w`/`h`), the gravity is moot. Behaviour matches imgix's: silently ignored.
+
+### Animated sources
+
+An animated GIF or WebP source is served as its first frame, where the live CDN would keep the animation.
 
 ## Conformance summary
 
@@ -150,11 +154,11 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 | --- | --- | --- |
 | URL forms | Full | Web folder + web proxy + signed. |
 | Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | Every documented fit mode. |
-| Output format (`fm`, `auto=format`) | High | `auto=enhance` deferred. |
+| Output format (`fm`, `auto=format`) | High | `auto=enhance` approximated with `Image.enhance/2`; `fm=jp2` not encoded. |
 | Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`/`sepia`) | High | Measured against the live CDN. |
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
 | Overlays (`mark*`) | High | Every documented watermark parameter, measured on the live CDN; tiling with an explicit alignment follows imgix's default grid. |
-| Colour-space (`cs`) | High | `srgb`/`cmyk`/`rgb`/`strip` supported; `adobergb1998` deferred (needs ICC-profile support). |
+| Colour-space (`cs`) | High | `srgb`/`cmyk`/`rgb`/`strip` supported; `adobergb1998` refused, as no Adobe RGB profile ships with libvips or `image`. |
 | Signed URLs | Full | URLs signed by imgix's SDKs verify, and the reverse. |
 
 ## Reporting gaps

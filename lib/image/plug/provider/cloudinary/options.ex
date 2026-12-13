@@ -281,13 +281,24 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # A JPEG of more than 13,000 pixels is progressive on the live CDN
-  # without `fl_progressive` (measured 2026-12-13).
+  # without `fl_progressive`, with `q_auto` or no `q_` (measured
+  # 2026-12-13, where the account's default quality is automatic).
   defp initial_output do
     %Operations.Format{
       type: :source,
       color_profile: :keep,
       progressive: {:above_pixels, 13_000}
     }
+  end
+
+  # A numeric `q_` makes a baseline JPEG at any size on the live CDN,
+  # unless `fl_progressive` chose otherwise (measured 2026-12-13).
+  defp numeric_quality_progressive({:above_pixels, _limit}) do
+    false
+  end
+
+  defp numeric_quality_progressive(progressive) do
+    progressive
   end
 
   defp reduce_stages([], output, stages, _strict?) do
@@ -1150,7 +1161,13 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       _ ->
         case Number.parse(value) do
           {:ok, quality} when quality > 0 and quality <= 100 ->
-            {:ok, %{acc | output: %{acc.output | quality: max(round(quality), 1)}}}
+            output = %{
+              acc.output
+              | quality: max(round(quality), 1),
+                progressive: numeric_quality_progressive(acc.output.progressive)
+            }
+
+            {:ok, %{acc | output: output}}
 
           _ ->
             {:error, invalid("q", value)}

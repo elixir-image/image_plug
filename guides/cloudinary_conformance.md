@@ -75,13 +75,13 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | Key | Status | Notes |
 | --- | --- | --- |
 | `q_<n>` | ✅ | 1..100. A decimal is rounded to a whole quality. |
-| `q_auto` / `q_auto:eco` / `q_auto:good` / `q_auto:best` | ⚠️ | All map to encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model is not implemented; needs an enhance helper in the Image library — see TODO.md. |
+| `q_auto` / `q_auto:eco` / `q_auto:good` / `q_auto:best` | ⚠️ | All map to encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model is not implemented. |
 | `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` | ✅ | |
 | `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. Without an `f_`, the image keeps the source's format, whatever the `Accept` header names. Cloudinary serves the original file when there are no transforms; we encode it again, which removes its metadata. |
 | `f_jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
 | `fl_strip_profile` | ✅ | Converts to sRGB by the colour profile of the source, and removes it. |
 | `fl_force_strip` / `fl_preserve_transparency` | ⚠️ | Recognised and silently accepted (force-strip is implicit when `metadata=:none`; preserve-transparency is implicit on RGBA pipelines). |
-| `fl_progressive` | ✅ | Bare, `:semi` and `:steep` make a progressive JPEG and `:none` a baseline one; the scan scripts of `:semi` and `:steep` are not reproduced. Without the flag a JPEG is progressive when it has more than 13,000 pixels, as on Cloudinary. |
+| `fl_progressive` | ✅ | Bare, `:semi` and `:steep` make a progressive JPEG and `:none` a baseline one; the scan scripts of `:semi` and `:steep` are not reproduced. Without the flag a JPEG is progressive when it has more than 13,000 pixels with `q_auto` or no `q_`, and baseline with a numeric `q_`, as on Cloudinary. |
 | `fl_lossy` | ✅ | Sets `Format.lossy = true`; threaded through to libvips on WebP (lossless = false), AVIF (lossless = false), and PNG (palette quantisation). |
 
 ### Effects
@@ -174,6 +174,10 @@ Cloudinary URLs always carry an account segment (`<host>/<account>/image/upload/
 
 Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:best`) selects an output quality based on image content analysis. The Image library doesn't expose a content-aware quality knob, so we leave the encoder default (85) in place and set `compression: :fast`. This produces sensible output but isn't byte-identical to Cloudinary's hosted result.
 
+### Animated sources
+
+An animated GIF or WebP source is served as its first frame, where the live CDN would keep the animation.
+
 ## Conformance summary
 
 | Category | Conformance | Notes |
@@ -181,8 +185,8 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 | URL forms | High | Upload, fetch, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c_`/`g_`/`x_`/`y_`) | High | `c_imagga_*` and `g_auto:*` approximated. |
 | Output format (`f_`, `q_`, `dpr_`) | High | `q_auto` doesn't auto-tune; `dpr_` capped at 3. |
-| Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects work, `e_replace_color` with a `<from>` and `e_vignette` match the live CDN; cartoonify/fade/improve still deferred to `Image` upstream. |
-| Geometry (`a_`/`bo_`) | Medium | `a_` takes any angle; `a_ignore` keeps the stored orientation; the compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`) and `r_` and `o_` not implemented. |
+| Effects (`b_`/`e_blur`/`e_sharpen`/colour adjusts/`e_grayscale`/`e_replace_color`) | Medium | Common effects work, and `e_replace_color` with a `<from>` and `e_vignette` match the live CDN; `e_improve` and `e_auto_*` are approximated with `Image.enhance/2`, and `e_cartoonify` only posterizes. |
+| Geometry (`a_`/`bo_`/`r_`/`o_`) | Medium | `a_` takes any angle; `a_ignore` keeps the stored orientation; `r_` and `o_` match the live CDN; the compound modes (`a_hflip`, `a_vflip`, `a_auto_right`, `a_auto_left`) are not implemented. |
 | Overlays (`l_`) | Partial | Base layer form only. |
 | Colour-space (`cs_`) | High | Named colorspaces (`srgb`, `tinysrgb`, `cmyk`, `no_cmyk`) supported; arbitrary ICC profiles deferred. |
 | Signed URLs | High | URLs signed by Cloudinary's SDKs with `long_url_signature: true` verify, and the reverse. The 8-character signature is refused. |

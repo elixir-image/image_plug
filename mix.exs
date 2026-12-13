@@ -61,7 +61,8 @@ defmodule Image.Plug.MixProject do
   defp description do
     "A pluggable Plug-based image server. Maps URLs to a canonical image " <>
       "processing pipeline executed via the Image library, with named, " <>
-      "stored variants. Ships a Cloudflare Images URL provider."
+      "stored variants. Ships URL providers for Cloudflare Images, imgix, " <>
+      "Cloudinary, ImageKit and the IIIF Image API 3.0."
   end
 
   defp links do

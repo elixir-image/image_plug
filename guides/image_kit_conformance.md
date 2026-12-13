@@ -173,14 +173,18 @@ ImageKit accepts both `tr:w-200/sample.jpg` and `sample.jpg?tr=w-200`. The provi
 
 The signature is the lowercase hex HMAC-SHA1, keyed with the private key, of the URL after the mount and endpoint, without its leading slash and without `ik-t` and `ik-s`, followed directly by the expiry. A URL with no `ik-t` is signed with the expiry `9999999999`. It is tested against the signed URLs of ImageKit's SDK.
 
+### Animated sources
+
+An animated GIF or WebP source is served as its first frame, where the live CDN would keep the animation.
+
 ## Conformance summary
 
 | Category | Conformance | Notes |
 | --- | --- | --- |
 | URL forms | Full | Path-prefix, query-string, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
-| Output format (`f-`, `q-`, `dpr-`) | High | `lo-`/`pr-`/`cp-` deferred. |
-| Effects (`bg-`/`bl-`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects work; shadow / gradient / AI-driven calls deferred. |
+| Output format (`f-`, `q-`, `dpr-`, `lo-`, `pr-`, `cp-`) | High | `dpr-` capped at 3 and `dpr-auto` not supported. |
+| Effects (`bg-`/`bl-`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects and `e-shadow` work; `e-gradient` and the AI-driven effects are not implemented. |
 | Geometry (`rt-`/`fl-`/`b-`/`t-`/`r-`) | High | `rt-auto` adds nothing, as every image is turned upright. |
 | Overlays (`l-image`) | Medium | Image layers work; text, video, solid blocks, layer modes and arithmetic are not implemented. |
 | Signed URLs | Full | URLs signed by ImageKit's SDKs verify, and the reverse. |

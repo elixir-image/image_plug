@@ -982,6 +982,17 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
 
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("fl_progressive:bogus")
+
+      for {options, progressive} <- [
+            {"w_600,q_80", false},
+            {"w_600,q_auto", {:above_pixels, 13_000}},
+            {"w_600,q_80,fl_progressive", true},
+            {"w_600,fl_progressive,q_80", true},
+            {"w_600,q_80,fl_progressive:none", false}
+          ] do
+        assert {^options, {:ok, %Pipeline{output: %Operations.Format{progressive: ^progressive}}}} =
+                 {options, Options.parse(options)}
+      end
     end
 
     test "flags add up, and each is checked" do

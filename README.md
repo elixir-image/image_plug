@@ -8,9 +8,9 @@ A pluggable Plug-based image server for Elixir. Maps URLs to a canonical image-p
 
 * **Plug-based** — mounts under any prefix from a `Plug.Router` or a Phoenix endpoint.
 
-* **Streaming** — `image` decodes the source progressively (`Image.open/2` for files; `Image.from_req_stream_with_response/2` for HTTP) and the encoder pipes its output through `Plug.Conn.send_chunked/2` + `Plug.Conn.chunk/2` so libvips never materialises the full encoded body in BEAM memory.
+* **Streaming** — `image` decodes the source progressively (`Image.open/2` for files; `Image.from_req_stream_with_response/2` for HTTP) and the encoder pipes its output through `Plug.Conn.send_chunked/2` + `Plug.Conn.chunk/2` so libvips never materialises the full encoded body in BEAM memory. TIFF and HEIF, whose encoders need to seek, are the exception: they are encoded into memory and sent as one chunk.
 
-* **Cloudflare-compatible** — recognises both `/cdn-cgi/image/<options>/<source>` and `imagedelivery.net/<account>/<image-id>/<variant-or-options>` URL forms; supports the documented option set including `width`, `height`, `fit`, `gravity` (named, compass, and `XxY`), `dpr`, `quality`, `format` (incl. `auto` content-negotiation and `json` metadata), `metadata`, `anim`, `compression`, `background`, `blur`, `sharpen`, `brightness`, `contrast`, `gamma`, `saturation`, `rotate`, `flip`, `trim`, `border`, `segment`, `onerror`, and a `draw=` URL grammar for overlays.
+* **Cloudflare-compatible** — recognises both `/cdn-cgi/image/<options>/<source>` and `imagedelivery.net/<account>/<image-id>/<variant-or-options>` URL forms; supports the documented option set including `width`, `height`, `fit`, `gravity` (named, compass, and `XxY`), `dpr`, `quality`, `format` (incl. `auto` content-negotiation and `json` metadata), `metadata`, `anim`, `compression`, `background`, `blur`, `sharpen`, `brightness`, `contrast`, `gamma`, `saturation`, `rotate`, `flip`, `trim`, `border`, `segment`, `onerror`, and a `draw=` URL grammar for overlays. Animated sources are served as their first frame, on every provider.
 
 * **Variants** — named, stored pipelines that the Cloudflare provider's hosted URL form references by name. Includes an HTTP admin plug for variant CRUD.
 
@@ -18,7 +18,7 @@ A pluggable Plug-based image server for Elixir. Maps URLs to a canonical image-p
 
 * **Soft AVIF fallback** — if libvips lacks AVIF write support, requests for `format=avif` encode as WebP and the response is tagged with `x-image-plug-format-fallback: avif->webp`. Detected once at boot.
 
-* **Friendly error policy** — defaults to a placeholder PNG in dev (so broken URLs render visibly in the browser) and to streaming the original source bytes in prod (so a transform bug doesn't break the page).
+* **Friendly error policy** — defaults to a placeholder PNG in dev (so broken URLs render visibly in the browser) and in prod to the source re-encoded in its own format (so a transform bug doesn't break the page).
 
 * **Responsive markup companion** — for Phoenix LiveView apps, [`image_components`](https://hex.pm/packages/image_components) provides `<.image>` and `<.picture>` components that write `<img srcset sizes>` and `<picture>` markup in the same URL grammars `image_plug` parses: `image_plug` serves the bytes, `image_components` writes the markup that asks for them.
 
@@ -191,13 +191,13 @@ A request refused for its size or its time budget (413, 503, 504) gets a `:statu
 
 ## Telemetry
 
-The plug emits two events per request under the configured `:telemetry_prefix` (default `[:image_plug]`):
+The plug emits two events for each request it is called with, under the configured `:telemetry_prefix` (default `[:image_plug]`): `start`, then `stop` or, if a handler raises, `exception`. A request that is not addressed to the plug, and so passes through, gets them too, with a `nil` status.
 
 * `[:image_plug, :request, :start]` — at request entry. Measurements: `%{system_time}`. Metadata: `%{request_path, provider}`.
 
-* `[:image_plug, :request, :stop]` — at request completion. Measurements: `%{duration}` (monotonic native units). Metadata: `%{request_path, provider, status, error_tag}`.
+* `[:image_plug, :request, :stop]` — at request completion. Measurements: `%{duration}` (monotonic native units). Metadata: `%{request_path, provider, status, error_tag, cache}`, where `cache` is the derivative cache's `"hit"` or `"miss"`, or `nil`.
 
-* `[:image_plug, :request, :exception]` — only fired if a handler raises or a response is cut short, when `reason` is an [`Image.Plug.IncompleteResponseError`](https://hexdocs.pm/image_plug/Image.Plug.IncompleteResponseError.html). Measurements: `%{duration}`. Metadata includes `%{kind, reason, stacktrace}`.
+* `[:image_plug, :request, :exception]` — in place of `stop`, only if a handler raises or a response is cut short, when `reason` is an [`Image.Plug.IncompleteResponseError`](https://hexdocs.pm/image_plug/Image.Plug.IncompleteResponseError.html). Measurements: `%{duration}`. Metadata includes `%{kind, reason, stacktrace}`.
 
 ## AVIF support
 
