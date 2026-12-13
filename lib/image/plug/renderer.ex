@@ -462,12 +462,14 @@ defmodule Image.Plug.Renderer do
     end
   end
 
+  @spec out_of_time() :: no_return()
   defp out_of_time do
     cut_short(:request_timeout, "the :request_timeout ran out while streaming")
   end
 
   # Ending the stream here would end the response as if it were whole.
   # `Stream.resource/3` stops the task when this raises.
+  @spec cut_short(atom(), String.t()) :: no_return()
   defp cut_short(tag, reason) do
     exception = IncompleteResponseError.exception(tag: tag, reason: reason)
     Logger.warning(exception.message)

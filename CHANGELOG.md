@@ -144,7 +144,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudinary `e_replace_color` shifts the colour and keeps the shading, as on the live CDN, instead of painting one flat colour. With no source colour it replaces a prominent one of the image.
 
-* A source with a colour profile of its own, such as a Display P3 phone photo, has the right colours. imgix and Cloudinary keep its profile, and Cloudflare, ImageKit and IIIF convert it to sRGB. A CMYK source is served in sRGB.
+* A source with a colour profile of its own, such as a Display P3 phone photo, has the right colours. imgix and Cloudinary keep its profile; Cloudflare, ImageKit and IIIF convert it, and any CMYK source, to sRGB.
 
 * imgix `bri` adds `N`% of the full range, `con` and `sat` scale about mid-grey and the grey, and `gam` is the power `3 ** log2(1 + N/100)`, all in Display P3, as on the live CDN. `gam` ran the wrong way.
 
@@ -202,7 +202,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * The ETag covers every overlay. Past the seventh, a change of overlay left it the same, so a cache, the derivative cache included, could answer with another URL's image.
 
-* A streamed response that cannot be finished, because the client is too slow for `:request_timeout` or the encode fails, is aborted. It ended as a complete 200 with an ETag, so caches kept the cut-off image. See `Image.Plug.IncompleteResponseError`.
+* A streamed response that cannot be finished, because the client is too slow for `:request_timeout` or the encode fails, is aborted (`Image.Plug.IncompleteResponseError`). It ended as a complete 200 with an ETag, so caches kept the cut-off image.
 
 * An encode that fails before its first byte, such as a WebP wider than 16383 pixels, is answered as an error, not an empty 200. HTTP/1.0 clients get the whole body with a `content-length`.
 

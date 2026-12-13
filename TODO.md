@@ -6,11 +6,11 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 * [ ] **Variants from other providers** — Cloudinary `t_<name>` and ImageKit `n-<name>` name server-side transformations but are refused; they could resolve against the variant store, which needs a provider result that chains a variant with other ops. Found 2026-11-28.
 
-* [ ] **ICC profile aliases** — `Image.to_colorspace/3` works through a directly constructed `Ops.IccTransform{profile, intent}`, but URL tokens like `cs_adobergb1998` still return `:unsupported_option` because custom ICC paths are deliberately never synthesised from URL strings. An application-level `:icc_aliases` option could map known tokens to local profile paths.
+* [ ] **ICC profile aliases** — `Image.to_colorspace/3` works through a directly constructed `Operations.IccTransform{profile, intent}`, but Cloudinary `cs_icc:<public id>` still returns `:unsupported_option`, because custom ICC paths are deliberately never synthesised from URL strings. An application-level `:icc_aliases` option could map known ids to local profile paths.
 
-* [ ] **AI-driven background removal** — a new `Ops.RemoveBackground{}` IR op whose interpreter clause delegates to `Image.Background.remove/2` from `:image_vision` only when `Code.ensure_loaded?(Image.Background)`, following the `Image.Plug.FaceAware` pattern. Maps to ImageKit `e-bgremove` / `e-removedotbg`.
+* [ ] **AI-driven background removal** — a new `Operations.RemoveBackground{}` IR op whose interpreter clause delegates to `Image.Background.remove/2` from `:image_vision` only when `Code.ensure_loaded?(Image.Background)`, following the `Image.Plug.FaceAware` pattern. Maps to ImageKit `e-bgremove` / `e-removedotbg`.
 
-* [ ] **Animated-image frame trim** — ImageKit `tr=t-<from>-<to>`. Needs `Image.extract_frames/3` or a pages-by-time-range helper in `:image`.
+* [ ] **Animated-image frame trim** — ImageKit `tr=t-<from>-<to>`. Animations are served frame by frame now (`Pipeline.Frames` cuts frames by number); this needs frames chosen by their delays.
 
 * [ ] **Content-aware auto-contrast** — ImageKit `e-contrast` is approximated as `Adjust{contrast: 1.1}`; one of the `enhance/1` family would be sharper.
 
@@ -21,6 +21,8 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Animated sources** — GIF and WebP output keep every frame on every provider, each frame running the whole URL; Cloudinary `pg_`, imgix `frame=1` and Cloudflare `anim=false` pick one. 2026-12-13, v0.5.0.
 
 * [x] **Overlay fields and compass gravity** — `draw` layers apply `opacity`, `background`, `repeat`, `gravity` and every `fit`; cover/crop resizes honour compass and focal-point gravity. 2026-12-11, v0.5.0.
 

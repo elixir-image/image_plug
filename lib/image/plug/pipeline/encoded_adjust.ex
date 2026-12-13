@@ -217,7 +217,7 @@ defmodule Image.Plug.Pipeline.EncodedAdjust do
     with {:ok, table} <- table(@bulges, @hue_steps + 1, @share_steps + 1, 1),
          {:ok, column} <- Operation.linear(hue, [@hue_steps / 360], [0.0]),
          {:ok, row} <-
-           Operation.linear(share_to_white(lightness, below, above), [@share_steps], [0.0]) do
+           Operation.linear(share_to_white(lightness, below, above), [@share_steps * 1.0], [0.0]) do
       read(table, column, row)
     end
   end

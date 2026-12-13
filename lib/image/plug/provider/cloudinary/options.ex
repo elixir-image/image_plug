@@ -776,17 +776,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     with {:ok, x} <- pad_offset("x", x, relative?),
          {:ok, y} <- pad_offset("y", y, relative?) do
       placed = Operations.Resize.place(resize, center: :center_up, x: x, y: y)
-      {:ok, %{acc | resize: %{placed | gravity: pad_gravity(resize.gravity)}}}
+      {:ok, %{acc | resize: %{placed | gravity: resize.gravity}}}
     end
-  end
-
-  # `g_xy_center` without a size says nothing.
-  defp pad_gravity(:focalpoint) do
-    :center
-  end
-
-  defp pad_gravity(gravity) do
-    gravity
   end
 
   defp pad_offset(_key, nil, _relative?) do
@@ -1127,10 +1118,6 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       _ ->
         :error
     end
-  end
-
-  defp parse_int_in_range_value(_value, _range) do
-    :error
   end
 
   # An integer is a coordinate in source pixels; a decimal is relative to the
