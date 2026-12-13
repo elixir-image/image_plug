@@ -195,8 +195,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
          {:ok, prepared} <- prepare_profile(upright, output.color_profile) do
       rest
       |> Enum.flat_map(&split_layers/1)
-      |> run_operations(prepared, Keyword.put(options, :color_profile, output.color_profile))
+      |> run_operations(prepared, stage_options(options, output, prepared))
     end
+  end
+
+  # Whether the source has an alpha band is kept for `Operations.Background`'s
+  # `:opaque_fill`.
+  defp stage_options(options, output, source) do
+    options
+    |> Keyword.put(:color_profile, output.color_profile)
+    |> Keyword.put(:source_alpha?, Image.has_alpha?(source))
   end
 
   defp prepare_profile(image, mode) do
@@ -620,6 +628,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # ---------- Background ----------
+
+  defp apply_operation(%Operations.Background{opaque_fill: fill} = background, image, options)
+       when is_binary(fill) do
+    if Keyword.get(options, :source_alpha?, true) do
+      apply_operation(%{background | opaque_fill: nil}, image, options)
+    else
+      fill_transparent(image, fill)
+    end
+  end
 
   defp apply_operation(%Operations.Background{color: color, jpeg: jpeg}, image, options) do
     with {:ok, image} <- background_base(image, color) do
@@ -2970,6 +2987,35 @@ defmodule Image.Plug.Pipeline.Interpreter do
       opacity >= 1.0 or not Image.has_alpha?(image) -> flatten(image, color, what)
       opacity <= 0.0 -> {:ok, image}
       true -> lay_over(image, color, what)
+    end
+  end
+
+  # Gives the colour to the pixels that are wholly transparent.
+  defp fill_transparent(image, color) do
+    if Image.has_alpha?(image) do
+      with {:ok, image} <- in_color(image, color) do
+        filled_clear(fill_clear(image, color))
+      end
+    else
+      {:ok, image}
+    end
+  end
+
+  defp filled_clear({:ok, _image} = success) do
+    success
+  end
+
+  defp filled_clear({:error, reason}) do
+    {:error, operation_error("background", reason)}
+  end
+
+  defp fill_clear(image, color) do
+    alpha = image[Image.bands(image) - 1]
+
+    with {:ok, fill} <- Image.new(image, color: color),
+         {:ok, clear} <-
+           Vix.Vips.Operation.relational_const(alpha, :VIPS_OPERATION_RELATIONAL_EQUAL, [0.0]) do
+      Vix.Vips.Operation.ifthenelse(clear, fill, image)
     end
   end
 

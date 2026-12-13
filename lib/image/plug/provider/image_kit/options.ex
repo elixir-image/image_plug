@@ -289,18 +289,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     %{acc | appended: appended}
   end
 
-  # The corners have the colour of `bg-`. A translucent one is filled in at the
-  # end, behind all that is transparent.
+  # The corners of an opaque image have the colour of `bg-`.
   defp rotation_corners(nil) do
     [jpeg_corners: "white"]
   end
 
   defp rotation_corners(%Operations.Background{color: color}) do
-    if translucent?(color) do
-      []
-    else
-      [opaque_corners: color]
-    end
+    [opaque_corners: color]
   end
 
   defp translucent?(color) do
@@ -315,7 +310,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
     pipeline =
       stages
-      |> Enum.map(&grey_fills(pad_background(order_rotation(&1))))
+      |> Enum.map(&translucent_fills(grey_fills(pad_background(order_rotation(&1)))))
       |> Enum.flat_map(&stage_groups/1)
       |> Enum.filter(&match?([_ | _], &1))
       |> Enum.intersperse([%Operations.Stage{}])
@@ -364,22 +359,53 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       Enum.map(acc.appended, fn
         %Operations.Border{color: color} = border -> %{border | color: luma(color)}
         %Operations.Rotate{} = rotate -> grey_corners(rotate, acc.resize)
-        %Operations.Background{} = background -> grey_background(background, acc)
         operation -> operation
       end)
 
     %{acc | appended: appended, resize: grey_padding(acc.resize)}
   end
 
-  # A translucent `bg-` is the padding and the corners as well, which are grey,
-  # and is otherwise filled in after `e-grayscale`.
-  defp grey_background(%Operations.Background{color: color} = background, acc) do
-    padded? = not is_nil(acc.resize) and Operations.Resize.pad?(acc.resize)
+  # ImageKit lays a translucent `bg-` behind an image with transparency at the
+  # end, after `e-grayscale`, and colours what it adds to an opaque image
+  # itself: the padding in the grey of the padding, and the corners of a
+  # rotation, which it turns with the image premultiplied, in the colour
+  # divided by its opacity. `r-` lays it behind any image, after the border
+  # (measured on the live CDN, 2026-12-13).
+  defp translucent_fills(acc) do
+    rounded? = not is_nil(find_one(acc.appended, Operations.Rounded))
 
-    if translucent?(color) and (padded? or find_one(acc.appended, Operations.Rotate)) do
-      %{background | color: luma(color)}
-    else
-      background
+    appended =
+      Enum.map(acc.appended, fn
+        %Operations.Rotate{opaque_corners: color} = rotate when is_binary(color) ->
+          %{rotate | opaque_corners: unpremultiplied(color)}
+
+        %Operations.Background{color: color} = background when not rounded? ->
+          opaque_fill(background, color, acc.adjust)
+
+        operation ->
+          operation
+      end)
+
+    %{acc | appended: appended}
+  end
+
+  defp opaque_fill(background, color, adjust) do
+    cond do
+      not translucent?(color) -> background
+      is_nil(adjust) -> %{background | opaque_fill: color}
+      true -> %{background | opaque_fill: luma(color)}
+    end
+  end
+
+  defp unpremultiplied(color) do
+    case Color.new(color) do
+      {:ok, %{r: red, g: green, b: blue, alpha: alpha}}
+      when is_number(alpha) and alpha > 0 and alpha < 1 ->
+        [red, green, blue] = Enum.map([red, green, blue], &min(&1 / alpha, 1.0))
+        Color.to_hex!(%Color.SRGB{r: red, g: green, b: blue, alpha: alpha})
+
+      _opaque_or_clear ->
+        color
     end
   end
 

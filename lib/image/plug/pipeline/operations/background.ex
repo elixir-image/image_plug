@@ -19,14 +19,22 @@ defmodule Image.Plug.Pipeline.Operations.Background do
     translucent colour and then ignores the opacity of the result, as imgix and
     Cloudinary do.
 
+  * `:opaque_fill` is `nil`, or the colour that, when the source has no
+    alpha band, fills only the pixels the other operations left wholly
+    transparent, in place of laying `:color` behind the image. Translucent
+    pixels, such as a translucent border, are left as they are. ImageKit
+    composes `bg-` behind an image with transparency, and colours each part
+    it adds to an opaque one itself.
+
   """
 
   @type t :: %__MODULE__{
           color: String.t(),
           order: :before_effects | :last,
-          jpeg: :blend | :opaque | :drop_opacity
+          jpeg: :blend | :opaque | :drop_opacity,
+          opaque_fill: nil | String.t()
         }
 
   @enforce_keys [:color]
-  defstruct [:color, order: :before_effects, jpeg: :blend]
+  defstruct [:color, order: :before_effects, jpeg: :blend, opaque_fill: nil]
 end

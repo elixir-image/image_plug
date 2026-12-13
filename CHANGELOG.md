@@ -80,6 +80,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* ImageKit translucent `bg-` colours the padding and the `rt-` corners of an opaque image itself, the corners divided by its opacity, and lies behind an image with transparency without `e-grayscale` greying it, as the live CDN does. `Operations.Background` gains `:opaque_fill`.
+
 * Cloudinary `bo_` with a translucent `b_` lays `b_` twice under the image and its padding and once under the border, as the live CDN does; it was once everywhere.
 
 * Cloudinary `e_cartoonify` renders with `Image.cartoonify/2` and reads `[:<line_strength>][:<color_reduction>|bw]` as the live CDN does, where it only posterized and refused most values.

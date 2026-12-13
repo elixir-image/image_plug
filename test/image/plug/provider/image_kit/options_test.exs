@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   doctest Image.Plug.Provider.ImageKit.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.{Normaliser, Operations}
+  alias Image.Plug.Pipeline.{Interpreter, Normaliser, Operations}
   alias Image.Plug.Provider.ImageKit.Options
 
   describe "sizing" do
@@ -322,20 +322,23 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
-    test "e-grayscale makes a translucent padding grey, but not a translucent fill" do
+    test "e-grayscale makes the padding of an opaque image grey, but not a translucent fill" do
       assert {:ok,
               %Pipeline{
                 operations: [%Operations.Border{color: "#36363680"}, %Operations.Adjust{}]
               }} =
                Options.parse("b-5_FF000050,e-grayscale")
 
-      for {options, color} <- [
+      for {options, fill} <- [
             {"w-9,h-9,cm-pad_resize,bg-FF000050,e-grayscale", "#36363680"},
             {"rt-20,bg-FF000050,e-grayscale", "#36363680"},
-            {"w-9,bg-FF000050,e-grayscale", "#FF000080"}
+            {"w-9,bg-FF000050", "#FF000080"},
+            {"w-9,bg-FF000050,r-5", nil}
           ] do
         assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
-        assert %Operations.Background{color: ^color} = List.last(operations)
+
+        assert %Operations.Background{color: "#FF000080", opaque_fill: ^fill} =
+                 List.last(operations)
       end
     end
 
@@ -836,14 +839,47 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       for {options, white, color} <- [
             {"rt-20", "white", nil},
             {"rt-20,bg-FF0000", nil, "#FF0000"},
-            {"rt-20,bg-FF000050", nil, nil},
+            {"rt-20,bg-FF000050", nil, "#ff000080"},
+            {"rt-20,bg-40404050", nil, "#80808080"},
             {"rt-20,w-9,bg-FF0000,e-grayscale", nil, "#FF0000"},
-            {"rt-20,bg-FF0000,e-grayscale", nil, "#363636FF"}
+            {"rt-20,bg-FF0000,e-grayscale", nil, "#363636FF"},
+            {"rt-20,bg-FF000050,e-grayscale", nil, "#6c6c6c80"}
           ] do
         assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
 
         assert %Operations.Rotate{jpeg_corners: ^white, opaque_corners: ^color} =
                  Enum.find(operations, &is_struct(&1, Operations.Rotate))
+      end
+    end
+
+    # Pixels measured on the live CDN (2026-12-13), on an opaque photo and on a
+    # transparent logo.
+    test "a translucent bg- colours what it adds to an opaque image, and lies behind one with transparency" do
+      opaque = Image.new!(40, 40, color: [120, 90, 60])
+      clear = Image.new!(40, 40, color: [0, 0, 0, 0])
+
+      for {source, options, point, expected} <- [
+            {opaque, "rt-20,bg-40404050", {0, 0}, [127, 127, 127, 128]},
+            {opaque, "rt-20,bg-FF000050,e-grayscale", {0, 0}, [108, 108, 108, 128]},
+            {opaque, "w-40,rt-20,bg-FF000050,e-grayscale", {0, 0}, [125, 125, 125, 128]},
+            {opaque, "w-40,h-30,cm-pad_resize,bg-FF000050,e-grayscale", {0, 0},
+             [54, 54, 54, 128]},
+            {opaque, "b-2_0000FF50,bg-FF000050", {0, 0}, [0, 0, 255, 128]},
+            {opaque, "rt-20,r-5,bg-40404050", {6, 0}, [104, 104, 104, 191]},
+            {clear, "rt-20,bg-FF000050,e-grayscale", {0, 0}, [255, 0, 0, 128]},
+            {clear, "w-40,h-30,cm-pad_resize,bg-FF000050,e-grayscale", {0, 0}, [255, 0, 0, 128]}
+          ] do
+        {:ok, pipeline} = Options.parse(options)
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, image} = Interpreter.execute(pipeline, source, output_format: :png)
+        {x, y} = point
+        actual = Image.get_pixel!(image, x, y)
+
+        assert length(actual) == length(expected), options
+
+        for {value, wanted} <- Enum.zip(actual, expected) do
+          assert_in_delta value, wanted, 2, options
+        end
       end
     end
 
