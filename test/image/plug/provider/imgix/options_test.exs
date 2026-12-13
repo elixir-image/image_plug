@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   doctest Image.Plug.Provider.Imgix.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.{Normaliser, Operations}
+  alias Image.Plug.Pipeline.{Interpreter, Normaliser, Operations}
   alias Image.Plug.Provider.Imgix.Options
 
   describe "sizing" do
@@ -366,6 +366,23 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
 
         assert %Operations.Resize{opaque_jpeg_padding?: true} =
                  Enum.find(operations, &is_struct(&1, Operations.Resize))
+      end
+    end
+
+    # Measured on assets.imgix.net/logo.png, a transparent pixel, 2026-12-13.
+    test "a padded image is laid over its padding colour, fill-color before bg" do
+      transparent = Image.new!(4, 4, color: [0, 0, 0, 0])
+
+      for {options, expected} <- [
+            {"w=8&h=4&fit=fill&fill=solid&fill-color=80FF0000&bg=8000FF00", [255, 0, 0, 128]},
+            {"w=8&h=4&fit=fill&fill-color=FF0000", [255, 0, 0]},
+            {"w=8&h=4&fit=fill&bg=8000FF00", [0, 255, 0, 128]},
+            {"w=8&h=4&fit=fill&fill=solid", [0, 0, 0, 0]}
+          ] do
+        assert {:ok, pipeline} = Options.parse(options)
+        assert {:ok, pipeline} = Normaliser.normalise(pipeline)
+        assert {:ok, padded} = Interpreter.execute(pipeline, transparent)
+        assert {options, Image.get_pixel!(padded, 4, 2)} == {options, expected}
       end
     end
 

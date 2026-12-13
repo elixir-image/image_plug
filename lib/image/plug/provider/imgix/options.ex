@@ -463,11 +463,27 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp pad_background(%{resize: %Operations.Resize{} = resize} = acc) do
     case pad_color(acc) do
       nil -> %{acc | resize: unpadded(resize)}
-      color -> %{acc | resize: padded(resize, color)}
+      color -> fill_under_image(%{acc | resize: padded(resize, color)}, color)
     end
   end
 
   defp pad_background(acc) do
+    acc
+  end
+
+  # imgix lays a padded image over its padding colour, so `fill-color` fills
+  # its transparency too, in place of `bg` (measured on the live CDN,
+  # 2026-12-13).
+  defp fill_under_image(acc, color) when is_binary(color) do
+    if Operations.Resize.pad?(acc.resize) do
+      background = %Operations.Background{color: color, jpeg: :drop_opacity}
+      %{acc | appended: replace_or_append(acc.appended, background)}
+    else
+      acc
+    end
+  end
+
+  defp fill_under_image(acc, _color) do
     acc
   end
 
