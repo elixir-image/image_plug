@@ -331,7 +331,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
       for {options, fill} <- [
             {"w-9,h-9,cm-pad_resize,bg-FF000050,e-grayscale", "#36363680"},
-            {"rt-20,bg-FF000050,e-grayscale", "#36363680"},
+            {"rt-20,bg-FF000050,e-grayscale", "#6c6c6c80"},
+            {"rt-90,bg-FF000050,e-grayscale", "#36363680"},
             {"w-9,bg-FF000050", "#FF000080"},
             {"w-9,bg-FF000050,r-5", nil}
           ] do
@@ -881,6 +882,10 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {opaque, "w-40,rt-20,bg-FF000050,e-grayscale", {0, 0}, [125, 125, 125, 128]},
             {opaque, "w-40,h-30,cm-pad_resize,bg-FF000050,e-grayscale", {0, 0},
              [54, 54, 54, 128]},
+            {opaque, "w-40,h-30,cm-pad_resize,rt-20,bg-FF000050,e-grayscale", {0, 15},
+             [107, 107, 107, 128]},
+            {opaque, "w-40,h-30,cm-pad_resize,rt-20,bg-FF000080,e-grayscale", {0, 15},
+             [67, 67, 67, 204]},
             {opaque, "b-2_0000FF50,bg-FF000050", {0, 0}, [0, 0, 255, 128]},
             {opaque, "rt-20,r-5,bg-40404050", {6, 0}, [104, 104, 104, 191]},
             {clear, "rt-20,bg-FF000050,e-grayscale", {0, 0}, [255, 0, 0, 128]},

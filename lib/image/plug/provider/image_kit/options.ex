@@ -369,10 +369,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # end, after `e-grayscale`, and colours what it adds to an opaque image
   # itself: the padding in the grey of the padding, and the corners of a
   # rotation, which it turns with the image premultiplied, in the colour
-  # divided by its opacity. `r-` lays it behind any image, after the border
-  # (measured on the live CDN, 2026-12-13).
+  # divided by its opacity. With `e-grayscale` and a turn that is not a
+  # quarter, the grey of the padding is divided by its opacity too. `r-`
+  # lays it behind any image, after the border (measured on the live CDN,
+  # 2026-12-13).
   defp translucent_fills(acc) do
     rounded? = not is_nil(find_one(acc.appended, Operations.Rounded))
+    tilted? = tilted?(find_one(acc.appended, Operations.Rotate))
 
     appended =
       Enum.map(acc.appended, fn
@@ -380,7 +383,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
           %{rotate | opaque_corners: unpremultiplied(color)}
 
         %Operations.Background{color: color} = background when not rounded? ->
-          opaque_fill(background, color, acc.adjust)
+          opaque_fill(background, color, acc.adjust, tilted?)
 
         operation ->
           operation
@@ -389,12 +392,21 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     %{acc | appended: appended}
   end
 
-  defp opaque_fill(background, color, adjust) do
+  defp opaque_fill(background, color, adjust, tilted?) do
     cond do
       not translucent?(color) -> background
       is_nil(adjust) -> %{background | opaque_fill: color}
+      tilted? -> %{background | opaque_fill: unpremultiplied(luma(color))}
       true -> %{background | opaque_fill: luma(color)}
     end
+  end
+
+  defp tilted?(%Operations.Rotate{angle: angle}) do
+    not (angle == trunc(angle) and rem(trunc(angle), 90) == 0)
+  end
+
+  defp tilted?(nil) do
+    false
   end
 
   defp unpremultiplied(color) do

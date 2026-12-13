@@ -86,7 +86,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudinary `q_` drops a fraction, reads a value over 100 or below 0 as 100, and takes `q_0` as the live CDN does.
 
-* ImageKit translucent `bg-` colours the padding and the `rt-` corners of an opaque image itself, the corners divided by its opacity, and lies behind an image with transparency, under its border and without `e-grayscale` greying it, as the live CDN does. `Operations.Background` gains `:opaque_fill`.
+* ImageKit translucent `bg-` colours the padding and the `rt-` corners of an opaque image itself, the corners and the grey padding of a turned image divided by its opacity, and lies behind an image with transparency, under its border and without `e-grayscale` greying it, as the live CDN does. `Operations.Background` gains `:opaque_fill`.
 
 * Cloudinary `bo_` with a translucent `b_` lays `b_` twice under the image and its padding and once under the border, as the live CDN does; it was once everywhere.
 
