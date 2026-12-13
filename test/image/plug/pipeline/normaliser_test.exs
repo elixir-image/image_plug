@@ -180,6 +180,36 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
     end
   end
 
+  describe "the tones of imgix" do
+    test "become one Adjust, whatever their order, once and for all" do
+      tint = %Ops.Tint{method: :display_p3, color: [51, 102, 153]}
+      sepia = %Ops.Sepia{method: :display_p3, strength: 0.5}
+      adjust = %Ops.Adjust{method: :display_p3, contrast: 1.2}
+
+      for ops <- [[tint, sepia, adjust], [sepia, adjust, tint], [adjust, tint, sepia]] do
+        assert {:ok, once} = Normaliser.normalise(%Pipeline{ops: ops})
+        assert once.ops == [%{adjust | tint: tint, sepia: sepia}]
+        assert {:ok, ^once} = Normaliser.normalise(once)
+      end
+    end
+
+    test "leave a single tone and the tones of other CDNs as they are" do
+      tint = %Ops.Tint{method: :display_p3, color: [51, 102, 153]}
+      others = [%Ops.Sepia{strength: 0.5}, %Ops.Adjust{contrast: 1.2}]
+
+      assert {:ok, %Pipeline{ops: [^tint]}} = Normaliser.normalise(%Pipeline{ops: [tint]})
+      assert {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(%Pipeline{ops: [tint | others]})
+      assert length(ops) == 3
+    end
+
+    test "come after an enhancement, as on imgix" do
+      ops = [%Ops.Adjust{method: :display_p3, contrast: 1.2}, %Ops.Enhance{}]
+
+      assert {:ok, %Pipeline{ops: [%Ops.Enhance{}, %Ops.Adjust{}]}} =
+               Normaliser.normalise(%Pipeline{ops: ops})
+    end
+  end
+
   describe "no-op folding" do
     test "drops a sharpen that does nothing, by the field its method uses" do
       nothing = [%Ops.Sharpen{}, %Ops.Sharpen{method: :unsharp_mask, sigma: 1.0, amount: 0.0}]
@@ -227,6 +257,27 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
       pipeline = Pipeline.new() |> Pipeline.append(%Ops.Adjust{brightness: 1.2})
 
       assert {:ok, %Pipeline{ops: [%Ops.Adjust{}]}} = Normaliser.normalise(pipeline)
+    end
+
+    test "drops a sepia or tint of no strength, but not the sepia of Cloudinary" do
+      for op <- [
+            %Ops.Sepia{strength: 0.0},
+            %Ops.Sepia{method: :display_p3, strength: 0.0},
+            %Ops.Tint{method: :display_p3, color: [255, 0, 0], strength: 0.0}
+          ] do
+        assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(%Pipeline{ops: [op]})
+      end
+
+      threshold = %Ops.Sepia{method: :threshold, strength: 0.0}
+
+      assert {:ok, %Pipeline{ops: [^threshold]}} =
+               Normaliser.normalise(%Pipeline{ops: [threshold]})
+    end
+
+    test "keeps an Adjust that only tints" do
+      adjust = %Ops.Adjust{method: :display_p3, sepia: %Ops.Sepia{method: :display_p3}}
+
+      assert {:ok, %Pipeline{ops: [^adjust]}} = Normaliser.normalise(%Pipeline{ops: [adjust]})
     end
 
     test "drops Border with all-zero sides" do

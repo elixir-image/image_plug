@@ -46,7 +46,9 @@ defmodule Image.Plug.Pipeline.Normaliser do
      Cloudinary does.
 
   6. `%Adjust{}` — Sharp's "modulate" stage. Runs after geometry
-     so the new pixels participate in tone shifts.
+     so the new pixels participate in tone shifts, and after
+     `%Enhance{}`. With the method `:display_p3`, that of imgix, `%Adjust{}`,
+     `%Tint{}` and `%Sepia{}` become one `%Adjust{}`.
 
   7. `%Colorspace{}` — runs after `%Adjust{}` (whose multipliers
      expect RGB) and before `%ReplaceColor{}` (whose chroma-key
@@ -96,6 +98,9 @@ defmodule Image.Plug.Pipeline.Normaliser do
   * `%Sharpen{sigma: 0}`, `%Sharpen{method: :unsharp_mask, amount: 0}`,
     `%Blur{sigma: 0}`.
 
+  * `%Sepia{strength: 0}`, except with the method `:threshold`, and
+    `%Tint{method: :display_p3, strength: 0}`.
+
   * `%Border{}` with every side `0`.
 
   * `%Trim{mode: :explicit}` with every side `0`.
@@ -135,12 +140,10 @@ defmodule Image.Plug.Pipeline.Normaliser do
     {Ops.Rotate, 40},
     {Ops.Flip, 50},
     {Ops.Border, 60},
+    # Enhance normalises the image as a whole, so the adjustments
+    # asked for by name apply on top of it, as on imgix.
+    {Ops.Enhance, 69},
     {Ops.Adjust, 70},
-    # Enhance subsumes brightness / contrast / saturation
-    # tweaks but produces a globally normalised image; place
-    # it just after Adjust so user-explicit adjustments still
-    # apply on top.
-    {Ops.Enhance, 71},
     {Ops.Equalize, 71},
     {Ops.Colorspace, 72},
     # Profile-driven colourspace conversion runs alongside the
@@ -291,9 +294,42 @@ defmodule Image.Plug.Pipeline.Normaliser do
 
     with :ok <- validate_cardinalities(ops) do
       ops
+      |> fold_display_p3()
       |> sort()
       |> normalise_layers([])
     end
+  end
+
+  # imgix works out all of its tones in Display P3, at full precision. In one
+  # op nothing is rounded to sRGB between them.
+  defp fold_display_p3(ops) do
+    {tones, others} = Enum.split_with(ops, &display_p3?/1)
+
+    if match?([_, _ | _], tones) do
+      [Enum.reduce(tones, %Ops.Adjust{method: :display_p3}, &fold_tone/2) | others]
+    else
+      ops
+    end
+  end
+
+  defp display_p3?(%module{method: :display_p3}) do
+    module in [Ops.Adjust, Ops.Tint, Ops.Sepia]
+  end
+
+  defp display_p3?(_op) do
+    false
+  end
+
+  defp fold_tone(%Ops.Tint{} = tint, adjust) do
+    %{adjust | tint: tint}
+  end
+
+  defp fold_tone(%Ops.Sepia{} = sepia, adjust) do
+    %{adjust | sepia: sepia}
+  end
+
+  defp fold_tone(%Ops.Adjust{} = tone, adjust) do
+    %{tone | tint: tone.tint || adjust.tint, sepia: tone.sepia || adjust.sepia}
   end
 
   # The ops a layer runs on its own image are a pipeline like any other.
@@ -379,6 +415,11 @@ defmodule Image.Plug.Pipeline.Normaliser do
     250
   end
 
+  # With the adjustments, as when one of them carries it.
+  defp order_key(%Ops.Tint{method: :display_p3}) do
+    70
+  end
+
   defp order_key(op) do
     Map.get(@order_map, op.__struct__, 999)
   end
@@ -395,14 +436,18 @@ defmodule Image.Plug.Pipeline.Normaliser do
          brightness: brightness,
          contrast: contrast,
          gamma: gamma,
-         saturation: saturation
+         saturation: saturation,
+         tint: nil,
+         sepia: nil
        }) do
     [brightness, contrast, gamma, saturation]
     |> Enum.all?(fn multiplier -> multiplier == 1.0 end)
   end
 
   defp noop?(%Ops.Border{top: 0, right: 0, bottom: 0, left: 0}), do: true
+  defp noop?(%Ops.Sepia{method: :threshold}), do: false
   defp noop?(%Ops.Sepia{strength: s}) when s in [0, +0.0], do: true
+  defp noop?(%Ops.Tint{method: :display_p3, strength: s}) when s in [0, +0.0], do: true
   defp noop?(%Ops.Opacity{factor: 1.0}), do: true
   defp noop?(%Ops.Posterize{levels: 256}), do: true
   defp noop?(%Ops.Pixelate{scale: s}) when is_number(s) and s >= 1.0, do: true

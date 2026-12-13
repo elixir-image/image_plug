@@ -78,6 +78,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudinary `e_grayscale` and ImageKit `e-grayscale` give the same grey as the live CDNs, and ImageKit's grey includes the border and the padding.
 
+* Cloudinary `e_sepia` is ImageMagick's sepia tone, as on the live CDN, at a default of 80 and any integer. imgix `sepia` and `monochrome` match the live CDN, with decimals, over 100, and the alpha of the colour.
+
+* imgix `auto=enhance` comes before the adjustments and `monochrome` between `gam` and `sat`, as on the live CDN, and they run in one pass.
+
 * Cloudinary `b_` fills the corners that `a_` leaves around an opaque image before the effect of the component, as on the live CDN.
 
 * Cloudinary `g_auto`, `g_face` and `g_xy_center` with a size and a crop mode that does not crop, and `c_fill_pad` without `g_auto`, are a 400, as on the live CDN.

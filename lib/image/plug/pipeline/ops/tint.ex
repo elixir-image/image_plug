@@ -2,16 +2,31 @@ defmodule Image.Plug.Pipeline.Ops.Tint do
   @moduledoc """
   Single-colour tinted-monochrome operation.
 
-  The image is desaturated and the resulting luminance is scaled
-  by the requested tint colour: white pixels become the tint
-  colour, black pixels remain black. Maps to imgix's
-  `monochrome=<hex>` and ImageKit's `e-monochrome=<hex>`.
+  * `:color` is a 3-element `[r, g, b]` list of `0` to `255`.
 
-  `:color` is normalised to a 3-element `[r, g, b]` 0..255 list
-  by the provider parser.
+  * `:method` is how the colour tints the image. With `:multiply` it
+    multiplies the luminance, so white becomes the colour and black stays
+    black (see `Image.tint/2`). `:display_p3` is imgix's `monochrome`, which
+    lays the colour over the luminance: black stays black, white stays white,
+    and the colour is at its purest where the light is half of white (see
+    `Image.Plug.Pipeline.DisplayP3Adjust`).
+
+  * `:strength` is the share of the tinted image in the result, from `0.0`
+    to `1.0`. It applies to `:display_p3` only.
+
+  imgix applies its tint between the gamma and the saturation. The normaliser
+  moves one into the `:tint` of the `Image.Plug.Pipeline.Ops.Adjust` of the
+  same stage for that.
 
   """
 
-  @type t :: %__MODULE__{color: [non_neg_integer()]}
-  defstruct color: [128, 128, 128]
+  @type t :: %__MODULE__{
+          color: [non_neg_integer()],
+          method: :multiply | :display_p3,
+          strength: number()
+        }
+
+  defstruct color: [128, 128, 128],
+            method: :multiply,
+            strength: 1.0
 end

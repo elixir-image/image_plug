@@ -18,7 +18,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
     EncodedAdjust,
     HslAdjust,
     Ops,
-    ProminentColor
+    ProminentColor,
+    SepiaTone
   }
 
   # libvips' largest coordinate, which it uses itself for the side of a
@@ -220,6 +221,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # A shift works in sRGB, so it converts the image first.
   defp takes_color?(%Ops.ReplaceColor{method: method}) do
     method != :shift
+  end
+
+  # This one converts its colour to the profile of the image.
+  defp takes_color?(%Ops.Tint{method: :display_p3}) do
+    false
   end
 
   defp takes_color?(%module{}) do
@@ -525,16 +531,27 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Sepia ----------
 
-  defp apply_op(%Ops.Sepia{strength: +0.0}, image, _options), do: {:ok, image}
+  defp apply_op(%Ops.Sepia{strength: strength, method: method}, image, _options)
+       when strength == 0 and method != :threshold do
+    {:ok, image}
+  end
 
-  defp apply_op(%Ops.Sepia{strength: strength}, image, _options) do
-    case Image.sepia(image, strength) do
+  defp apply_op(%Ops.Sepia{method: :display_p3} = sepia, image, _options) do
+    do_adjust(%Ops.Adjust{method: :display_p3, sepia: sepia}, image)
+  end
+
+  defp apply_op(%Ops.Sepia{} = sepia, image, _options) do
+    case do_sepia(sepia, image) do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, op_error("sepia", reason)}
     end
   end
 
   # ---------- Tint ----------
+
+  defp apply_op(%Ops.Tint{method: :display_p3} = tint, image, _options) do
+    do_adjust(%Ops.Adjust{method: :display_p3, tint: tint}, image)
+  end
 
   defp apply_op(%Ops.Tint{color: color}, image, _options) do
     case Image.tint(image, color) do
@@ -759,6 +776,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp blur_options(%Ops.Blur{mask: :full, sigma: sigma}) do
     [sigma: sigma, min_amplitude: 0.01, precision: :float]
+  end
+
+  defp do_sepia(%Ops.Sepia{method: :threshold, strength: strength}, image) do
+    SepiaTone.apply(image, strength)
+  end
+
+  defp do_sepia(%Ops.Sepia{strength: strength}, image) do
+    Image.sepia(image, strength)
   end
 
   defp do_adjust(%Ops.Adjust{method: :encoded} = adjust, image) do
@@ -1499,12 +1524,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  # `framed` is the image with a gain map that adds no light under the border,
-  # which would glow on an HDR screen. The result takes its metadata from it.
+  # `Image.if_then_else/4` takes the gain map of each side where the mask
+  # picks it. The covered side has none, so no light is added under the
+  # border, which would glow on an HDR screen.
   defp border_inside(image, opacity, border, {width, height}) do
     {full_width, full_height, _bands} = Image.shape(image)
 
     with {:ok, covered} <- cover(image, border.color, opacity),
+         {:ok, covered} <- Image.GainMap.remove(covered),
          {:ok, inner} <- Image.crop(image, border.left, border.top, width, height),
          {:ok, framed} <-
            Image.embed(inner, full_width, full_height, x: border.left, y: border.top),

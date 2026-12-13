@@ -179,8 +179,24 @@ defmodule Image.Plug.Pipeline.Chain do
     0.17
   end
 
-  defp cost(%Ops.Adjust{method: :display_p3}, _image) do
-    0.2
+  # imgix's tones are one op, and each of them adds a pass through its light.
+  defp cost(%Ops.Adjust{method: :display_p3} = adjust, _image) do
+    strengths = [adjust.brightness, adjust.contrast, adjust.gamma, adjust.saturation]
+    parts = [Enum.any?(strengths, &(&1 != 1.0)), adjust.tint, adjust.sepia]
+
+    if Enum.count(parts, & &1) > 1 do
+      0.5
+    else
+      0.25
+    end
+  end
+
+  defp cost(%module{method: :display_p3}, _image) when module in [Ops.Sepia, Ops.Tint] do
+    0.25
+  end
+
+  defp cost(%Ops.Sepia{method: :threshold}, _image) do
+    0.08
   end
 
   defp cost(%Ops.Adjust{}, _image) do

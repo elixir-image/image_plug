@@ -142,6 +142,15 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
       %Ops.Equalize{},
       %Ops.Sepia{strength: 0.5},
       %Ops.Tint{color: [200, 50, 20]},
+      %Ops.Sepia{method: :threshold, strength: 0.8},
+      %Ops.Sepia{method: :display_p3, strength: 0.5},
+      %Ops.Tint{method: :display_p3, color: [200, 50, 20], strength: 0.5},
+      %Ops.Adjust{
+        method: :display_p3,
+        contrast: 1.2,
+        tint: %Ops.Tint{method: :display_p3, color: [200, 50, 20]},
+        sepia: %Ops.Sepia{method: :display_p3, strength: 0.5}
+      },
       %Ops.ReplaceColor{to: "#00ff00", from: :auto},
       %Ops.Posterize{levels: 5},
       %Ops.Pixelate{scale: 0.2},

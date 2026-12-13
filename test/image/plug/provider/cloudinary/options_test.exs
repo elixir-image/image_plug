@@ -799,6 +799,28 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
   end
 
+  describe "e_sepia" do
+    test "is 80 without a value and takes any integer" do
+      for {effect, strength} <- [
+            {"e_sepia", 0.8},
+            {"e_sepia:50", 0.5},
+            {"e_sepia:080", 0.8},
+            {"e_sepia:0", 0.0},
+            {"e_sepia:200", 2.0},
+            {"e_sepia:-50", -0.5}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Sepia{method: :threshold, strength: ^strength}]}} =
+                 Options.parse(effect)
+      end
+    end
+
+    test "refuses what the live CDN refuses" do
+      for effect <- ["e_sepia:abc", "e_sepia:33.5", "e_sepia:+50", "e_sepia:50:50"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(effect)
+      end
+    end
+  end
+
   describe "unsupported / unknown" do
     test "e_vignette emits a Vignette op" do
       assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: 0.2}]}} =

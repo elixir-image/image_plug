@@ -80,8 +80,8 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `con` | ✅ | Multiplies the distance of each channel from the middle by `1 + N/100`. |
 | `sat` | ✅ | Multiplies the distance of each channel from the grey `0.2126 R + 0.7152 G + 0.0722 B` by `1 + N/100`. |
 | `gam` | ✅ | Raises each channel, as light, to the power `3 ** log2(1 + N/100)`, so above `0` is darker. |
-| `sepia` | ✅ | `0..100` strength percentage mapped to `Image.sepia/2`'s `0.0..1.0` blend factor. |
-| `monochrome=<hex>` | ✅ | Tinted monochrome via `Image.tint/2` — luminance-projected RGB scaled by the hex tint colour. |
+| `sepia` | ✅ | A tone from the luminance in Display P3, mixed in by the percentage in linear light, as on the live CDN. Decimals are read, over `100` goes further, and `0` or below does nothing. Within a level on average. |
+| `monochrome=<color>` | ✅ | The colour, read in Apple's generic RGB, laid over the luminance in linear Display P3, as much as its alpha says (`80ff0000` is half). Applied after `gam` and before `sat`, `con`, `bri` and `sepia`, in one pass with them, as on the live CDN. Within a level on average. |
 | `px` (pixelate) | ✅ | Block size in pixels, to a decimal, multiplied by `dpr`. A size over `100` is `100`, and `1` or less does nothing. Wraps `Image.pixelate/2`, which fills the image with blocks of equal size, each the average of its pixels: imgix makes exact blocks, cuts off the last at the right and bottom, and gives each the colour at its centre. |
 
 `gam` applies first, then `sat`, `con` and `bri`, whatever their order in the URL, on the values of the image in the Display P3 colour space, as on the live CDN. Decimals are read, and a number outside `-100..100` goes on along the same line, as it does there. See `Image.Plug.Pipeline.DisplayP3Adjust`.
@@ -151,7 +151,7 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 | URL forms | Full | Web folder + web proxy + signed. |
 | Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | Every documented fit mode. |
 | Output format (`fm`, `auto=format`) | High | `auto=enhance` deferred. |
-| Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`) | High | `monochrome=` produces plain B&W (hex tint not yet honoured); `sepia`/`px` deferred to `Image` upstream. |
+| Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`/`sepia`) | High | Measured against the live CDN. |
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
 | Overlays (`mark*`) | High | Every documented watermark parameter, measured on the live CDN; tiling with an explicit alignment follows imgix's default grid. |
 | Colour-space (`cs`) | High | `srgb`/`cmyk`/`rgb`/`strip` supported; `adobergb1998` deferred (needs ICC-profile support). |

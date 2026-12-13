@@ -26,6 +26,20 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
      [242, 255, 255]}
   ]
 
+  # Pixels of examples/pione.jpg and what imgix makes of them, measured on
+  # assets.imgix.net, 2026-12-13.
+  @source [[61, 67, 67], [129, 115, 120], [37, 32, 29], [155, 154, 163], [97, 116, 124]]
+
+  @toned [
+    {[sepia: 1.0], [[96, 57, 0], [146, 108, 41], [60, 25, 0], [178, 146, 84], [142, 103, 36]]},
+    {[sepia: 0.5], [[81, 62, 46], [138, 112, 91], [50, 29, 16], [167, 150, 131], [122, 110, 93]]},
+    {[tint: [51, 102, 153]],
+     [[17, 40, 59], [37, 76, 107], [5, 18, 29], [52, 100, 140], [35, 72, 102]]},
+    {[tint: [255, 0, 0]], [[94, 7, 0], [165, 20, 0], [49, 2, 0], [214, 30, 0], [158, 19, 0]]},
+    {[tint: [255, 0, 0], tint_strength: 128 / 255],
+     [[80, 48, 47], [148, 84, 86], [44, 21, 18], [188, 114, 118], [132, 85, 89]]}
+  ]
+
   defp adjusted(color, strengths) do
     {:ok, image} =
       2
@@ -36,7 +50,21 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
   end
 
   defp adjust(image, strengths) do
-    DisplayP3Adjust.apply(image, struct!(%Ops.Adjust{method: :display_p3}, strengths))
+    {tones, strengths} = Keyword.split(strengths, [:sepia, :tint, :tint_strength])
+    adjust = struct!(%Ops.Adjust{method: :display_p3}, strengths)
+    DisplayP3Adjust.apply(image, with_tones(adjust, tones))
+  end
+
+  defp with_tones(adjust, tones) do
+    tint = Keyword.get(tones, :tint)
+    sepia = Keyword.get(tones, :sepia)
+    strength = Keyword.get(tones, :tint_strength, 1.0)
+
+    %{
+      adjust
+      | tint: tint && %Ops.Tint{method: :display_p3, color: tint, strength: strength},
+        sepia: sepia && %Ops.Sepia{method: :display_p3, strength: sepia}
+    }
   end
 
   defp assert_close(actual, expected, tolerance) do
@@ -89,5 +117,32 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
     assert {:ok, adjusted} = adjust(grey, brightness: 1.2, saturation: 2.0)
     assert Image.bands(adjusted) == 1
     assert_close(Image.get_pixel!(adjusted, 0, 0), [151], 1)
+  end
+
+  test "gives the sepia and monochrome of imgix" do
+    for {tones, expected} <- @toned, {color, wanted} <- Enum.zip(@source, expected) do
+      assert_close(adjusted(color, tones), wanted, 2)
+    end
+  end
+
+  test "goes on past full sepia, as imgix does" do
+    assert adjusted([150, 150, 150], sepia: 1.5) != adjusted([150, 150, 150], sepia: 1.0)
+  end
+
+  test "makes a colour image of a grey one when it tints" do
+    {:ok, grey} =
+      2
+      |> Image.new!(2, color: [100, 100, 100])
+      |> Image.to_colorspace(:bw)
+
+    for tones <- [[sepia: 1.0], [tint: [51, 102, 153]]] do
+      assert {:ok, toned} = adjust(grey, tones)
+      assert [red, _green, blue] = Image.get_pixel!(toned, 0, 0)
+      assert red != blue
+    end
+  end
+
+  test "keeps the transparency when it tints" do
+    assert [_red, _green, _blue, 77] = adjusted([10, 100, 200, 77], sepia: 1.0, tint: [255, 0, 0])
   end
 end

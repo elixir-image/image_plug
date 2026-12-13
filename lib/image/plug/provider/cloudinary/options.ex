@@ -1301,20 +1301,22 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  # `e_sepia[:N]` — N is 0..100 strength percentage. Default
-  # full sepia when no value is given.
-  defp apply_effect("sepia", "", acc), do: apply_effect("sepia", "100", acc)
+  # `e_sepia[:N]` — N is a percentage, 80 without a value. Cloudinary
+  # documents 1 to 100 and takes any integer. 0 is mostly yellow, not the
+  # image as it is (measured on the live CDN, 2026-12-13).
+  defp apply_effect("sepia", "", acc), do: apply_effect("sepia", "80", acc)
+
+  defp apply_effect("sepia", "+" <> _digits = value, _acc) do
+    {:error, invalid("e_sepia", value)}
+  end
 
   defp apply_effect("sepia", value, acc) do
-    case parse_int_in_range_value(value, 0..100) do
-      {:ok, 0} ->
-        {:ok, acc}
-
-      {:ok, n} ->
-        op = %Ops.Sepia{strength: n / 100}
+    case Number.parse_integer(value) do
+      {n, ""} ->
+        op = %Ops.Sepia{method: :threshold, strength: n / 100}
         {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
 
-      :error ->
+      _other ->
         {:error, invalid("e_sepia", value)}
     end
   end

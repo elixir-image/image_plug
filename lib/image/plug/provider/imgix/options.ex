@@ -545,6 +545,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp parse_int_in_range_value(_value, _range), do: :error
 
+  defp rgb_and_alpha(key, color) do
+    case Color.new(color) do
+      {:ok, %Color.SRGB{r: r, g: g, b: b, alpha: alpha}} ->
+        {:ok, [round(r * 255), round(g * 255), round(b * 255)], alpha || 1.0}
+
+      _other ->
+        {:error, invalid(key, color)}
+    end
+  end
+
   # Parses a hex colour into a 3-element `[r, g, b]` 0..255 list.
   # `Color.new/1` already handles `#abc`, `abc`, `#aabbcc`,
   # `aabbcc`, and rejects garbage; we just need to scale the
@@ -853,33 +863,23 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  # imgix `monochrome=<hex>` produces a tinted monochrome.
-  # `Image.tint/2` does this in one pass via a luminance + tint
-  # colour-recombination matrix.
+  # imgix `monochrome=<color>` lays a colour over the luminance, as much of
+  # it as the alpha of the colour says.
   defp apply_entry("monochrome", value, acc, _strict?) do
-    case parse_hex_rgb(value) do
-      {:ok, rgb} ->
-        op = %Ops.Tint{color: rgb}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
-
-      :error ->
-        {:error, invalid("monochrome", value)}
+    with {:ok, color} <- imgix_color("monochrome", value),
+         {:ok, rgb, alpha} <- rgb_and_alpha("monochrome", color) do
+      op = %Ops.Tint{method: :display_p3, color: rgb, strength: alpha}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 
-  # imgix `sepia=N` is `0..100` percentage strength. Maps to
-  # `Image.sepia/2`'s `0.0..1.0` strength via `N / 100`.
+  # imgix `sepia=N` is a percentage. imgix documents 0 to 100, goes on in the
+  # same direction above it, and does nothing below it. `sepia=+50`, which
+  # arrives as " 50", is 50 (measured on the live CDN, 2026-12-13).
   defp apply_entry("sepia", value, acc, _strict?) do
-    case parse_int_in_range_value(value, 0..100) do
-      {:ok, 0} ->
-        {:ok, acc}
-
-      {:ok, n} ->
-        op = %Ops.Sepia{strength: n / 100}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
-
-      :error ->
-        {:error, invalid("sepia", value)}
+    with {:ok, percent} <- parse_number("sepia", String.trim_leading(value)) do
+      op = %Ops.Sepia{method: :display_p3, strength: max(percent, 0) / 100}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
     end
   end
 

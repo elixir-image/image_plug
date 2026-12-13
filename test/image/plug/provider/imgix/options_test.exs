@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   doctest Image.Plug.Provider.Imgix.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.{Normaliser, Ops}
   alias Image.Plug.Provider.Imgix.Options
 
   describe "sizing" do
@@ -374,26 +374,54 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                Options.parse("cs=strip")
     end
 
-    test "monochrome=<hex> emits a Tint op with the parsed RGB" do
-      assert {:ok, %Pipeline{ops: [%Ops.Tint{color: [255, 0, 0]}]}} =
-               Options.parse("monochrome=ff0000")
+    test "monochrome=<color> emits a Tint op with its alpha as the strength" do
+      for {value, color, strength} <- [
+            {"ff0000", [255, 0, 0], 1.0},
+            {"f00", [255, 0, 0], 1.0},
+            {"red", [255, 0, 0], 1.0},
+            {"8f00", [255, 0, 0], 0x88 / 255},
+            {"80336699", [51, 102, 153], 0x80 / 255}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Tint{} = tint]}} =
+                 Options.parse("monochrome=" <> value)
+
+        assert tint.method == :display_p3
+        assert tint.color == color
+        assert_in_delta tint.strength, strength, 0.0001
+      end
+    end
+
+    test "monochrome with no alpha is dropped as a no-op" do
+      assert {:ok, pipeline} = Options.parse("monochrome=00ff0000")
+      assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
     end
 
     test "monochrome=<bad hex> returns :invalid_option" do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("monochrome=zzz")
     end
 
-    test "sepia=<percent> emits a Sepia op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sepia{strength: 0.8}]}} =
-               Options.parse("sepia=80")
+    test "sepia=<percent> emits a Sepia op, to a decimal and past 100" do
+      for {value, strength} <- [{"80", 0.8}, {"50.5", 0.505}, {"150", 1.5}, {" 50", 0.5}] do
+        assert {:ok, %Pipeline{ops: [%Ops.Sepia{method: :display_p3} = sepia]}} =
+                 Options.parse("sepia=" <> value)
+
+        assert_in_delta sepia.strength, strength, 0.0001
+      end
     end
 
-    test "sepia=0 is dropped as a no-op" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("sepia=0")
+    test "sepia of 0 or below is dropped as a no-op" do
+      for value <- ["0", "-50"] do
+        assert {:ok, pipeline} = Options.parse("sepia=" <> value)
+        assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+      end
     end
 
-    test "sepia out-of-range returns :invalid_option" do
-      assert {:error, %Error{tag: :invalid_option}} = Options.parse("sepia=150")
+    test "monochrome, sepia and the adjustments become one op" do
+      assert {:ok, pipeline} = Options.parse("sepia=100&con=30&monochrome=336699")
+      assert {:ok, %Pipeline{ops: [%Ops.Adjust{} = adjust]}} = Normaliser.normalise(pipeline)
+
+      assert %Ops.Tint{color: [51, 102, 153]} = adjust.tint
+      assert %Ops.Sepia{strength: 1.0} = adjust.sepia
     end
 
     test "or=<n> emits an Orientation op" do

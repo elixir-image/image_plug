@@ -16,19 +16,30 @@ defmodule Image.Plug.Pipeline.Ops.Adjust do
     Cloudinary's (see `Image.Plug.Pipeline.HslAdjust`). `:luma` is `:hsl`
     with the saturation of Cloudinary's `e_grayscale`.
 
+  * `:tint` is an `Image.Plug.Pipeline.Ops.Tint` to apply between the gamma
+    and the saturation, and `:sepia` an `Image.Plug.Pipeline.Ops.Sepia` to
+    apply after all four. They are for `:display_p3` only, and the normaliser
+    sets them.
+
   """
+
+  alias Image.Plug.Pipeline.Ops
 
   @type t :: %__MODULE__{
           brightness: float(),
           contrast: float(),
           gamma: float(),
           saturation: float(),
-          method: :perceptual | :encoded | :display_p3 | :hsl | :luma
+          method: :perceptual | :encoded | :display_p3 | :hsl | :luma,
+          tint: Ops.Tint.t() | nil,
+          sepia: Ops.Sepia.t() | nil
         }
 
   defstruct brightness: 1.0,
             contrast: 1.0,
             gamma: 1.0,
             saturation: 1.0,
-            method: :perceptual
+            method: :perceptual,
+            tint: nil,
+            sepia: nil
 end
