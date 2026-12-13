@@ -20,7 +20,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
-* imgix `ch=dpr` and ImageKit `dpr-auto` read the client's DPR hint, as on the live CDNs, and the response varies on the hint headers. imgix `ch=width` and `ch=save-data` are not supported.
+* imgix `ch=dpr`, `ch=width` and `ch=save-data`, and ImageKit `dpr-auto` and `Save-Data`, read the client's hints as the live CDNs do, and the response varies on them. `Format` has a `:compress_png` for imgix `auto=compress`.
 
 * Cloudinary `dpr_auto` is the client's `Sec-CH-DPR` or `DPR` hint rounded up, as on the live CDN, and the response varies on both. `Pipeline` has a `:vary` field for the headers a provider reads.
 
@@ -91,6 +91,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* imgix `auto=compress` writes quality 45 unless `q` is given, and a PNG as a JPEG when opaque and as a palette PNG otherwise, as on the live CDN.
 
 * imgix `dpr` is at most 5, and ImageKit `dpr-` takes 0.1 to 5 and ignores any other number, as on the live CDNs, instead of capping both at 3.
 

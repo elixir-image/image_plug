@@ -50,7 +50,7 @@ defmodule Image.Plug.Integration.ImageKitTest do
         request("/tr:w-100,dpr-auto/portrait.jpg", base_url: base_url, headers: headers)
 
       assert response.status == 200
-      assert "Accept, Sec-CH-DPR, DPR" in response.headers["vary"]
+      assert "Accept, Sec-CH-DPR, DPR, Save-Data" in response.headers["vary"]
       {:ok, decoded} = Image.from_binary(response.body)
       assert {headers, Image.width(decoded)} == {headers, width}
     end

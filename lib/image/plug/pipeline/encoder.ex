@@ -225,6 +225,16 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # ---------- raster formats ----------
 
+  # imgix `auto=compress` writes an opaque PNG as a JPEG and quantises one
+  # with transparency to a palette (measured on the live CDN, 2026-12-13).
+  def encode(
+        %Vix.Vips.Image{} = image,
+        %Operations.Format{type: :png, compress_png: true} = format,
+        encode_options
+      ) do
+    encode(image, compressed_png(format, Image.has_alpha?(image)), encode_options)
+  end
+
   def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: type} = format, encode_options)
       when type in [:jpeg, :baseline_jpeg, :png, :webp, :gif, :tiff, :jp2, :pdf] do
     do_encode_raster(image, format, encode_options)
@@ -347,6 +357,14 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   defp accepts?(accept, type) do
     "image/#{type}" in accepted_types(accept || "")
+  end
+
+  defp compressed_png(format, true) do
+    %{format | lossy: true, compress_png: false}
+  end
+
+  defp compressed_png(format, false) do
+    %{format | type: :jpeg, compress_png: false}
   end
 
   defp png_or_jpeg(image) do

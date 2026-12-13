@@ -37,6 +37,20 @@ defmodule Image.Plug.Integration.ImgixTest do
     end
   end
 
+  test "ch=width and ch=save-data read their headers and vary on them", %{base_url: base_url} do
+    {:ok, response} =
+      request("/portrait.jpg?w=100&fm=png&ch=width,save-data",
+        base_url: base_url,
+        headers: [{"width", "120"}, {"save-data", "on"}]
+      )
+
+    assert response.status == 200
+    assert response.headers["content-type"] == ["image/jpeg"]
+    assert "Width, Save-Data" in response.headers["vary"]
+    {:ok, decoded} = Image.from_binary(response.body)
+    assert Image.width(decoded) == 120
+  end
+
   test "fit=crop with explicit dims produces exact dims", %{base_url: base_url} do
     {:ok, response} = request("/portrait.jpg?w=150&h=150&fit=crop&fm=jpeg", base_url: base_url)
 

@@ -42,7 +42,9 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `h` | ✅ | As `w`, relative to the height. |
 | Sizes past 16384 | ✅ | As on the live CDN, a box with a side longer than 16384 pixels, counting `dpr` and the side that follows from the aspect ratio, is scaled down until that side is 16384, both sides by one factor: `w=200&h=20000` is a box of 163.84 by 16384, and `clip` fits the image in it at 164x123. `max_pixels` still refuses an output too large for it. |
 | `dpr` | ✅ | Any positive number, such as `1.5`, with the size rounded to whole pixels, and at most 5, as on the live CDN. |
-| `ch=dpr` | ✅ | A positive `DPR` request header, up to 8, is the density in place of `dpr`, as on the live CDN, which reads no `Sec-CH-DPR`. The response varies on `DPR`. Other names are ignored, but `width` and `save-data` are not supported. |
+| `ch=dpr` | ✅ | A positive `DPR` request header, up to 8, is the density in place of `dpr`, as on the live CDN, which reads no `Sec-CH-DPR`. |
+| `ch=width` | ✅ | A whole-number `Width` request header is the width in place of `w`, or of no size, but not of `h` alone, and is not scaled by `dpr`, as on the live CDN, which reads no `Sec-CH-Width`. `Width: 0` is ignored, where the live CDN serves 1x1. |
+| `ch=save-data` | ✅ | A `Save-Data: on` request header is `auto=compress`, as on the live CDN. With any `ch` the response varies on the headers it names, in its order; other names are ignored. |
 | `fit=clip` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `fit=clamp` | ✅ | The `fit=clip` result, centred in the box and filled to it by repeating its edge pixels, as imgix does (`crop` and `bg` do not apply). Matches the live CDN pixel for pixel. |
 | `fit=crop` | ⚠️ | + `crop=` for position. The image is scaled to cover the box and the box cut from it, a spare half pixel going after it across the image and before it down the image, as imgix does. imgix resamples differently: of 20 crops measured on three images, 16 are 0.5 to 3.5 levels off the live CDN, and four are 4 to 8.2 off, where imgix cuts a pixel lower down the image or scales to a covering width a pixel narrower. |
@@ -67,7 +69,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `fm=jpg` / `jpeg` / `pjpg` / `png` / `webp` / `avif` / `gif` | ✅ | Read in any case, and a value imgix does not know is ignored, as on the live CDN. `pjpg` is a progressive JPEG. Any other JPEG is progressive when it has more than 16,384 pixels (128 × 128) and baseline otherwise, as on imgix. |
 | `fm=jp2` / `jxr` / `json` / `blurhash` / `mp4` / `webm` | ❌ | Not encoded. Returns `:unsupported_option`. |
 | `auto=format` | ✅ | AVIF, then WebP, when the `Accept` header names them, and otherwise the source's format. Without it or `fm`, the image keeps the source's format, whatever the `Accept` header names. |
-| `auto=compress` | ⚠️ | Sets `Format.compression = :fast` but the encoder doesn't yet wire it through to libvips' speed knobs. |
+| `auto=compress` | ✅ | Quality 45 unless `q` is given, and a PNG is a JPEG when the image is opaque and a palette PNG otherwise, as on the live CDN. Its smaller sRGB profile is not written, and our JPEG tables differ from the CDN's at every quality. |
 | `auto=enhance` | ⚠️ | Maps to `Image.enhance/2`, a sensible-defaults stack of luminance equalisation + saturation boost + mild sharpen. Imgix's hosted version is ML-driven; output is visually similar but not byte-identical. |
 | `auto=redeye` | ❌ | Returns `:unsupported_option`. |
 | `frame=1` | ✅ | The first frame of an animated source. Any other value is ignored. |

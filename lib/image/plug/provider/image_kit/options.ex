@@ -116,6 +116,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   @max_dpr 5
   @hint_headers ["Sec-CH-DPR", "DPR"]
 
+  # The quality with `Save-Data: on` where no `q-` gives one.
+  @save_data_quality 50
+
   @layer_parameters ~w(i ie lx ly lxc lyc lap lfo lm f)
 
   @unsupported_layers ~w(text video subtitles subtitle raw)
@@ -156,6 +159,11 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     0.1 to 5, and is ignored otherwise. The pipeline then varies on both
     headers.
 
+  * `:save_data` is the value of the request's `Save-Data` header, or
+    `nil`, the default. `on`, in any case, makes the quality 50 when no
+    `q-` gives one, and the pipeline varies on `Save-Data` whenever none
+    does.
+
   ### Returns
 
   * `{:ok, pipeline}` on success.
@@ -177,13 +185,46 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   def parse(transform_string, parser_options \\ []) when is_binary(transform_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
     client_dpr = Keyword.get(parser_options, :client_dpr)
+    save_data = Keyword.get(parser_options, :save_data)
 
     with {:ok, stages} <- Layer.split(transform_string),
          entries = split_entries(stages),
          resolved = Enum.map(entries, &resolve_dpr(&1, client_dpr)),
          {:ok, pipeline} <- reduce_entries(resolved, strict?) do
-      {:ok, vary_on_hints(pipeline, entries)}
+      pipeline =
+        pipeline
+        |> vary_on_hints(entries)
+        |> save_data(entries, save_data)
+
+      {:ok, pipeline}
     end
+  end
+
+  # With `Save-Data: on` the live CDN writes quality 50 where no `q-` gives
+  # one, and it varies on `Save-Data` (measured 2026-12-13).
+  defp save_data(pipeline, entries, save_data) do
+    if List.keymember?(entries, "q", 0) do
+      pipeline
+    else
+      vary = pipeline.vary ++ ["Save-Data"]
+      saving_data(%{pipeline | vary: vary}, saving_data?(save_data))
+    end
+  end
+
+  defp saving_data(pipeline, true) do
+    %{pipeline | output: %{pipeline.output | quality: @save_data_quality}}
+  end
+
+  defp saving_data(pipeline, false) do
+    pipeline
+  end
+
+  defp saving_data?(value) when is_binary(value) do
+    String.downcase(String.trim(value)) == "on"
+  end
+
+  defp saving_data?(_value) do
+    false
   end
 
   defp resolve_dpr({"dpr", "auto", stage}, client_dpr) do

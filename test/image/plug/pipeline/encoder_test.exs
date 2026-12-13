@@ -322,6 +322,20 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       end
     end
 
+    test "compress_png writes an opaque PNG as a JPEG and one with alpha as a palette PNG" do
+      format = %Operations.Format{type: :png, compress_png: true}
+      {:ok, opaque} = Image.new(20, 20, color: [200, 30, 30])
+      {:ok, translucent} = Image.new(20, 20, color: [200, 30, 30, 128])
+
+      assert {:ok, {:bytes, _}, "image/jpeg"} = Encoder.encode(opaque, format, buffer: :bytes)
+
+      assert {:ok, {:bytes, png}, "image/png"} =
+               Encoder.encode(translucent, format, buffer: :bytes)
+
+      # The colour type in the IHDR chunk: 3 is a palette.
+      assert <<_signature_and_header::binary-size(25), 3, _rest::binary>> = png
+    end
+
     test "PNG has no limit that a render reaches" do
       {:ok, image} = Image.new(200_000, 2, color: :red)
 

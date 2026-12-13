@@ -54,6 +54,11 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   `:source` keeps it whole unless the source is a JPEG whose colour is
   sampled less, as Cloudinary does.
 
+  `:compress_png` writes a PNG output as a JPEG when the image is opaque,
+  and as a palette PNG otherwise, as imgix `auto=compress` does. It
+  applies to a PNG named by `:type` and to one that `:source` or `:auto`
+  resolves to. The default is `false`.
+
   `:max_side` is the longest side the CDN serves in any format, or `nil` for
   none beyond the format's own. A larger output is refused, as Cloudinary
   refuses one over 65,500 pixels a side.
@@ -95,6 +100,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           chroma_subsampling: chroma_subsampling(),
           matte: String.t(),
           unaccepted: nil | type(),
+          compress_png: boolean(),
           max_side: nil | pos_integer()
         }
 
@@ -112,5 +118,6 @@ defmodule Image.Plug.Pipeline.Operations.Format do
             chroma_subsampling: nil,
             matte: "white",
             unaccepted: nil,
+            compress_png: false,
             max_side: nil
 end

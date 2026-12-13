@@ -225,11 +225,25 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
         assert {:ok,
                 %Pipeline{
                   operations: [%Operations.Resize{dpr: ^dpr}],
-                  vary: ["Sec-CH-DPR", "DPR"]
+                  vary: ["Sec-CH-DPR", "DPR", "Save-Data"]
                 }} = Options.parse("w-100,dpr-auto", client_dpr: hint)
       end
 
-      assert {:ok, %Pipeline{vary: []}} = Options.parse("w-100,dpr-2", client_dpr: "3")
+      assert {:ok, %Pipeline{vary: []}} = Options.parse("w-100,dpr-2,q-80", client_dpr: "3")
+    end
+
+    # Measured on the live CDN, 2026-12-13.
+    test "Save-Data: on makes the quality 50 unless q- gives one, and varies on Save-Data" do
+      for {options, save_data, quality, vary} <- [
+            {"w-100", "on", 50, ["Save-Data"]},
+            {"w-100", " ON ", 50, ["Save-Data"]},
+            {"w-100", "1", 85, ["Save-Data"]},
+            {"w-100", nil, 85, ["Save-Data"]},
+            {"w-100,q-80", "on", 80, []}
+          ] do
+        assert {:ok, %Pipeline{output: %Operations.Format{quality: ^quality}, vary: ^vary}} =
+                 Options.parse(options, save_data: save_data)
+      end
     end
 
     test "dpr may be a decimal" do

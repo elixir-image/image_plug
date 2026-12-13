@@ -74,6 +74,7 @@ defmodule Image.Plug.Provider.ImageKit do
     options
     |> Keyword.take([:strict?])
     |> Keyword.put(:client_dpr, client_dpr(conn))
+    |> Keyword.put(:save_data, List.first(Plug.Conn.get_req_header(conn, "save-data")))
   end
 
   # The client's device pixel ratio for `dpr-auto`: `Sec-CH-DPR` wins over

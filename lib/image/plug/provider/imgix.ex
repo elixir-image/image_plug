@@ -64,14 +64,18 @@ defmodule Image.Plug.Provider.Imgix do
     end
   end
 
-  # imgix reads the `DPR` hint only, not `Sec-CH-DPR` (measured on the live
-  # CDN, 2026-12-13).
+  # imgix reads the `DPR` and `Width` hints only, not `Sec-CH-DPR` or
+  # `Sec-CH-Width` (measured on the live CDN, 2026-12-13).
   defp parser_options(conn, options) do
-    client_dpr = List.first(Plug.Conn.get_req_header(conn, "dpr"))
-
     options
     |> Keyword.take([:strict?])
-    |> Keyword.put(:client_dpr, client_dpr)
+    |> Keyword.put(:client_dpr, request_header(conn, "dpr"))
+    |> Keyword.put(:client_width, request_header(conn, "width"))
+    |> Keyword.put(:save_data, request_header(conn, "save-data"))
+  end
+
+  defp request_header(conn, name) do
+    List.first(Plug.Conn.get_req_header(conn, name))
   end
 
   defp verify_signature(conn, options) do

@@ -207,8 +207,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @max_dpr 5
   @max_hinted_dpr 8
 
-  # The client hints of `ch` that this parser does not implement.
-  @unimplemented_hints ["width", "save-data"]
+  # `auto=compress`, and `Save-Data: on` with `ch=save-data`, write this
+  # quality unless `q` is given (measured on the live CDN, 2026-12-13).
+  @compressed_quality 45
+
+  # A `Width` hint is a whole number of pixels, without a sign.
+  @whole_number ~r/\A[0-9]+\z/
 
   @doc """
   Parses an imgix query string into an `Image.Plug.Pipeline`.
@@ -233,6 +237,15 @@ defmodule Image.Plug.Provider.Imgix.Options do
     density in place of `dpr`, up to 8, and the pipeline varies on
     `DPR`.
 
+  * `:client_width` is the value of the request's `Width` header, or
+    `nil`, the default. With `ch=width` a whole number is the width in
+    place of `w`, not scaled by `dpr`, unless only `h` is given, and the
+    pipeline varies on `Width`.
+
+  * `:save_data` is the value of the request's `Save-Data` header, or
+    `nil`, the default. With `ch=save-data`, `on` is `auto=compress`, and
+    the pipeline varies on `Save-Data`.
+
   ### Returns
 
   * `{:ok, pipeline}` on success.
@@ -253,7 +266,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @spec parse(String.t(), keyword()) :: {:ok, Pipeline.t()} | {:error, Error.t()}
   def parse(query_string, parser_options \\ []) when is_binary(query_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
-    client_dpr = Keyword.get(parser_options, :client_dpr)
+    hints = Map.new([:client_dpr, :client_width, :save_data], &{&1, parser_options[&1]})
 
     params =
       query_string
@@ -262,7 +275,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
       |> rename_aliases()
 
     with {:ok, layers, others} <- Watermark.layers(params) do
-      reduce_entries(others, draw_operation(layers), strict?, client_dpr)
+      reduce_entries(others, draw_operation(layers), strict?, hints)
     end
   end
 
@@ -299,7 +312,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
     %Operations.Draw{layers: layers}
   end
 
-  defp reduce_entries(params, draw_operation, strict?, client_dpr) do
+  defp reduce_entries(params, draw_operation, strict?, hints) do
     initial =
       {:ok,
        %{
@@ -316,8 +329,11 @@ defmodule Image.Plug.Provider.Imgix.Options do
          appended: [],
          focal_point: %{x: nil, y: nil},
          trim_by_color?: false,
-         client_dpr: client_dpr,
+         hints: hints,
          hinted_dpr?: false,
+         width_hint: nil,
+         compressed?: false,
+         quality_given?: false,
          vary: [],
          fill: nil,
          fill_color: nil
@@ -353,6 +369,11 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp finalise({:ok, acc}) do
+    acc =
+      acc
+      |> compressed_quality()
+      |> apply_width_hint()
+
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Imgix, vary: acc.vary)
       |> Pipeline.put_output(acc.output)
@@ -960,23 +981,17 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  # `ch` names the client hints to read, in any case: `dpr` reads the `DPR`
-  # header, and a name imgix does not know is ignored, as on the live CDN.
-  # `width` and `save-data` are not implemented.
-  defp apply_entry("ch", value, acc, strict?) do
+  # `ch` names the client hints to read, in any case, and a name imgix does
+  # not know is ignored, as on the live CDN.
+  defp apply_entry("ch", value, acc, _strict?) do
     hints =
       value
       |> String.downcase()
       |> String.split(",")
       |> Enum.map(&String.trim/1)
+      |> Enum.uniq()
 
-    case Enum.find(hints, &(&1 in @unimplemented_hints)) do
-      hint when is_binary(hint) and strict? ->
-        {:error, unsupported("ch", "imgix `ch=#{hint}` is not supported")}
-
-      _other ->
-        {:ok, read_hints(acc, "dpr" in hints)}
-    end
+    {:ok, Enum.reduce(hints, acc, &read_hint/2)}
   end
 
   # `fit=facearea` crops to the face, and where no face is found it is
@@ -1032,7 +1047,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry("q", value, acc, _strict?) do
     with {:ok, quality} <- parse_pos_integer("q", value) do
       if quality in 1..100 do
-        {:ok, %{acc | output: %{acc.output | quality: quality}}}
+        {:ok, %{acc | quality_given?: true, output: %{acc.output | quality: quality}}}
       else
         {:error, invalid("q", value)}
       end
@@ -1302,19 +1317,108 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  # `ch=dpr` reads the `DPR` header, and the response varies on it whether
-  # or not the request had one (measured on the live CDN, 2026-12-13).
-  defp read_hints(acc, false) do
-    acc
-  end
+  # Each hint `ch` names makes the response vary on its header, whether or
+  # not the request had one, in the order `ch` names them (measured on the
+  # live CDN, 2026-12-13).
+  defp read_hint("dpr", acc) do
+    acc = vary_on(acc, "DPR")
 
-  defp read_hints(acc, true) do
-    acc = %{acc | vary: ["DPR"]}
-
-    case hinted_density(acc.client_dpr) do
+    case hinted_density(acc.hints.client_dpr) do
       nil -> acc
       dpr -> %{put_density(acc, dpr) | hinted_dpr?: true}
     end
+  end
+
+  defp read_hint("width", acc) do
+    %{vary_on(acc, "Width") | width_hint: hinted_width(acc.hints.client_width)}
+  end
+
+  # `Save-Data: on`, in lower case, is `auto=compress`, to the byte.
+  defp read_hint("save-data", acc) do
+    acc = vary_on(acc, "Save-Data")
+
+    if saving_data?(acc.hints.save_data) do
+      compress(acc)
+    else
+      acc
+    end
+  end
+
+  defp read_hint(_unknown, acc) do
+    acc
+  end
+
+  defp vary_on(acc, header) do
+    %{acc | vary: acc.vary ++ [header]}
+  end
+
+  defp saving_data?(value) when is_binary(value) do
+    String.trim(value) == "on"
+  end
+
+  defp saving_data?(_value) do
+    false
+  end
+
+  # A `Width` hint is a whole number, read as `w` is: `1` is the whole width
+  # and `0` is ignored here (the live CDN serves 1x1, as for `w=0`).
+  defp hinted_width(hint) when is_binary(hint) do
+    trimmed = String.trim(hint)
+
+    if Regex.match?(@whole_number, trimmed) do
+      hinted_side(parse_side("w", trimmed))
+    end
+  end
+
+  defp hinted_width(_hint) do
+    nil
+  end
+
+  defp hinted_side({:ok, side}) do
+    side
+  end
+
+  defp hinted_side({:error, _reason}) do
+    nil
+  end
+
+  defp compress(acc) do
+    output = %{acc.output | compression: :fast, compress_png: true}
+    %{acc | compressed?: true, output: output}
+  end
+
+  # `auto=compress` writes quality 45 unless `q` is given.
+  defp compressed_quality(%{compressed?: true, quality_given?: false} = acc) do
+    %{acc | output: %{acc.output | quality: @compressed_quality}}
+  end
+
+  defp compressed_quality(acc) do
+    acc
+  end
+
+  # The `Width` hint takes the place of `w`, and of no size at all, but not
+  # of `h` alone. It is the width in pixels, which `dpr` does not scale, so
+  # it is stored divided by the density.
+  defp apply_width_hint(%{width_hint: nil} = acc) do
+    acc
+  end
+
+  defp apply_width_hint(%{width_hint: hint, resize: resize} = acc) do
+    resize = ensure_resize(resize)
+
+    if is_nil(resize.width) and not is_nil(resize.height) do
+      acc
+    else
+      %{acc | resize: %{resize | width: unscaled_width(hint, resize.dpr)}}
+    end
+  end
+
+  defp unscaled_width(side, dpr) when is_number(side) do
+    side / dpr
+  end
+
+  defp unscaled_width(relative, _dpr) do
+    relative
   end
 
   defp put_density(acc, dpr) do
@@ -1372,7 +1476,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp apply_auto_part("compress", acc) do
-    {:ok, %{acc | output: %{acc.output | compression: :fast}}}
+    {:ok, compress(acc)}
   end
 
   # `auto=enhance` adds an Enhance operation (luminance equalisation +

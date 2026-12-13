@@ -251,13 +251,42 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       assert {:ok, %Pipeline{vary: []}} = Options.parse("w=100&dpr=2", client_dpr: "3")
     end
 
-    test "ch=width and ch=save-data are refused unless strict? is false" do
-      for value <- ["width", "Save-Data,DPR"] do
-        query = "w=100&ch=" <> value
+    # Measured on the live CDN, 2026-12-13.
+    test "ch=width takes a whole-number Width hint in place of w, not scaled by dpr" do
+      for {query, hint, width, dpr} <- [
+            {"w=100&ch=width", "300", 300.0, 1},
+            {"ch=width", "300", 300.0, 1},
+            {"w=0.5&ch=width", " 0300 ", 300.0, 1},
+            {"w=100&dpr=2&ch=width", "300", 150.0, 2},
+            {"w=100&ch=width", "1", {:relative, 1, :nearest}, 1},
+            {"w=100&ch=width", "300.7", 100, 1},
+            {"w=100&ch=width", "+300", 100, 1},
+            {"w=100&ch=width", "-5", 100, 1},
+            {"w=100&ch=width", "0", 100, 1},
+            {"w=100&ch=width", nil, 100, 1}
+          ] do
+        assert {:ok,
+                %Pipeline{
+                  operations: [%Operations.Resize{width: ^width, dpr: ^dpr}],
+                  vary: ["Width"]
+                }} = Options.parse(query, client_width: hint)
+      end
 
-        assert {:error, %Error{tag: :unsupported_option}} = Options.parse(query, client_dpr: "2")
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: nil, height: 100}]}} =
+               Options.parse("h=100&ch=width", client_width: "300")
+    end
 
-        assert {:ok, %Pipeline{}} = Options.parse(query, client_dpr: "2", strict?: false)
+    test "ch=save-data with Save-Data: on is auto=compress, and ch varies in its order" do
+      {:ok, compressed} = Options.parse("w=100&auto=compress")
+
+      assert {:ok, %Pipeline{output: output, vary: ["Save-Data", "DPR"]}} =
+               Options.parse("w=100&ch=Save-Data,DPR", save_data: "on")
+
+      assert output == compressed.output
+
+      for value <- ["ON", "1", nil] do
+        assert {:ok, %Pipeline{output: %Operations.Format{compress_png: false}}} =
+                 Options.parse("w=100&ch=save-data", save_data: value)
       end
     end
 
@@ -333,6 +362,15 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     test "auto=format,compress sets type and compression" do
       assert {:ok, %Pipeline{output: %Operations.Format{type: :auto, compression: :fast}}} =
                Options.parse("auto=format,compress")
+    end
+
+    # Measured on the live CDN, 2026-12-13.
+    test "auto=compress writes quality 45 unless q is given, and compresses a PNG" do
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 45, compress_png: true}}} =
+               Options.parse("auto=compress")
+
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 90, compress_png: true}}} =
+               Options.parse("auto=compress&q=90")
     end
 
     test "auto=enhance emits an Enhance operation" do
