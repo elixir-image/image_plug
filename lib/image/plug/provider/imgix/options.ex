@@ -143,13 +143,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
     "hv" => :both
   }
 
-  # imgix's `cs=<value>` accepts a small set of named colorspaces.
-  # Map them to the atoms `Image.to_colorspace/2` accepts.
+  # imgix's `cs=<value>`, as the live CDN reads it (measured 2026-12-13):
+  # `srgb`, `tinysrgb`, `strip` and `cmyk` all give sRGB, `cmyk` included.
+  # `adobergb1998` and `rgb` (Apple's Generic RGB) convert to a profile that
+  # neither libvips nor `image` ships, so they are refused. Any other value
+  # is ignored.
   @cs_to_target %{
     "srgb" => :srgb,
+    "tinysrgb" => :srgb,
     "strip" => :srgb,
-    "cmyk" => :cmyk,
-    "rgb" => :rgb
+    "cmyk" => :srgb
+  }
+
+  @unsupported_cs %{
+    "adobergb1998" => "Adobe RGB (1998)",
+    "rgb" => "Apple Generic RGB"
   }
 
   @unsupported_auto %{
@@ -596,6 +604,20 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  defp unsupported_cs(cs, acc) do
+    case Map.fetch(@unsupported_cs, cs) do
+      {:ok, profile} ->
+        {:error,
+         unsupported(
+           "cs",
+           "imgix cs=#{cs} converts to #{profile}, whose ICC profile neither libvips nor image ships"
+         )}
+
+      :error ->
+        {:ok, acc}
+    end
+  end
+
   defp unsupported(key, message) do
     Error.new(:unsupported_option, message, details: %{key: key})
   end
@@ -1000,21 +1022,15 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # Colorspace -------------------------------------------------------
 
   defp apply_entry("cs", value, acc, _strict?) do
-    case Map.fetch(@cs_to_target, value) do
+    cs = String.downcase(value)
+
+    case Map.fetch(@cs_to_target, cs) do
       {:ok, target} ->
         operation = %Operations.Colorspace{target: target}
         {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
-        {:error,
-         Error.new(
-           :unsupported_option,
-           "imgix `cs=#{value}` not implemented. " <>
-             "Custom-ICC profiles (Adobe RGB, ProPhoto, etc.) need an `Operations.IccTransform{}` " <>
-             "operation constructed programmatically with `profile: \"path/to/profile.icc\"` — " <>
-             "the parser does not synthesise these from URL strings.",
-           details: %{key: "cs", value: value}
-         )}
+        unsupported_cs(cs, acc)
     end
   end
 

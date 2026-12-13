@@ -509,9 +509,18 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                Options.parse("cs=srgb")
     end
 
-    test "cs=cmyk emits a Colorspace operation" do
-      assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :cmyk}]}} =
-               Options.parse("cs=cmyk")
+    # Measured on the live CDN, 2026-12-13: each gives the same sRGB pixels.
+    test "cs=tinysrgb, cs=cmyk and an upper-case value convert to sRGB as live" do
+      for cs <- ["tinysrgb", "cmyk", "SRGB", "TinySRGB"] do
+        assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :srgb}]}} =
+                 Options.parse("cs=" <> cs)
+      end
+    end
+
+    test "an unknown cs is ignored, as live" do
+      for cs <- ["bogus", "origin", ""] do
+        assert {:ok, %Pipeline{operations: []}} = Options.parse("cs=" <> cs)
+      end
     end
 
     test "cs=strip is treated as a sRGB conversion (drops embedded ICC profiles)" do
@@ -582,8 +591,10 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "unsupported / unknown" do
-    test "cs=adobergb1998 returns :unsupported_option (Adobe RGB needs ICC support)" do
-      assert {:error, %Error{tag: :unsupported_option}} = Options.parse("cs=adobergb1998")
+    test "cs=adobergb1998 and cs=rgb return :unsupported_option (no profile ships for them)" do
+      for cs <- ["adobergb1998", "rgb", "AdobeRGB1998"] do
+        assert {:error, %Error{tag: :unsupported_option}} = Options.parse("cs=" <> cs)
+      end
     end
 
     # Every parameter and alias of https://github.com/imgix/imgix-url-params

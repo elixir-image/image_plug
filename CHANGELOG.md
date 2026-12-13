@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `cs=tinysrgb` converts to sRGB, `cs=cmyk` gives sRGB rather than CMYK, `cs` is read in any case and an unknown value is ignored, as on the live CDN. `cs=rgb` is refused, as Apple's Generic RGB profile does not ship.
+
 * imgix `fm=gif` and Cloudinary `f_gif` encode a GIF, as the live CDNs do. imgix reads `fm` in any case and ignores an unknown value, and ImageKit ignores an `f-` it does not encode, `f-gif` among them, as theirs do.
 
 * A crop centred on a point given in pixels, such as Cloudinary `g_xy_center` with `x_` and `y_` and the point `g_face` falls back to, is placed exactly, where it could be a pixel off.
