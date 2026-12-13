@@ -54,7 +54,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 | Key (alias) | Status | Notes |
 |---|---|---|
 | `quality` (`q`) | ✅ | `1..100` or named (`high`, `medium-high`, `medium-low`, `low`). |
-| `format` (`f`) | ✅ | `auto`, `avif`, `webp`, `jpeg`, `baseline-jpeg`, `json`, plus `png` (we add this; Cloudflare emits PNG only via source-format pass-through). A JPEG is progressive from 22,500 pixels (150 × 150) and baseline below, as on Cloudflare; `baseline-jpeg` always baseline. |
+| `format` (`f`) | ✅ | `auto`, `avif`, `webp`, `jpeg`, `baseline-jpeg`, `json`. `avif` and `webp` are encoded only for a request whose `Accept` header names them, and are otherwise PNG when the image has an alpha band and JPEG when it has none, as on the live CDN; such responses carry `Vary: Accept`. `png` is an extension that always gives PNG: Cloudflare accepts it but treats it as no `format`, which gives a JPEG for an opaque image. A JPEG is progressive from 22,500 pixels (150 × 150) and baseline below, as on Cloudflare; `baseline-jpeg` always baseline. |
 | `metadata` | ✅ | `keep` preserves all EXIF; `none` strips everything; `copyright` (default) preserves copyright + orientation via `Image.minimize_metadata/2`. |
 | `anim` | ⚠️ | Parsed and stored on the IR; encoder does not yet act on it. Animated WebP and GIF sources are decoded and encoded as their first frame only. |
 | `compression` | ⚠️ | `fast` is parsed and stored; encoder does not yet wire it through to libvips' speed knobs. |
@@ -114,15 +114,15 @@ These are intentional choices where `image_plug` does something Cloudflare does 
 
 ### Format negotiation for `format=auto`
 
-Cloudflare picks AVIF → WebP → original-format based on the `Accept` header and the source's content-type. We do the same, gated by `Image.Plug.Capabilities.avif_write?/0` — if libvips lacks AVIF write support at boot, the AVIF tier is skipped and `format=avif` (whether requested explicitly or via `auto`) is served as WebP, with `x-image-plug-format-fallback: avif->webp` on the response. Cloudflare's edge always has AVIF; ours depends on the build. Document this loudly to users.
+Cloudflare picks AVIF, then WebP, from the `Accept` header, and otherwise PNG when the image has an alpha band and JPEG when it has none, whatever the source's format (measured on the live CDN, 2026-12-13). We do the same, gated by `Image.Plug.Capabilities.avif_write?/0` — if libvips lacks AVIF write support at boot, the AVIF tier is skipped and `format=avif` (whether requested explicitly or via `auto`) is served as WebP, with `x-image-plug-format-fallback: avif->webp` on the response. Cloudflare's edge always has AVIF; ours depends on the build. Document this loudly to users.
 
 ### The format when the URL names none
 
-As on Cloudflare, a `/cdn-cgi/image/` URL with no `format` keeps the source's format, whatever the `Accept` header names, and a hosted image (`/<account_hash>/<image-id>/<variant-or-options>`) is negotiated as with `format=auto`. The source's format is JPEG, PNG, WebP, AVIF or GIF. An SVG becomes a PNG, and a source that browsers do not all show, such as HEIC or TIFF, becomes a JPEG.
+As on Cloudflare, a `/cdn-cgi/image/` URL with no `format` is PNG when the image has an alpha band and JPEG when it has none, whatever the source's format and the `Accept` header: an opaque PNG source becomes a JPEG, and a WebP or GIF source with transparency a PNG. A hosted image (`/<account_hash>/<image-id>/<variant-or-options>`) is negotiated as with `format=auto`.
 
 ### Output format negotiation: `image/*` and `*/*` in `Accept`
 
-AVIF and WebP are chosen only when the `Accept` header names them. `image/*` and `*/*` choose neither, because browsers that cannot decode AVIF send them too (Safari before version 16 sends `image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5`). A type with a quality of 0 (`image/avif;q=0`) is refused and not chosen, as HTTP defines it; Cloudflare sends AVIF all the same. Any other quality is ignored, here and on Cloudflare. A request whose `Accept` header names neither gets the source's own format. The ETag, and the derivative-cache key, name the negotiated format, so a cache never serves one client's format to another.
+AVIF and WebP are chosen only when the `Accept` header names them. `image/*` and `*/*` choose neither, because browsers that cannot decode AVIF send them too (Safari before version 16 sends `image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5`). A type with a quality of 0 (`image/avif;q=0`) is refused and not chosen, as HTTP defines it; Cloudflare sends AVIF all the same. Any other quality is ignored, here and on Cloudflare. A request whose `Accept` header names neither gets a PNG or a JPEG, by the image's alpha band. The ETag, and the derivative-cache key, name the negotiated format, so a cache never serves one client's format to another.
 
 ### Repeated options
 

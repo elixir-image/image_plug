@@ -7,8 +7,6 @@ defmodule Image.PlugTest do
   @fixtures Path.expand("../../fixtures/images", __DIR__)
 
   @keeps_source [
-    {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/width=8/:file"},
-    {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/quality=50/:file"},
     {Image.Plug.Provider.Imgix, "/:file"},
     {Image.Plug.Provider.Imgix, "/:file?vsn=d"},
     {Image.Plug.Provider.Imgix, "/:file?w=8"},
@@ -241,6 +239,7 @@ defmodule Image.PlugTest do
 
       conn =
         conn(:get, "/cdn-cgi/image/width=200,fit=cover,format=webp/sample.jpg")
+        |> Plug.Conn.put_req_header("accept", "image/webp,*/*")
         |> Image.Plug.call(options)
 
       assert conn.status == 200
@@ -270,7 +269,7 @@ defmodule Image.PlugTest do
       options = build_options()
 
       for {path, content_type} <- [
-            {"/cdn-cgi/image/format=webp/sample.jpg", "image/webp"},
+            {"/cdn-cgi/image/format=jpeg/sample.jpg", "image/jpeg"},
             {"/cdn-cgi/image/format=png/sample.jpg", "image/png"},
             {"/cdn-cgi/image/format=auto/alpha.png", "image/png"},
             {"/cdn-cgi/image/onerror=redirect/alpha.png", "image/png"}
@@ -278,6 +277,7 @@ defmodule Image.PlugTest do
         conn =
           :get
           |> conn(path)
+          |> Plug.Conn.put_req_header("accept", "image/png,*/*")
           |> Image.Plug.call(options)
 
         assert conn.status == 200, path
@@ -765,7 +765,9 @@ defmodule Image.PlugTest do
 
       for {format, vary} <- [
             {"format=auto", ["Accept", "Origin"]},
-            {"format=webp", ["Origin"]},
+            # Cloudflare encodes a WebP only for a request that accepts it.
+            {"format=webp", ["Accept", "Origin"]},
+            {"format=jpeg", ["Origin"]},
             {"height=50", ["Origin"]}
           ] do
         conn =
@@ -911,9 +913,9 @@ defmodule Image.PlugTest do
         Image.write!(image, Path.join(tmp_dir, file))
       end
 
-      image
-      |> Image.flatten!()
-      |> Image.write!(Path.join(tmp_dir, "a.jpg"))
+      flat = Image.flatten!(image)
+      Image.write!(flat, Path.join(tmp_dir, "a.jpg"))
+      Image.write!(flat, Path.join(tmp_dir, "opaque.png"))
 
       :ok
     end
@@ -934,7 +936,7 @@ defmodule Image.PlugTest do
       assert conn.status == 200
       [content_type] = Plug.Conn.get_resp_header(conn, "content-type")
 
-      if content_type != "image/jpeg" and not String.contains?(path, "a.jpg") do
+      if content_type != "image/jpeg" and not String.contains?(path, ["a.jpg", "opaque"]) do
         decoded = Image.from_binary!(conn.resp_body)
         assert [_, _, _, 0] = Image.get_pixel!(decoded, 1, 1)
       end
@@ -970,6 +972,43 @@ defmodule Image.PlugTest do
           {accept, expected} <- [{"image/webp,*/*", "image/webp"}, {"*/*", source_type}] do
         path = String.replace(path, ":file", file)
         assert {path, content_type(provider, path, accept, tmp_dir)} == {path, expected}
+      end
+    end
+
+    # Measured on developers.cloudflare.com, 2026-12-13.
+    test "of a Cloudflare URL is PNG with an alpha band and JPEG without", %{tmp_dir: tmp_dir} do
+      cloudflare = Image.Plug.Provider.Cloudflare
+
+      for path <- ["/cdn-cgi/image/width=8/:file", "/cdn-cgi/image/quality=50/:file"],
+          {file, expected} <- [
+            {"a.jpg", "image/jpeg"},
+            {"opaque.png", "image/jpeg"},
+            {"a.png", "image/png"},
+            {"a.webp", "image/png"},
+            {"a.gif", "image/png"}
+          ],
+          accept <- ["image/avif,image/webp,*/*", "*/*"] do
+        path = String.replace(path, ":file", file)
+        assert {path, content_type(cloudflare, path, accept, tmp_dir)} == {path, expected}
+      end
+    end
+
+    test "of a Cloudflare AVIF or WebP the request does not accept is PNG or JPEG",
+         %{tmp_dir: tmp_dir} do
+      cloudflare = Image.Plug.Provider.Cloudflare
+
+      for {path, accept, expected} <- [
+            {"/cdn-cgi/image/format=webp/a.png", "*/*", "image/png"},
+            {"/cdn-cgi/image/format=webp/a.jpg", "*/*", "image/jpeg"},
+            {"/cdn-cgi/image/format=webp/a.jpg", "image/webp,*/*", "image/webp"},
+            {"/cdn-cgi/image/format=avif/a.jpg", "image/webp,*/*", "image/jpeg"},
+            {"/cdn-cgi/image/format=auto/opaque.png", "*/*", "image/jpeg"},
+            {"/cdn-cgi/image/format=auto/a.webp", "*/*", "image/png"},
+            {"/cdn-cgi/image/format=png/opaque.png", "*/*", "image/png"},
+            {"/cdn-cgi/image/format=jpeg/a.png", "image/webp,*/*", "image/jpeg"}
+          ] do
+        assert {path, accept, content_type(cloudflare, path, accept, tmp_dir)} ==
+                 {path, accept, expected}
       end
     end
 

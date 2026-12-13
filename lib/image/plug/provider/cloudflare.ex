@@ -88,12 +88,13 @@ defmodule Image.Plug.Provider.Cloudflare do
   end
 
   # With no `format`, Cloudflare negotiates the format of an image it
-  # hosts and keeps the source's format for any other.
+  # hosts. Any other is PNG when it has an alpha band and JPEG when it has
+  # none, whatever the source (measured on the live CDN, 2026-12-13).
   defp default_format(:hosted) do
     :auto
   end
 
   defp default_format(_shape) do
-    :source
+    :png_or_jpeg
   end
 end

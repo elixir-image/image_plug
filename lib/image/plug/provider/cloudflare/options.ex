@@ -143,7 +143,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   * `:default_format` — the output type when the string names no
     `format`. Defaults to `:auto`, as Cloudflare treats the images it
-    hosts and their variants. `/cdn-cgi/image/` URLs use `:source`.
+    hosts and their variants. `/cdn-cgi/image/` URLs use `:png_or_jpeg`.
 
   ### Returns
 
@@ -174,9 +174,15 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   # `format=jpeg`, and a JPEG of any other format option, is progressive
   # from 150 × 150 pixels on the live CDN (measured 2026-12-13);
-  # `format=baseline-jpeg` never is.
+  # `format=baseline-jpeg` never is. An AVIF or WebP the request's `Accept`
+  # header does not name, and `format=auto` when it names neither, is PNG
+  # when the image has an alpha band and JPEG when it has none.
   defp initial_output(default_format) do
-    %Operations.Format{type: default_format, progressive: {:above_pixels, 22_499}}
+    %Operations.Format{
+      type: default_format,
+      progressive: {:above_pixels, 22_499},
+      unaccepted: :png_or_jpeg
+    }
   end
 
   defp split_entries("") do

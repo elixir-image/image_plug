@@ -63,7 +63,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `q` | ✅ | 1..100. |
 | `fm=jpg` / `jpeg` / `pjpg` / `png` / `webp` / `avif` | ✅ | `pjpg` is a progressive JPEG. Any other JPEG is progressive when it has more than 16,384 pixels (128 × 128) and baseline otherwise, as on imgix. |
 | `fm=jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
-| `auto=format` | ✅ | Same Accept-driven negotiation as the Cloudflare provider. Without it or `fm`, the image keeps the source's format, whatever the `Accept` header names. |
+| `auto=format` | ✅ | AVIF, then WebP, when the `Accept` header names them, and otherwise the source's format. Without it or `fm`, the image keeps the source's format, whatever the `Accept` header names. |
 | `auto=compress` | ⚠️ | Sets `Format.compression = :fast` but the encoder doesn't yet wire it through to libvips' speed knobs. |
 | `auto=enhance` | ⚠️ | Maps to `Image.enhance/2`, a sensible-defaults stack of luminance equalisation + saturation boost + mild sharpen. Imgix's hosted version is ML-driven; output is visually similar but not byte-identical. |
 | `auto=redeye` | ❌ | Returns `:unsupported_option`. |

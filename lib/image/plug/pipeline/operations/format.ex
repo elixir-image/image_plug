@@ -3,13 +3,23 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   Output format / encoder configuration. Lives on the pipeline rather
   than in the operation list — there is exactly one per pipeline.
 
-  `:type` is the requested output format. Two types are settled when the
+  `:type` is the requested output format. Three types are settled when the
   image is encoded:
 
   * `:source` — the format of the source, whatever the client accepts.
 
   * `:auto` — AVIF or WebP when the request's `Accept` header names one,
-    and otherwise the format of the source.
+    and otherwise the format of the source, or `:unaccepted` when it is set.
+
+  * `:png_or_jpeg` — PNG when the image has an alpha band and JPEG when it
+    has none, whatever the source, as Cloudflare does.
+
+  `:unaccepted` is the type encoded when the request's `Accept` header does
+  not name the type asked for. `nil`, the default, encodes `:avif` and
+  `:webp` whatever the header says and lets `:auto` fall back to the format
+  of the source. A type, such as `:png_or_jpeg` for Cloudflare, is encoded
+  instead of an `:avif` or `:webp` the header does not name, and instead of
+  the source's format for `:auto`.
 
   Which one a URL that names no format gets is the provider's choice, as
   the CDNs differ in this. The encoder may substitute a fallback format and add a header noting the substitution
@@ -35,6 +45,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   @type type ::
           :auto
           | :source
+          | :png_or_jpeg
           | :avif
           | :webp
           | :jpeg
@@ -63,7 +74,8 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           lossy: nil | boolean(),
           progressive: nil | boolean() | {:above_pixels, pos_integer()},
           chroma_subsampling: chroma_subsampling(),
-          matte: String.t()
+          matte: String.t(),
+          unaccepted: nil | type()
         }
 
   defstruct type: :auto,
@@ -77,5 +89,6 @@ defmodule Image.Plug.Pipeline.Operations.Format do
             lossy: nil,
             progressive: nil,
             chroma_subsampling: nil,
-            matte: "white"
+            matte: "white",
+            unaccepted: nil
 end

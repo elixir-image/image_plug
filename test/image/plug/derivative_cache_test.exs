@@ -73,7 +73,8 @@ defmodule Image.Plug.DerivativeCacheTest do
 
     conn = conn(:get, path)
 
-    headers
+    # Cloudflare encodes a WebP only for a request that accepts it.
+    [{"accept", "image/webp,*/*"} | headers]
     |> Enum.reduce(conn, fn {name, value}, acc -> Plug.Conn.put_req_header(acc, name, value) end)
     |> Image.Plug.call(options)
   end
@@ -155,7 +156,7 @@ defmodule Image.Plug.DerivativeCacheTest do
     path = "/cdn-cgi/image/width=100,format=auto/sample.jpg"
 
     webp = call(path, context, [], [{"accept", "image/webp"}])
-    jpeg = call(path, context)
+    jpeg = call(path, context, [], [{"accept", "*/*"}])
 
     assert header(webp, "content-type") == "image/webp"
     assert header(jpeg, "content-type") == "image/jpeg"
@@ -164,7 +165,7 @@ defmodule Image.Plug.DerivativeCacheTest do
     assert header(call(path, context, [], [{"accept", "image/webp"}]), "content-type") ==
              "image/webp"
 
-    assert header(call(path, context), "content-type") == "image/jpeg"
+    assert header(call(path, context, [], [{"accept", "*/*"}]), "content-type") == "image/jpeg"
   end
 
   test "stores nothing for an error response", context do

@@ -105,7 +105,9 @@ defmodule Image.Plug.Integration.CompliantPropertiesTest do
   property "format=webp produces WebP magic bytes", %{base_url: base_url} do
     check all(width <- integer(50..400), max_runs: 25) do
       response =
-        fetch_image("/cdn-cgi/image/width=#{width},format=webp/portrait.jpg", base_url)
+        fetch_image("/cdn-cgi/image/width=#{width},format=webp/portrait.jpg", base_url, [
+          {"accept", "image/webp,*/*"}
+        ])
 
       assert response.status == 200
       assert response.headers["content-type"] == ["image/webp"]

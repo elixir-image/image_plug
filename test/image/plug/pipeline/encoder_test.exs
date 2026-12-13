@@ -231,6 +231,48 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     end
   end
 
+  describe "png_or_jpeg and unaccepted types" do
+    defp content_type(image, format, accept) do
+      case Encoder.encode(image, format, accept: accept, source_content_type: "image/webp") do
+        {:ok, _body, content_type} -> content_type
+        {:ok, _body, content_type, _headers} -> content_type
+      end
+    end
+
+    test ":png_or_jpeg is PNG with an alpha band and JPEG without, whatever the source" do
+      format = %Operations.Format{type: :png_or_jpeg}
+      opaque = Image.new!(8, 8, color: [200, 30, 30])
+      {:ok, translucent} = Image.add_alpha(opaque, 128)
+
+      assert content_type(opaque, format, "image/webp,*/*") == "image/jpeg"
+      assert content_type(translucent, format, "image/webp,*/*") == "image/png"
+    end
+
+    test "an AVIF or WebP the Accept header does not name is the :unaccepted type" do
+      opaque = Image.new!(8, 8, color: [200, 30, 30])
+
+      for {type, accept, expected} <- [
+            {:webp, "image/webp,*/*", "image/webp"},
+            {:webp, "*/*", "image/jpeg"},
+            {:webp, "image/webp;q=0,*/*", "image/jpeg"},
+            {:avif, "image/webp,*/*", "image/jpeg"},
+            {:auto, "*/*", "image/jpeg"},
+            {:auto, "image/webp,*/*", "image/webp"},
+            {:png, "*/*", "image/png"}
+          ] do
+        format = %Operations.Format{type: type, unaccepted: :png_or_jpeg}
+        assert {type, accept, content_type(opaque, format, accept)} == {type, accept, expected}
+      end
+    end
+
+    test "with no :unaccepted type, WebP and AVIF are encoded whatever Accept says" do
+      opaque = Image.new!(8, 8, color: [200, 30, 30])
+
+      assert content_type(opaque, %Operations.Format{type: :webp}, "*/*") == "image/webp"
+      assert content_type(opaque, %Operations.Format{type: :auto}, "*/*") == "image/webp"
+    end
+  end
+
   describe "the largest side a format takes" do
     @max_sides [webp: 16_383, jpeg: 65_500, baseline_jpeg: 65_500, gif: 65_535]
 

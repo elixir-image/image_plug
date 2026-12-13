@@ -145,13 +145,38 @@ defmodule Image.Plug.Pipeline.Encoder do
   def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: :auto} = format, encode_options) do
     accept = Keyword.get(encode_options, :accept)
     source_content_type = Keyword.get(encode_options, :source_content_type)
-    chosen = auto_format(accept, source_content_type)
-    candidates = [chosen, :webp, source_format(source_content_type)]
+    chosen = negotiated_type(format, accept, source_content_type)
+    candidates = auto_candidates(format, chosen, accept, source_content_type)
     type = Enum.find(candidates, chosen, &takes_sides?(&1, image))
 
     image
-    |> encode(%{format | type: type}, encode_options)
+    |> encode(%{format | type: type, unaccepted: nil}, encode_options)
     |> tag_fallback(chosen, type)
+  end
+
+  def encode(
+        %Vix.Vips.Image{} = image,
+        %Operations.Format{type: :png_or_jpeg} = format,
+        encode_options
+      ) do
+    type = png_or_jpeg(image)
+    encode(image, %{format | type: type}, encode_options)
+  end
+
+  # A type the `Accept` header does not name is replaced by `:unaccepted`.
+  def encode(
+        %Vix.Vips.Image{} = image,
+        %Operations.Format{type: type, unaccepted: unaccepted} = format,
+        encode_options
+      )
+      when type in [:avif, :webp] and not is_nil(unaccepted) do
+    accept = Keyword.get(encode_options, :accept)
+
+    if accepts?(accept, type) do
+      encode(image, %{format | unaccepted: nil}, encode_options)
+    else
+      encode(image, %{format | type: unaccepted, unaccepted: nil}, encode_options)
+    end
   end
 
   def encode(
@@ -253,6 +278,46 @@ defmodule Image.Plug.Pipeline.Encoder do
       Capabilities.avif_write?() and "image/avif" in accepted -> :avif
       "image/webp" in accepted -> :webp
       true -> source_format(source_content_type)
+    end
+  end
+
+  # What `:auto` encodes to: `auto_format/2`, with `:unaccepted` in place of
+  # the source's format when the header names neither AVIF nor WebP.
+  defp negotiated_type(%Operations.Format{unaccepted: nil}, accept, source_content_type) do
+    auto_format(accept, source_content_type)
+  end
+
+  defp negotiated_type(%Operations.Format{unaccepted: unaccepted}, accept, _source_content_type) do
+    cond do
+      Capabilities.avif_write?() and accepts?(accept, :avif) -> :avif
+      accepts?(accept, :webp) -> :webp
+      true -> unaccepted
+    end
+  end
+
+  # The types `:auto` may encode to, in order, when the image is too large for
+  # the one it chose. WebP is tried only where the header allows it.
+  defp auto_candidates(%Operations.Format{unaccepted: nil}, chosen, _accept, source_content_type) do
+    [chosen, :webp, source_format(source_content_type)]
+  end
+
+  defp auto_candidates(%Operations.Format{unaccepted: unaccepted}, chosen, accept, _source) do
+    if accepts?(accept, :webp) do
+      [chosen, :webp, unaccepted]
+    else
+      [chosen, unaccepted]
+    end
+  end
+
+  defp accepts?(accept, type) do
+    "image/#{type}" in accepted_types(accept || "")
+  end
+
+  defp png_or_jpeg(image) do
+    if Image.has_alpha?(image) do
+      :png
+    else
+      :jpeg
     end
   end
 
@@ -362,15 +427,24 @@ defmodule Image.Plug.Pipeline.Encoder do
   # The type an output is encoded to. `Image.Plug` puts it in the cache key,
   # so the key names the format of the body, or the one it fell back from.
   @doc false
-  def output_type(:auto, accept, source_content_type) do
-    auto_format(accept, source_content_type)
+  def output_type(%Operations.Format{type: :auto} = format, accept, source_content_type) do
+    negotiated_type(format, accept, source_content_type)
   end
 
-  def output_type(:source, _accept, source_content_type) do
+  def output_type(%Operations.Format{type: :source}, _accept, source_content_type) do
     source_format(source_content_type)
   end
 
-  def output_type(type, _accept, _source_content_type) do
+  def output_type(%Operations.Format{type: type, unaccepted: unaccepted}, accept, _source)
+      when type in [:avif, :webp] and not is_nil(unaccepted) do
+    if accepts?(accept, type) do
+      type
+    else
+      unaccepted
+    end
+  end
+
+  def output_type(%Operations.Format{type: type}, _accept, _source_content_type) do
     type
   end
 

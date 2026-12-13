@@ -44,7 +44,10 @@ defmodule Image.Plug.Integration.EndToEndTest do
     test "format=avif on builds without AVIF write returns WebP + fallback header",
          %{base_url: base_url} do
       {:ok, response} =
-        request("/cdn-cgi/image/width=200,format=avif/portrait.jpg", base_url: base_url)
+        request("/cdn-cgi/image/width=200,format=avif/portrait.jpg",
+          base_url: base_url,
+          headers: [{"accept", "image/avif,image/webp,*/*"}]
+        )
 
       if Image.Plug.Capabilities.avif_write?() do
         # libvips supports AVIF: response is AVIF.

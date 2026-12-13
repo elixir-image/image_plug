@@ -768,7 +768,7 @@ defmodule Image.Plug do
   # across negotiated outputs. The encoder makes the same choice with
   # the same function, so the key always matches the body.
   defp chosen_format(%Pipeline{output: output}, accept, meta) do
-    Pipeline.Encoder.output_type(output.type, accept, Map.get(meta, :content_type))
+    Pipeline.Encoder.output_type(output, accept, Map.get(meta, :content_type))
   end
 
   defp normalise_encode({:ok, body, content_type}) do
