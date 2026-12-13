@@ -853,7 +853,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # ---------- Rounded ----------
 
   defp apply_operation(%Operations.Rounded{radius: radius} = rounded, image, _options) do
-    with {:ok, image} <- cut_to_square(rounded, image) do
+    with {:ok, image} <- cut_to_request(rounded, image),
+         {:ok, image} <- cut_to_square(rounded, image) do
       case cut_corners(image, radius) do
         {:ok, _} = success -> success
         {:error, reason} -> {:error, operation_error("rounded", reason)}
@@ -1134,12 +1135,45 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Rounded helpers ----------
 
-  defp cut_to_square(%Operations.Rounded{circle: true, radius: radius}, image) do
-    side = min(Image.width(image), Image.height(image))
+  defp cut_to_request(%Operations.Rounded{cut: %{border: border, sides: sides}}, image)
+       when border > 0 do
+    {width, height, _bands} = Image.shape(image)
+    {cut_width, cut_height} = requested_size(sides, width, height, 2 * border)
 
-    # `:max` is more than any number.
-    if radius > side / 2 do
-      compass_crop(image, :center, side, side)
+    if cut_width == width and cut_height == height do
+      {:ok, image}
+    else
+      Image.crop(image, 0, 0, max(cut_width, 1), max(cut_height, 1))
+    end
+  end
+
+  defp cut_to_request(_rounded, image) do
+    {:ok, image}
+  end
+
+  # The other side is divided by the ratio of the sizes in floating point
+  # and rounded down, as ImageKit does, so 310 / (310 / 300) is 299
+  # (measured on the live CDN, 2026-12-13).
+  defp requested_size(:width, width, height, borders) do
+    {width - borders, trunc(height / (width / (width - borders)))}
+  end
+
+  defp requested_size(:height, width, height, borders) do
+    {trunc(width / (height / (height - borders))), height - borders}
+  end
+
+  defp requested_size(:both, width, height, borders) do
+    {width - borders, height - borders}
+  end
+
+  defp cut_to_square(%Operations.Rounded{circle: true, radius: radius}, image) do
+    {width, height, _bands} = Image.shape(image)
+    side = min(width, height)
+
+    # `:max` is more than any number. ImageKit centres the square rounding
+    # down (measured on the live CDN, 2026-12-13).
+    if radius > max(width, height) / 2 do
+      Image.crop(image, div(width - side, 2), div(height - side, 2), side, side)
     else
       {:ok, image}
     end

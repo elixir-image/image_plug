@@ -82,6 +82,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* ImageKit `r-` cuts the square for a circle only past half the longer side, centred rounding down, and with `b-` cuts the bordered image back to the size asked for from its top-left corner, as the live CDN does. `Operations.Rounded` gains `:cut`.
+
 * ImageKit `bg-` and `b-` read colours as the live CDN does: the opacity of `RRGGBBnn` as far as `nn` are digits, names in lower case only, and anything after six hex digits ignored. A colour that cannot be read leaves `bg-` out and draws `b-` black, and a `b-` that cannot be read is left out, where both were refused.
 
 * Cloudinary JPEGs sample their colour as the source JPEG does, and whole from any other source, as the live CDN does; `q_` takes a `:444`, `:420`, `:422` or `:440` chroma and refuses an unknown `q_auto` level. `Operations.Format` gains `chroma_subsampling: :source`.

@@ -312,6 +312,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     pipeline =
       stages
       |> Enum.map(&translucent_fills(grey_fills(pad_background(order_rotation(&1)))))
+      |> Enum.map(&bordered_rounding/1)
       |> Enum.map(&grouped/1)
       |> Enum.filter(&match?([_ | _], &1))
       |> Enum.intersperse([%Operations.Stage{}])
@@ -382,6 +383,40 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # quarter, the grey of the padding is divided by its opacity too. `r-`
   # lays it behind any image, after the border (measured on the live CDN,
   # 2026-12-13).
+  # With `b-`, `r-` cuts the bordered image back to the size the URL asked
+  # for, from its top-left corner (measured on the live CDN, 2026-12-13).
+  defp bordered_rounding(acc) do
+    border = find_one(acc.appended, Operations.Border)
+    sides = requested_sides(acc.resize)
+
+    if is_nil(border) or is_nil(sides) do
+      acc
+    else
+      cut = %{border: border.top, sides: sides}
+
+      appended =
+        Enum.map(acc.appended, fn
+          %Operations.Rounded{} = rounded -> %{rounded | cut: cut}
+          operation -> operation
+        end)
+
+      %{acc | appended: appended}
+    end
+  end
+
+  defp requested_sides(%Operations.Resize{width: width, height: height}) do
+    cond do
+      is_nil(width) and is_nil(height) -> nil
+      is_nil(height) -> :width
+      is_nil(width) -> :height
+      true -> :both
+    end
+  end
+
+  defp requested_sides(nil) do
+    nil
+  end
+
   defp translucent_fills(acc) do
     rounded? = not is_nil(find_one(acc.appended, Operations.Rounded))
     tilted? = tilted?(find_one(acc.appended, Operations.Rotate))

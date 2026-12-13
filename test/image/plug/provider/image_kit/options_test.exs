@@ -946,6 +946,24 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       assert {:ok, %Pipeline{operations: []}} = Options.parse("r-0")
     end
 
+    # Measured on the live CDN, 2026-12-13.
+    test "with b-, r- cuts the image back to the sides the URL set" do
+      for {options, cut} <- [
+            {"w-300,b-10_red,r-40", %{border: 10, sides: :width}},
+            {"h-100,b-10_red,r-40", %{border: 10, sides: :height}},
+            {"w-300,h-100,b-5_red,r-max", %{border: 5, sides: :both}},
+            {"b-10_red,r-40", nil},
+            {"w-300,r-40", nil},
+            {"w-300,b-10_red:r-40", nil}
+          ] do
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
+
+        assert %Operations.Rounded{cut: ^cut} =
+                 Enum.find(operations, &is_struct(&1, Operations.Rounded)),
+               options
+      end
+    end
+
     test "other values are refused" do
       for options <- ["fl-x", "fl-", "r-abc", "r--1", "o-101", "o--1", "o-x"] do
         assert {^options, {:error, %Error{tag: :invalid_option}}} =

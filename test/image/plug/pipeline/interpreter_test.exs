@@ -2742,13 +2742,54 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       end
     end
 
-    # Measured on ImageKit (2026-12-12): `w-100,h-60` with each radius.
-    test ":circle cuts the square out once the radius is past half the shorter side" do
-      for {radius, shape} <- [{20, {100, 60, 4}}, {30, {100, 60, 4}}, {31, {60, 60, 4}}] do
+    # Measured on ImageKit (2026-12-13): `w-100,h-60` with each radius.
+    test ":circle cuts the square out once the radius is past half the longer side" do
+      for {radius, shape} <- [
+            {20, {100, 60, 4}},
+            {31, {100, 60, 4}},
+            {50, {100, 60, 4}},
+            {51, {60, 60, 4}}
+          ] do
         assert {radius, circle(radius)} == {radius, shape}
       end
 
       assert circle(:max) == {60, 60, 4}
+    end
+
+    # ImageKit keeps the square at the centre rounded down, and cuts a
+    # bordered image back to the size the URL asked for from the top left
+    # (measured on the live CDN, 2026-12-13).
+    test ":circle centres the square rounding down" do
+      image = Image.new!(100, 61, color: [0, 0, 255])
+      {:ok, image} = Image.Draw.rect(image, 0, 0, 21, 61, color: [255, 0, 0])
+      operation = %Operations.Rounded{radius: :max, circle: true}
+      {:ok, cut} = Interpreter.execute(Pipeline.append(Pipeline.new(), operation), image)
+
+      # The square starts at x = 19 rather than 20, so it keeps two columns of
+      # the red band.
+      assert Image.shape(cut) == {61, 61, 4}
+      assert [255, 0, 0] == Enum.take(Image.get_pixel!(cut, 1, 30), 3)
+    end
+
+    test ":cut cuts a bordered image back to the size asked for, from the top left" do
+      for {sides, border, {width, height}, expected} <- [
+            {:width, 10, {320, 81}, {300, 75, 4}},
+            {:width, 5, {310, 310}, {300, 299, 4}},
+            {:height, 10, {511, 120}, {425, 100, 4}},
+            {:both, 10, {320, 120}, {300, 100, 4}},
+            {:width, 0, {300, 61}, {300, 61, 4}}
+          ] do
+        operation = %Operations.Rounded{
+          radius: 1,
+          circle: true,
+          cut: %{border: border, sides: sides}
+        }
+
+        image = Image.new!(width, height, color: [0, 0, 255])
+        {:ok, cut} = Interpreter.execute(Pipeline.append(Pipeline.new(), operation), image)
+
+        assert {sides, border, Image.shape(cut)} == {sides, border, expected}
+      end
     end
 
     defp circle(radius) do
