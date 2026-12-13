@@ -53,14 +53,14 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `c-at_least` | ✅ | Maps to `Resize{fit: :outside}`: scaled, keeping the aspect ratio, to the smallest size that covers the requested one; nothing is cropped. |
 | `c-at_max_enlarge` | ⚠️ | Approximated as `:contain`; the upscaling-when-smaller behaviour is not implemented. |
 | `cm-extract` | ✅ | Maps to `Resize{fit: :extract}`: the requested size is cut out of the original without resizing, placed by `fo-`, `x`/`y` or `xc`/`yc`; a dimension not given is the image's own. Where ImageKit fails a box that runs past the image, image_plug clamps it to the image. |
-| `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad_extract}`: never scaled; the canvas is the box, with a centred section cut where the image is larger and padding where it is smaller. Matches live ImageKit. |
-| `cm-pad_resize` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `cm-pad_extract` | ✅ | Maps to `Resize{fit: :pad_extract}`: never scaled; the canvas is the box, with a section cut where the image is larger, placed by `fo-`, `x`/`y` or `xc`/`yc`, and padding where it is smaller. A section that runs past an edge is cut short and padded. With one side given it is an ordinary resize. Matches live ImageKit pixel for pixel, but that ImageKit returns the original when `x` or `y` is outside the image. |
+| `cm-pad_resize` | ✅ | Maps to `Resize{fit: :pad}`. `fo-` says which edges of the box the image is against, and `x`/`y` and `xc`/`yc` do nothing, as on ImageKit. |
 | `c-` and `cm-` together | ✅ | The crop mode (`cm-`) applies and the crop strategy (`c-`) is ignored, whichever comes first, as on ImageKit. |
 | `c-` with a crop mode, `cm-` with a crop strategy | ✅ | Refused as an invalid option. ImageKit reads crop strategies only under `c-` and crop modes only under `cm-`, and ignores them elsewhere. |
 | `fo-<position>` | ✅ | `top`, `bottom`, `left`, `right`, `top_left`, etc. → compass gravities. |
 | `fo-face` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `fo-auto` | ⚠️ | Maps to libvips' `:entropy` crop; ImageKit's content-aware crop is approximated. |
-| `x-<n>` + `y-<n>` / `xc-<n>` + `yc-<n>` | ✅ | `x`/`y` place the crop's top-left corner and `xc`/`yc` its centre: in the pixels of the resized image with `c-maintain_ratio`, and of the original with `cm-extract`, as ImageKit does. They take precedence over a `fo-` position. As an extension, decimal `x`/`y` in 0..1 place the crop by the fraction of the slack. |
+| `x-<n>` + `y-<n>` / `xc-<n>` + `yc-<n>` | ✅ | `x`/`y` place the crop's top-left corner and `xc`/`yc` its centre: in the pixels of the resized image with `c-maintain_ratio`, and of the original with `cm-extract`, as ImageKit does. One without the other counts the other as 0, and they take precedence over a `fo-` position. As an extension, decimal `x`/`y` in 0..1 place the crop by the fraction of the slack. |
 | `fo-custom` | ⚠️ | A centred crop: ImageKit would use a focus area stored with the asset, which image_plug has not. |
 
 ### Format / output
@@ -98,7 +98,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | Key | Status | Notes |
 | --- | --- | --- |
 | `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. Within a stage the image is rotated before it is resized, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
-| `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border in the colours of `bg-`, added around the image before its effects, which change it too, and not scaled by `dpr-`, as on the live CDN. A translucent colour keeps its opacity. Other colour forms are refused; ImageKit draws them black. Per-side border not supported in ImageKit's grammar. |
+| `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border in the colours of `bg-`, added around the image before its effects, which change it too, and not scaled by `dpr-`, as on the live CDN. With it, `cm-pad_resize` and `cm-pad_extract` do not pad, as on the live CDN. A translucent colour keeps its opacity. Other colour forms are refused; ImageKit draws them black. Per-side border not supported in ImageKit's grammar. |
 | `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
 | `r-<n>` / `r-max` (rounded corners) | ✅ | The corners are transparent, or the colour of `bg-`. A radius over half the shorter side, and `r-max`, cut the image to the square at its centre and make a circle of it, as on the live CDN. With `b-` as well, ImageKit scales the bordered image back to the size before the border and we do not. |
 | `fl-h` / `fl-v` / `fl-h_v` (flip) | ✅ | Flips the image before it is rotated and resized, as on the live CDN. |

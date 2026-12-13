@@ -47,7 +47,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | --- | --- | --- |
 | `w_<n>` | ✅ | Pixels, or with a decimal point a fraction of the image as the stage receives it: `w_0.5` is half the width and `w_1.0` all of it. Two decimals count and the size is rounded down, as on the live CDN. When `h_` is not given it takes the same fraction; a whole `h_` beside a relative `w_` is a multiple of the height. |
 | `h_<n>` | ✅ | As `w_`, relative to the height. |
-| `dpr_<n>` | ⚠️ | Any positive number, such as `1.5` or `2.0`, with the size rounded to whole pixels. We cap it at 3, which Cloudinary does not; `dpr_auto` is not supported. |
+| `dpr_<n>` | ⚠️ | Any positive number, such as `1.5` or `2.0`, with the size rounded to whole pixels. With relative sides and both of them given, `c_fit` is a pixel larger on the live CDN in places. We cap it at 3, which Cloudinary does not; `dpr_auto` is not supported. |
 | `c_scale` | ✅ | Maps to `Resize{fit: :squeeze}` (force exact dims). It is also the default when no `c_` is given. |
 | `c_fit` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `c_limit` | ✅ | Maps to `Resize{fit: :scale_down}`. |
@@ -56,13 +56,14 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `c_lfill` | ✅ | Maps to `Resize{fit: :crop}`: fills the box but never enlarges, so an image smaller than the box is returned at its size. |
 | `c_crop` | ✅ | Maps to `Resize{fit: :extract}`: the region is cut out of the original without resizing. With no gravity or `g_north_west`, `x_`/`y_` are its top-left corner, in pixels or as decimals relative to the image (a missing one is 0); `g_xy_center` centres it on them. `x_`/`y_` offsets from another compass gravity are not applied. |
 | `c_thumb` | ✅ | Maps to `Resize{fit: :cover}` (face-aware thumbnail when combined with `g_face`). |
-| `c_pad` | ✅ | Maps to `Resize{fit: :pad}`. |
+| `c_pad` | ✅ | Maps to `Resize{fit: :pad}`. A spare pixel of padding goes to the top or left, as on the live CDN. |
 | `c_fill_pad` | ⚠️ | Pads the whole image, as `c_pad` does. Cloudinary first crops away what it finds of little interest, so that there is less to pad. It needs `g_auto`, or is a 400, as on the live CDN. |
 | `c_lpad` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it. Matches live Cloudinary. |
 | `c_mpad` | ✅ | Maps to `Resize{fit: :pad_unscaled}`: never scaled, padded to the box, with the canvas grown where the image is larger. Matches live Cloudinary. |
 | `c_auto` / `c_auto_pad` | ❌ | Content-aware resizing is not implemented. Returns `:invalid_option`. |
 | `c_imagga_crop` / `c_imagga_scale` | ⚠️ | Approximated as `:cover` / `:squeeze`; the AI-driven crop selection is not implemented. |
-| `g_<position>` | ✅ | `north`, `south`, `east`, `west`, `north_east`, etc. → compass gravities. |
+| `g_<position>` | ✅ | `north`, `south`, `east`, `west`, `north_east`, etc. → compass gravities. With `c_pad`, `c_lpad` and `c_mpad` they say which edges of the box the image is against. |
+| `x_<n>` + `y_<n>` with padding | ✅ | Move the image in from the edges `g_` names, or right and down where it is centred. They may be negative, are not scaled by `dpr_`, and are relative to the image when the sides are. An image moved past an edge is clipped. Without relative sides, a decimal is an `:invalid_option`, where Cloudinary fails on the size. |
 | A gravity that chooses what to keep | ✅ | With a size, `g_auto`, `g_face` and `g_xy_center` need `c_crop`, `c_fill`, `c_lfill`, `c_thumb` or `c_fill_pad`. With another mode, or none, they are a 400, as on the live CDN. |
 | `g_face` / `g_faces` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
 | `g_auto` / `g_auto:subject` / `g_auto:classic` | ⚠️ | All map to libvips' `:entropy` crop; the content-aware variants are approximated. |

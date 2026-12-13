@@ -168,6 +168,69 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
+    test "a relative side is rounded to the nearest pixel when dpr_ scales it" do
+      for {options, rounding} <- [
+            {"w_0.33,h_0.77", :down},
+            {"w_0.33,h_0.77,dpr_1.0", :nearest},
+            {"w_0.33,h_0.77,dpr_2.0", :nearest},
+            {"w_0.33,h_0.77/dpr_2.0", :nearest}
+          ] do
+        assert {:ok, %Pipeline{ops: [resize | _]}} = Options.parse(options)
+
+        assert {options, resize.width, resize.height} ==
+                 {options, {:relative, 0.33, rounding}, {:relative, 0.77, rounding}}
+      end
+    end
+
+    test "g_, x_ and y_ place the image in the padding" do
+      for mode <- ["c_pad", "c_lpad", "c_mpad", "c_fill_pad,g_auto"],
+          {options, pad_x, pad_y} <- [
+            {"", {:center_up, 0}, {:center_up, 0}},
+            {",x_7,y_-5", {:center_up, 7}, {:center_up, -5}}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+                 Options.parse("w_300,h_273,#{mode}#{options}")
+
+        assert {options, resize.pad_x, resize.pad_y} == {options, pad_x, pad_y}
+      end
+
+      for {options, pad_x, pad_y} <- [
+            {"g_north", {:center_up, 0}, {:start, 0}},
+            {"g_north,y_20,dpr_2.0", {:center_up, 0}, {:start, 20}},
+            {"g_south_east,x_5,y_3", {:end, 5}, {:end, 3}},
+            {"g_west,y_3", {:start, 0}, {:center_up, 3}},
+            {"g_center", {:center_up, 0}, {:center_up, 0}}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+                 Options.parse("c_pad,w_300,h_273," <> options)
+
+        assert {options, resize.pad_x, resize.pad_y} == {options, pad_x, pad_y}
+      end
+    end
+
+    test "x_ and y_ in the padding are relative when the sides are" do
+      for {options, pad_x} <- [
+            {"w_0.5,x_0.1", {:center_up, {:relative, 0.1}}},
+            {"w_0.5,g_east,x_-0.1", {:end, {:relative, -0.1}}},
+            {"w_0.5,x_30", {:center_up, {:relative, 30}}}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{pad_x: ^pad_x}]}} =
+                 Options.parse("c_pad," <> options)
+      end
+
+      for options <- ["w_300,x_0.1", "w_300,y_0.1", "w_300,x_+5", "w_300,x_20p", "w_300,x_"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("c_pad," <> options)
+      end
+    end
+
+    test "a negative x_ or y_, or a relative one above 1, is for padding alone" do
+      for mode <- ["c_crop", "c_fill,g_xy_center"],
+          offset <- ["x_-5,y_5", "x_5,y_-5", "x_1.5,y_0.5", "x_0.5,y_-0.5"] do
+        assert {:error, %Error{tag: :invalid_option}} =
+                 Options.parse("w_100,h_100,#{mode},#{offset}")
+      end
+    end
+
     test "c_crop x_/y_ with a decimal point are relative to the image" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: gravity}]}} =
                Options.parse("w_0.5,h_0.5,c_crop,x_0.1")

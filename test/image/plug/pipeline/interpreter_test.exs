@@ -1003,7 +1003,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {"w-1200,h-1000", {1200, 1000}, {600, 600}},
             {"w-1200,h-300", {1200, 300}, {600, 300}},
             {"w-300,h-1000", {300, 1000}, {300, 600}},
-            {"w-300,h-200", {300, 200}, {300, 200}}
+            {"w-300,h-200", {300, 200}, {300, 200}},
+            {"w-700,x-10", {700, 700}, {700, 700}},
+            {"h-300,fo-left", {300, 300}, {300, 300}}
           ] do
         assert padded_size(image_kit, box <> ",cm-pad_extract", {600, 600}) == {canvas, content}
       end
@@ -1019,6 +1021,160 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {"w_400,h_1000", {864, 1000}}
           ] do
         assert padded_size(cloudinary, box <> ",c_mpad", {864, 576}) == {canvas, {864, 576}}
+      end
+    end
+
+    # The red padding in whole rows and columns: top, bottom, left and right.
+    defp padding(provider, options, {width, height}) do
+      {:ok, parsed} = provider.parse(options)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(parsed)
+      {:ok, image} = Interpreter.execute(pipeline, Image.new!(width, height, color: :green))
+      {canvas_width, canvas_height, _bands} = Image.shape(image)
+
+      case Image.find_trim(image, background: [255, 0, 0], threshold: 40) do
+        {:ok, {left, top, content_width, content_height}} ->
+          {top, canvas_height - top - content_height, left, canvas_width - left - content_width}
+
+        {:error, _nothing_to_trim} ->
+          {0, 0, 0, 0}
+      end
+    end
+
+    # Measured on live Cloudinary with its sample.jpg (864x576), 2026-12-12.
+    test "Cloudinary g_, x_ and y_ place the image in the padding, and clip it there" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+
+      for {options, expected} <- [
+            {"c_pad,w_300,h_273", {37, 36, 0, 0}},
+            {"c_pad,w_223,h_100", {0, 0, 37, 36}},
+            {"c_pad,w_300,h_273,g_north", {0, 73, 0, 0}},
+            {"c_pad,w_300,h_273,g_south_east", {73, 0, 0, 0}},
+            {"c_pad,w_223,h_100,g_south_east", {0, 0, 73, 0}},
+            {"c_pad,w_300,h_273,x_7,y_5", {42, 31, 7, 0}},
+            {"c_pad,w_300,h_273,g_center,x_-7,y_-5", {32, 41, 0, 7}},
+            {"c_pad,w_300,h_273,g_north,y_-20", {0, 93, 0, 0}},
+            {"c_pad,w_300,h_273,g_south,y_-30", {103, 0, 0, 0}},
+            {"c_pad,w_300,h_273,g_north,y_10,dpr_2.0", {10, 136, 0, 0}},
+            {"c_pad,w_300,g_north,y_20", {20, 0, 0, 0}},
+            {"c_pad,w_0.5,h_0.9,x_0.1,y_0.1", {173, 57, 86, 0}},
+            {"c_lpad,w_1001,h_701,g_north_west,x_15,y_10", {10, 115, 15, 122}},
+            {"c_mpad,w_500,h_701,g_south_east,x_15,y_10", {115, 10, 0, 15}},
+            {"c_mpad,w_300,h_273,x_15,y_10", {10, 0, 15, 0}}
+          ] do
+        actual = padding(cloudinary, options <> ",b_rgb:ff0000", {864, 576})
+        assert {options, actual} == {options, expected}
+      end
+    end
+
+    test "a fit that keeps the whole image does not crop by its gravity" do
+      for fit <- [:pad, :pad_scale_down, :pad_unscaled, :pad_extend],
+          gravity <- [:face, :auto, :north, {:pixel, 5, 5}, {:crop_offset, 900, 900}] do
+        resize = %Ops.Resize{width: 300, height: 273, fit: fit}
+        image = Image.open!(@portrait)
+
+        assert {:ok, centred} = Interpreter.execute(%Pipeline{ops: [resize]}, image)
+
+        assert {:ok, placed} =
+                 Interpreter.execute(%Pipeline{ops: [%{resize | gravity: gravity}]}, image)
+
+        assert Image.shape(placed) == Image.shape(centred)
+        assert {:ok, +0.0, _difference} = Image.compare(placed, centred, metric: :ae)
+      end
+    end
+
+    test "an image moved out of its box leaves the padding alone" do
+      cloudinary = Image.Plug.Provider.Cloudinary.Options
+
+      for offset <- ["g_north,y_300", "y_-999999999", "x_999999999,y_999999999"] do
+        {:ok, pipeline} = cloudinary.parse("c_pad,w_300,h_273,b_rgb:ff0000," <> offset)
+        {:ok, image} = Interpreter.execute(pipeline, Image.new!(864, 576, color: :green))
+
+        assert {300, 273, 3} = Image.shape(image)
+        assert Image.average!(image) == [255, 0, 0]
+      end
+    end
+
+    # Measured on live ImageKit with medium_cafe_B1iTdD0C.jpg (600x600),
+    # 2026-12-12.
+    test "ImageKit fo- places the image in the padding of cm-pad_resize" do
+      image_kit = Image.Plug.Provider.ImageKit.Options
+
+      for {options, expected} <- [
+            {"w-100,h-223", {61, 62, 0, 0}},
+            {"w-223,h-100", {0, 0, 61, 62}},
+            {"w-100,h-223,fo-top", {0, 123, 0, 0}},
+            {"w-100,h-223,fo-bottom_left", {123, 0, 0, 0}},
+            {"w-100,h-223,fo-left", {61, 62, 0, 0}},
+            {"w-223,h-100,fo-left,x-10", {0, 0, 0, 123}},
+            {"w-223,h-100,fo-right,dpr-2", {0, 0, 246, 0}}
+          ] do
+        actual = padding(image_kit, options <> ",cm-pad_resize,bg-FF0000", {600, 600})
+        assert {options, actual} == {options, expected}
+      end
+    end
+
+    test "ImageKit cm-pad_extract cuts where it is told to, and short at an edge" do
+      image_kit = Image.Plug.Provider.ImageKit.Options
+
+      for {options, expected} <- [
+            {"w-700,h-673", {36, 37, 50, 50}},
+            {"w-700,h-673,fo-left", {36, 37, 50, 50}},
+            {"w-700,h-673,x-10,y-5", {39, 39, 55, 55}},
+            {"w-673,h-400,x-10", {0, 0, 41, 42}},
+            {"w-673,h-400,x-300,y-400", {100, 100, 186, 187}},
+            {"w-400,h-300,xc-550,yc-300", {0, 0, 75, 75}},
+            {"w-400,h-300,xc-500", {0, 0, 50, 50}},
+            {"w-400,h-300,x-580,y-580", {140, 140, 190, 190}}
+          ] do
+        actual = padding(image_kit, options <> ",cm-pad_extract,bg-FF0000", {600, 600})
+        assert {options, actual} == {options, expected}
+      end
+    end
+
+    test "ImageKit fo- and x-/y- choose the section that cm-pad_extract cuts" do
+      image =
+        Image.new!(600, 600, color: :green) |> Image.Draw.rect!(0, 0, 300, 600, color: :blue)
+
+      for {options, color} <- [
+            {"fo-left", [0, 0, 255]},
+            {"fo-right", [0, 128, 0]},
+            {"x-0", [0, 0, 255]},
+            {"x-300,y-0", [0, 128, 0]},
+            {"xc-150,yc-300", [0, 0, 255]}
+          ] do
+        {:ok, pipeline} =
+          Image.Plug.Provider.ImageKit.Options.parse("w-300,h-700,cm-pad_extract," <> options)
+
+        {:ok, cut} = Interpreter.execute(pipeline, image)
+        assert {options, Image.get_pixel!(cut, 150, 350)} == {options, color}
+      end
+    end
+
+    # Measured on live imgix: kingfisher.jpg (4136x2757) and bluehat.jpg
+    # (3621x3076), 2026-12-12.
+    test "imgix rounds a padded image up, with a spare row above and a spare column right" do
+      imgix = Image.Plug.Provider.Imgix.Options
+      kingfisher = {4136, 2757}
+
+      for {options, source, expected} <- [
+            {"w=300&h=291", kingfisher, {46, 45, 0, 0}},
+            {"w=302&h=290", kingfisher, {44, 44, 0, 0}},
+            {"w=220&h=100", kingfisher, {0, 0, 34, 35}},
+            {"w=221&h=100", kingfisher, {0, 0, 35, 35}},
+            {"w=301&h=290&crop=top", kingfisher, {45, 44, 0, 0}},
+            {"w=223&h=100", {3621, 3076}, {0, 0, 52, 53}}
+          ] do
+        actual = padding(imgix, options <> "&fit=fillmax&bg=FF0000", source)
+        assert {options, actual} == {options, expected}
+      end
+    end
+
+    test "imgix rot turns the image and not its padding" do
+      imgix = Image.Plug.Provider.Imgix.Options
+
+      for rotation <- ["90", "30"], fit <- ["fill", "fillmax"] do
+        options = "w=301&h=290&bg=FF0000&rot=#{rotation}&fit=#{fit}"
+        assert {options, padding(imgix, options, {4136, 2757})} == {options, {45, 44, 0, 0}}
       end
     end
 
@@ -1596,6 +1752,16 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
           |> elem(0)
 
         assert {orientation, difference} == {orientation, 0.0}
+      end
+    end
+
+    test "a padded image is not cropped to its face" do
+      image = face_and_decoy()
+
+      for gravity <- [:center, :face] do
+        resize = %Ops.Resize{width: 300, height: 300, fit: :pad, gravity: gravity}
+        assert {:ok, padded} = Interpreter.execute(%Pipeline{ops: [resize]}, image)
+        assert {:ok, {0, 100, 300, 100}} = Image.find_trim(padded, background: :white)
       end
     end
 

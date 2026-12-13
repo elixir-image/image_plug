@@ -33,8 +33,11 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   and pads it to the box. `:pad_unscaled` never scales: the image is
   centred on a canvas the size of the box, grown in each dimension the
   image is larger. `:pad_extract` never scales and its canvas is the
-  box: a centred section is cut in each dimension the image is larger,
-  and padding added in each it is smaller. `:pad` enlarges a smaller
+  box: a section is cut in each dimension the image is larger, placed by
+  `:gravity`, and padding added in each it is smaller. A section placed by
+  `{:crop_offset, x, y}` or `{:crop_center, x, y}` that runs past the right or
+  bottom edge is cut short there, and padded. Given only one side,
+  `:pad_extract` is `:contain`. `:pad` enlarges a smaller
   image before padding. `:pad_extend` fits the image inside the box,
   enlarging a smaller one, centres it (a half pixel rounding down and
   right) and fills the rest of the box by repeating its edge pixels.
@@ -47,6 +50,28 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   `:opaque_jpeg_padding?`, as on Cloudflare and imgix, a translucent colour is
   opaque in JPEG output. Without it, the `:matte` of
   `Image.Plug.Pipeline.Ops.Format` shows through.
+
+  `:pad_x` and `:pad_y` place the image in the padding of the four pad fits, as
+  `{align, offset}`, with the offset in pixels and possibly negative. An image
+  moved past an edge of the box is clipped there.
+
+  * `{:start, offset}` is `offset` pixels in from the left or top edge.
+
+  * `{:end, offset}` is `offset` pixels in from the right or bottom edge.
+
+  * `{:center, offset}` is centred and then moved `offset` pixels right or
+    down. A spare pixel of padding goes to the right or bottom. This is the
+    default, with an offset of `0`.
+
+  * `{:center_up, offset}` is the same, with the spare pixel at the left or
+    top.
+
+  An offset of `{:relative, fraction}` is that fraction of the same side of the
+  image being resized. `place_padding/2` sets both from `:gravity`, which says
+  nothing by itself for a fit that pads without cutting.
+
+  `:rounding` is how a side that follows from the aspect ratio becomes whole
+  pixels: to the `:nearest`, or always `:down` or `:up`.
 
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
@@ -108,6 +133,9 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
 
   @type offset :: non_neg_integer() | {:relative, number()}
 
+  @type pad_position ::
+          {:start | :center | :center_up | :end, integer() | {:relative, number()}}
+
   @type side ::
           number()
           | {:relative, fraction :: number(), :nearest | :down}
@@ -125,7 +153,9 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
           background: nil | :transparent | String.t(),
           clear_padding?: boolean(),
           opaque_jpeg_padding?: boolean(),
-          rounding: :nearest | :down
+          pad_x: pad_position(),
+          pad_y: pad_position(),
+          rounding: :nearest | :down | :up
         }
 
   defstruct width: nil,
@@ -147,11 +177,20 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
             background: nil,
             clear_padding?: false,
             opaque_jpeg_padding?: false,
+            # Where the pad fits put the image in the box.
+            pad_x: {:center, 0},
+            pad_y: {:center, 0},
             # How a side that follows from the aspect ratio becomes whole
-            # pixels: Cloudflare rounds it down, the other CDNs to the nearest.
+            # pixels: Cloudflare rounds it down, imgix up for a padded image,
+            # and the other CDNs to the nearest.
             rounding: :nearest
 
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
+
+  @at_left [:west, :north_west, :south_west]
+  @at_right [:east, :north_east, :south_east]
+  @at_top [:north, :north_west, :north_east]
+  @at_bottom [:south, :south_west, :south_east]
 
   @doc """
   Returns whether a resize pads the image to its box, so that its
@@ -219,6 +258,67 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
       %{resize | background: background}
     else
       resize
+    end
+  end
+
+  @doc """
+  Places the image in its padding by the gravity of a resize that pads, and
+  leaves any other resize unchanged.
+
+  A compass gravity puts the image against the edges it names. On an axis it
+  does not name, and for any other gravity, the image is centred. The gravity is
+  kept as it was given.
+
+  ### Arguments
+
+  * `resize` is an `Image.Plug.Pipeline.Ops.Resize`.
+
+  * `options` is a keyword list of options.
+
+  ### Options
+
+  * `:center` is `:center` or `:center_up`, for a spare pixel of padding after
+    or before a centred image. The default is `:center`.
+
+  * `:x` and `:y` move the image that many pixels in from the edge it is
+    against, or right and down when it is centred. Each is an integer or
+    `{:relative, fraction}`. The default is `0`.
+
+  ### Returns
+
+  * The resize, with `:pad_x` and `:pad_y` set when `pad?/1` is true.
+
+  ### Examples
+
+      iex> alias Image.Plug.Pipeline.Ops.Resize
+      iex> resize = Resize.place_padding(%Resize{fit: :pad, gravity: :north}, y: 10)
+      iex> {resize.pad_x, resize.pad_y}
+      {{:center, 0}, {:start, 10}}
+
+      iex> alias Image.Plug.Pipeline.Ops.Resize
+      iex> resize = Resize.place_padding(%Resize{fit: :cover, gravity: :north})
+      iex> {resize.gravity, resize.pad_y}
+      {:north, {:center, 0}}
+
+  """
+  @spec place_padding(t(), Keyword.t()) :: t()
+  def place_padding(%__MODULE__{gravity: gravity} = resize, options \\ []) do
+    if pad?(resize) do
+      center = Keyword.get(options, :center, :center)
+      x = {alignment(gravity, @at_left, @at_right, center), Keyword.get(options, :x, 0)}
+      y = {alignment(gravity, @at_top, @at_bottom, center), Keyword.get(options, :y, 0)}
+
+      %{resize | pad_x: x, pad_y: y}
+    else
+      resize
+    end
+  end
+
+  defp alignment(gravity, at_start, at_end, center) do
+    cond do
+      gravity in at_start -> :start
+      gravity in at_end -> :end
+      true -> center
     end
   end
 end

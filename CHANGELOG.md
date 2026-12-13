@@ -174,6 +174,14 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Sizes round as the live CDNs' do: a side worked out with `dpr` is rounded once, not doubled, and Cloudflare's are rounded down, with a new `:rounding` field on `Ops.Resize`.
 
+* Padded images sit where the live CDNs put them: Cloudinary `g_`, `x_` and `y_` and ImageKit `fo-` place them, and the spare pixel is on the right side. `Ops.Resize` gains `:pad_x`, `:pad_y` and `place_padding/2`.
+
+* imgix `rot` turns a padded image and not its padding, and the image is rounded up to whole pixels.
+
+* ImageKit `cm-pad_extract` cuts where `fo-`, `x`/`y` or `xc`/`yc` say, is an ordinary resize with one side, and `b-` drops its padding and that of `cm-pad_resize`. One of `x` and `y` or `xc` and `yc` no longer needs the other.
+
+* Cloudinary relative sides with `dpr_`, such as `w_0.33,dpr_2.0`, round to the nearest pixel as the live CDN's do; they could be one or two pixels short.
+
 * Cloudinary signatures are checked when the plug has a `:mount` or is forwarded to; a forged one was accepted there when signing was not required.
 
 * A version in a Cloudinary URL (`v1234/cat.jpg`) is dropped, as Cloudinary does; it was read as a folder.

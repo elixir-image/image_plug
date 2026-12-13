@@ -21,7 +21,8 @@ defmodule Image.Plug.Pipeline.Ops.Rotate do
   resize's width and height refer to the rotated image. Cloudflare
   documents this order, and Cloudinary and ImageKit rotate first within
   a transform stage. By default (IIIF's region → size → rotation
-  order, and imgix) the image is resized first.
+  order, and imgix) the image is resized first. imgix pads an image after
+  turning it, so there it is `true` for a fit that pads or extends.
 
   Provider URL parsers map their CDN's grammar onto it:
 

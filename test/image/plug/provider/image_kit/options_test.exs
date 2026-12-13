@@ -40,6 +40,47 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
+    test "b- drops the padding" do
+      for {mode, fit} <- [{"pad_resize", :contain}, {"pad_extract", :extract}] do
+        assert {:ok, %Pipeline{ops: ops}} =
+                 Options.parse("w-200,h-100,cm-#{mode},b-5_FF0000")
+
+        assert [%Ops.Resize{fit: ^fit}, %Ops.Border{}] = ops
+      end
+    end
+
+    test "fo- places the image in the padding of cm-pad_resize, and x-/y- do not" do
+      for {focus, pad_x, pad_y} <- [
+            {"", :center, :center},
+            {",fo-center", :center, :center},
+            {",fo-custom", :center, :center},
+            {",fo-auto", :center, :center},
+            {",fo-face", :center, :center},
+            {",fo-top", :center, :start},
+            {",fo-bottom_right", :end, :end},
+            {",fo-left,x-10,y-10", :start, :center},
+            {",xc-10", :center, :center}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+                 Options.parse("w-200,h-100,cm-pad_resize" <> focus)
+
+        assert {focus, resize.pad_x, resize.pad_y} == {focus, {pad_x, 0}, {pad_y, 0}}
+      end
+    end
+
+    test "one of x-/y- or xc-/yc- counts the other as 0" do
+      for mode <- ["c-maintain_ratio", "cm-extract", "cm-pad_extract"],
+          {options, gravity} <- [
+            {"x-10", {:crop_offset, 10, 0}},
+            {"fo-bottom,y-30", {:crop_offset, 0, 30}},
+            {"xc-200", {:crop_center, 200, 0}},
+            {"yc-120", {:crop_center, 0, 120}}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: ^gravity}]}} =
+                 Options.parse("w-300,h-200,#{mode},#{options}")
+      end
+    end
+
     test "a crop mode under c- or a crop strategy under cm- is refused, as ImageKit ignores it" do
       for wire <- ["extract", "pad_extract", "pad_resize"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-100,c-#{wire}")

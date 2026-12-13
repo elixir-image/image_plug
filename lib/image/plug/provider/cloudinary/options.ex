@@ -276,7 +276,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp reduce_stages([entries | rest], output, stages, strict?) do
     with {:ok, acc} <- reduce_stage(entries, output, strict?),
          :ok <- check_gravity(acc),
-         {:ok, acc} <- apply_focal_point(relate_sides(acc)) do
+         {:ok, acc} <- place_image(relate_sides(acc)) do
       reduce_stages(rest, acc.output, [acc | stages], strict?)
     end
   end
@@ -434,7 +434,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     radius = corner_radius(acc, dpr)
     appended = Enum.map(acc.appended, &finish_op(&1, acc.resize, radius, dpr))
 
-    %{acc | appended: appended, resize: scale_resize(acc.resize, dpr)}
+    %{acc | appended: appended, resize: scale_resize(round_sides(acc, dpr), dpr)}
   end
 
   defp finish_op(%Ops.Rounded{} = rounded, _resize, radius, _dpr) do
@@ -498,6 +498,25 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       %Ops.Rounded{radius: :max} -> :max
       nil -> nil
     end
+  end
+
+  # A relative side is rounded down, and to the nearest pixel when `dpr_`
+  # scales it, even by 1 (measured on the live CDN, 2026-12-12).
+  defp round_sides(%{resize: %Ops.Resize{} = resize, dpr: given}, dpr)
+       when is_number(given) or dpr != 1 do
+    %{resize | width: nearest(resize.width), height: nearest(resize.height)}
+  end
+
+  defp round_sides(%{resize: resize}, _dpr) do
+    resize
+  end
+
+  defp nearest({:relative, fraction, _rounding}) do
+    {:relative, fraction, :nearest}
+  end
+
+  defp nearest(side) do
+    side
   end
 
   defp scale_resize(nil, _dpr) do
@@ -564,6 +583,74 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       %Ops.Background{color: color} -> color
       nil -> :transparent
     end
+  end
+
+  # What `x` and `y` mean depends on the crop mode.
+  defp place_image(acc) do
+    if not is_nil(acc.resize) and Ops.Resize.pad?(acc.resize) do
+      place_padding(acc)
+    else
+      with :ok <- check_coordinate("x", acc.focal_point.x),
+           :ok <- check_coordinate("y", acc.focal_point.y) do
+        apply_focal_point(acc)
+      end
+    end
+  end
+
+  # With padding, the gravity says which edges the image is against, and `x`
+  # and `y` move it in from them, or right and down when it is centred, whatever
+  # the density. They are relative to the image when the sides are. A spare
+  # pixel of padding goes first (measured on the live CDN, 2026-12-12).
+  defp place_padding(%{resize: resize, focal_point: %{x: x, y: y}} = acc) do
+    relative? =
+      match?({:relative, _, _}, resize.width) or match?({:relative, _, _}, resize.height)
+
+    with {:ok, x} <- pad_offset("x", x, relative?),
+         {:ok, y} <- pad_offset("y", y, relative?) do
+      placed = Ops.Resize.place_padding(resize, center: :center_up, x: x, y: y)
+      {:ok, %{acc | resize: %{placed | gravity: pad_gravity(resize.gravity)}}}
+    end
+  end
+
+  # `g_xy_center` without a size says nothing.
+  defp pad_gravity(:focalpoint) do
+    :center
+  end
+
+  defp pad_gravity(gravity) do
+    gravity
+  end
+
+  defp pad_offset(_key, nil, _relative?) do
+    {:ok, 0}
+  end
+
+  defp pad_offset(_key, {_form, value}, true) do
+    {:ok, {:relative, value}}
+  end
+
+  defp pad_offset(_key, {:pixel, value}, false) do
+    {:ok, value}
+  end
+
+  defp pad_offset(key, {:relative, value}, false) do
+    {:error, invalid(key, Float.to_string(value))}
+  end
+
+  defp check_coordinate(_key, nil) do
+    :ok
+  end
+
+  defp check_coordinate(_key, {:pixel, value}) when value >= 0 do
+    :ok
+  end
+
+  defp check_coordinate(_key, {:relative, value}) when value >= 0.0 and value <= 1.0 do
+    :ok
+  end
+
+  defp check_coordinate(key, {_form, value}) do
+    {:error, invalid(key, to_string(value))}
   end
 
   # With `c_crop` and no gravity, or `g_north_west`, `x` and `y` are the
@@ -779,27 +866,24 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp parse_int_in_range_value(_value, _range), do: :error
 
-  defp parse_unit_float(key, value) when is_binary(value) do
-    case Number.parse_float(value) do
-      {float, ""} when float >= 0.0 and float <= 1.0 -> {:ok, float}
-      _ -> {:error, invalid(key, value)}
-    end
+  # An integer is a coordinate in source pixels; a decimal is relative to the
+  # image. Cloudinary refuses a plus sign.
+  defp parse_coordinate(key, "+" <> _rest = value) do
+    {:error, invalid(key, value)}
   end
 
-  # An integer is a coordinate in source pixels; a decimal in 0..1 is
-  # relative to the image.
   defp parse_coordinate(key, value) do
     case Number.parse_integer(value) do
-      {integer, ""} when integer >= 0 -> {:ok, {:pixel, integer}}
+      {integer, ""} -> {:ok, {:pixel, integer}}
       {_integer, "." <> _fraction} -> relative_coordinate(key, value)
       _ -> {:error, invalid(key, value)}
     end
   end
 
   defp relative_coordinate(key, value) do
-    case parse_unit_float(key, value) do
-      {:ok, float} -> {:ok, {:relative, float}}
-      error -> error
+    case Number.parse_float(value) do
+      {float, ""} -> {:ok, {:relative, float}}
+      _ -> {:error, invalid(key, value)}
     end
   end
 

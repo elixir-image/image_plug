@@ -33,6 +33,29 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
+    test "a padded image is rounded up, with a spare row of padding first" do
+      for fit <- ["fill", "fillmax"] do
+        assert {:ok, %Pipeline{ops: [resize]}} =
+                 Options.parse("w=100&h=90&crop=top&fill=solid&fit=" <> fit)
+
+        assert %Ops.Resize{gravity: :north, rounding: :up} = resize
+        assert {resize.pad_x, resize.pad_y} == {{:center, 0}, {:center_up, 0}}
+
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{rounding: :nearest}]}} =
+                 Options.parse("w=100&fill=solid&fit=" <> fit)
+      end
+    end
+
+    test "rot turns the image before a fit that fills the rest of the box" do
+      for {fit, before?} <- [{"fill", true}, {"fillmax", true}, {"clamp", true}, {"max", false}] do
+        assert {:ok, %Pipeline{ops: ops}} =
+                 Options.parse("w=100&h=90&rot=90&fill=solid&fit=" <> fit)
+
+        assert %Ops.Rotate{zoom: true, before_resize: ^before?} =
+                 Enum.find(ops, &is_struct(&1, Ops.Rotate))
+      end
+    end
+
     test "crop=focalpoint with fp-x/fp-y centres the crop on the point" do
       assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
                Options.parse("w=100&fit=crop&crop=focalpoint&fp-x=0.25&fp-y=0.75")

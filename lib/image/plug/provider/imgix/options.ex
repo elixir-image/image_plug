@@ -262,7 +262,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Imgix)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(apply_focal_point(pad_background(acc)))
+      |> append_in_canonical_order(apply_focal_point(order_rotation(pad_background(acc))))
 
     {:ok, pipeline}
   end
@@ -436,7 +436,37 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp padded(resize, color) do
     resize = Ops.Resize.put_background(resize, color)
-    %{resize | opaque_jpeg_padding?: Ops.Resize.pad?(resize)}
+    place_padding(%{resize | opaque_jpeg_padding?: Ops.Resize.pad?(resize)})
+  end
+
+  # imgix rounds the free side of a padded image up, and puts a spare row of
+  # padding above the image and a spare column right of it. `crop` does not
+  # place the image (measured on the live CDN, 2026-12-12).
+  defp place_padding(%Ops.Resize{fit: fit, width: width, height: height} = resize)
+       when fit in [:pad, :pad_scale_down] and not is_nil(width) and not is_nil(height) do
+    %{resize | pad_y: {:center_up, 0}, rounding: :up}
+  end
+
+  defp place_padding(resize) do
+    resize
+  end
+
+  # `rot` turns the image in its own frame, which is then padded or extended to
+  # the box. Every other fit gives the same image either way, and it is faster
+  # to resize first (measured on the live CDN, 2026-12-12).
+  defp order_rotation(%{resize: %Ops.Resize{fit: fit}} = acc)
+       when fit in [:pad, :pad_scale_down, :pad_extend] do
+    appended =
+      Enum.map(acc.appended, fn
+        %Ops.Rotate{} = rotate -> %{rotate | before_resize: true}
+        op -> op
+      end)
+
+    %{acc | appended: appended}
+  end
+
+  defp order_rotation(acc) do
+    acc
   end
 
   defp pad_color(%{fill_color: color}) when is_binary(color) do

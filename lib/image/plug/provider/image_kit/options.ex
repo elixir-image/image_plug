@@ -443,13 +443,46 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # slack. `fo-custom` without them gives a centred crop: ImageKit would
   # use a focus area stored with the asset, which image_plug has not.
   defp apply_focal_point(%{resize: %Ops.Resize{} = resize} = acc) do
+    resize = unpadded(resize, acc)
+
     with {:ok, placement} <- focal_gravity(acc.focal_point) do
-      {:ok, %{acc | resize: %{resize | gravity: placed_gravity(placement, resize.gravity)}}}
+      {:ok, %{acc | resize: placed(resize, placed_gravity(placement, resize.gravity))}}
     end
   end
 
   defp apply_focal_point(acc) do
     {:ok, acc}
+  end
+
+  # With `cm-pad_resize`, `fo-` says which edges the image is against, and
+  # `x`/`y` and `xc`/`yc` say nothing (measured on the live CDN, 2026-12-12).
+  defp placed(%Ops.Resize{fit: :pad} = resize, gravity) do
+    %{Ops.Resize.place_padding(resize) | gravity: gravity}
+  end
+
+  defp placed(resize, gravity) do
+    %{resize | gravity: gravity}
+  end
+
+  # ImageKit does not pad an image that `b-` frames (measured on the live CDN,
+  # 2026-12-12).
+  defp unpadded(resize, acc) do
+    case find_one(acc.appended, Ops.Border) do
+      %Ops.Border{} -> unframed_padding(resize)
+      nil -> resize
+    end
+  end
+
+  defp unframed_padding(%Ops.Resize{fit: :pad} = resize) do
+    %{resize | fit: :contain, gravity: :center}
+  end
+
+  defp unframed_padding(%Ops.Resize{fit: :pad_extract} = resize) do
+    %{resize | fit: :extract}
+  end
+
+  defp unframed_padding(resize) do
+    resize
   end
 
   defp placed_gravity(nil, :focalpoint), do: :center
@@ -462,6 +495,16 @@ defmodule Image.Plug.Provider.ImageKit.Options do
      Error.new(:invalid_option, "give either x and y or xc and yc, not both",
        details: %{x: x, y: y, xc: xc, yc: yc}
      )}
+  end
+
+  # One coordinate without the other places the crop from the left or top edge
+  # on the axis that is not given.
+  defp focal_gravity(%{x: {:pixel, x}, y: nil}) do
+    {:ok, {:crop_offset, x, 0}}
+  end
+
+  defp focal_gravity(%{x: nil, y: {:pixel, y}}) do
+    {:ok, {:crop_offset, 0, y}}
   end
 
   defp focal_gravity(%{x: {:pixel, x}, y: {:pixel, y}}) do
@@ -479,8 +522,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
      )}
   end
 
-  defp focal_gravity(%{xc: xc, yc: yc}) when is_integer(xc) and is_integer(yc) do
-    {:ok, {:crop_center, xc, yc}}
+  defp focal_gravity(%{xc: xc, yc: yc}) when is_integer(xc) or is_integer(yc) do
+    {:ok, {:crop_center, xc || 0, yc || 0}}
   end
 
   defp focal_gravity(_focal_point) do

@@ -45,8 +45,8 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `fit=clamp` | ✅ | The `fit=clip` result, centred in the box and filled to it by repeating its edge pixels, as imgix does (`crop` and `bg` do not apply). Matches the live CDN pixel for pixel. |
 | `fit=crop` | ✅ | + `crop=` for position. |
 | `fit=facearea` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
-| `fit=fill` | ✅ | Maps to `Resize{fit: :pad}`; combine with `bg=`. |
-| `fit=fillmax` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it. Matches live imgix. |
+| `fit=fill` | ✅ | Maps to `Resize{fit: :pad}`; combine with `bg=`. The image is rounded up to whole pixels, a spare row of padding goes above it and a spare column right of it, and `crop` does nothing, as on live imgix. Where the padding is at the sides, imgix repeats the last column of the image once or twice and we do not. |
+| `fit=fillmax` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it as `fit=fill` is. Matches live imgix. |
 | `fit=max` | ✅ | Never upscale. |
 | `fit=min` | ✅ | Maps to `Resize{fit: :aspect_crop}`: cropped to the requested aspect ratio and never enlarged, so an image smaller than the box gives the largest region of that ratio. |
 | `fit=scale` | ✅ | Force exact dimensions. |
@@ -91,7 +91,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Key | Status | Notes |
 | --- | --- | --- |
 | `flip=h/v/hv` | ✅ | |
-| `rot` | ✅ | Any angle, counter-clockwise. The image keeps its frame and is zoomed so no corner shows, as imgix does. |
+| `rot` | ✅ | Any angle, counter-clockwise. The image keeps its frame and is zoomed so no corner shows, as imgix does. Padding is added after it. |
 | `orient` / `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration, or `90`, `180`, `270`. Replaces the image's own orientation before it is turned upright, as imgix does. |
 | `trim=auto` | ⚠️ | Maps to `Trim{mode: :border}`, trimming edges matching the top-left pixel. `trimmd` and `trimsd` are refused with `:unsupported_option`. |
 | `trim=color` + `trimcolor` | ⚠️ | Trims edges matching `trimcolor` (or the top-left pixel without it). `trimtol` is refused with `:unsupported_option`, so the tolerance is always 10 per channel. |

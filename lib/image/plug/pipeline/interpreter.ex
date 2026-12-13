@@ -33,6 +33,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # Fits that pad the image to the box.
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
 
+  # Those that keep the whole image, and the one that extends its edges.
+  @whole_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extend]
+
   # Fits that keep the whole image inside the box.
   @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up, :pad_extend]
 
@@ -290,6 +293,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     resize
     |> jpeg_padding(options)
     |> in_pixels(image)
+    |> whole_image()
     |> do_resize(image)
   end
 
@@ -1530,6 +1534,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # A fit that pads the whole image cuts nothing, so its gravity, which is kept
+  # for writing the URL again, must not crop to a face.
+  defp whole_image(%Ops.Resize{fit: fit} = resize) when fit in @whole_fits do
+    %{resize | gravity: :center}
+  end
+
+  defp whole_image(resize) do
+    resize
+  end
+
   # A resize with its relative sides and offsets in the pixels of the image.
   defp in_pixels(%Ops.Resize{} = resize, image) do
     width = Image.width(image)
@@ -1541,8 +1555,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
       resize
       | width: ratio_in_pixels(target_width, target_height),
         height: ratio_in_pixels(target_height, target_width),
-        gravity: gravity_in_pixels(resize.gravity, width, height)
+        gravity: gravity_in_pixels(resize.gravity, width, height),
+        pad_x: position_in_pixels(resize.pad_x, width),
+        pad_y: position_in_pixels(resize.pad_y, height)
     }
+  end
+
+  defp position_in_pixels({align, offset}, source) do
+    {align, offset_in_pixels(offset, source)}
   end
 
   defp ratio_in_pixels({:ratio, ratio}, other_side) when is_number(other_side) do
@@ -1649,16 +1669,26 @@ defmodule Image.Plug.Pipeline.Interpreter do
     maybe_pad(resize, image, canvas_width, canvas_height)
   end
 
-  # `:pad_extract` never scales and the canvas is the box: a centred
-  # section is cut where the image is larger and padding added where it
-  # is smaller, in each dimension.
+  # A `:pad_extract` with one side has no box to pad to, and is an ordinary
+  # resize, as on ImageKit (measured on the live CDN, 2026-12-12).
+  defp do_resize(%Ops.Resize{fit: :pad_extract, width: width, height: height} = resize, image)
+       when is_nil(width) != is_nil(height) do
+    do_resize(%{resize | fit: :contain, gravity: :center}, image)
+  end
+
+  # `:pad_extract` never scales and the canvas is the box: a section is cut
+  # where the image is larger and padding added where it is smaller, in each
+  # dimension. A section placed by its position that runs past an edge is cut
+  # short there, as ImageKit does (measured on the live CDN, 2026-12-12).
   defp do_resize(%Ops.Resize{fit: :pad_extract, width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
-    cut_width = min(target_width, Image.width(image))
-    cut_height = min(target_height, Image.height(image))
+    {width, height} = {Image.width(image), Image.height(image)}
+    {x, y} = section_offset(resize.gravity, width, height, target_width, target_height)
+    cut_width = min(target_width, width - x)
+    cut_height = min(target_height, height - y)
 
-    with {:ok, cut} <- compass_crop(image, :center, cut_width, cut_height) do
+    with {:ok, cut} <- compass_crop(image, {:crop_offset, x, y}, cut_width, cut_height) do
       maybe_pad(resize, cut, target_width, target_height)
     end
   end
@@ -1670,12 +1700,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # libvips rounds the side that follows from the aspect ratio to the nearest
-  # pixel. To round it down, both sides are worked out here and filled.
-  defp do_resize(%Ops.Resize{rounding: :down, fit: fit, gravity: gravity} = resize, image)
-       when fit in @fit_within and gravity != :face and
+  # pixel. To round it down or up, both sides are worked out here and filled.
+  defp do_resize(%Ops.Resize{rounding: rounding, fit: fit, gravity: gravity} = resize, image)
+       when rounding in [:down, :up] and fit in @fit_within and gravity != :face and
               (not is_nil(resize.width) or not is_nil(resize.height)) do
     {target_width, target_height} = resolve_dimensions(resize, image)
-    {width, height} = rounded_down(resize, image)
+    {width, height} = fitted_dimensions(resize, image)
     filled = %{resize | fit: :squeeze, width: width, height: height, dpr: 1}
 
     with {:ok, fitted} <- do_resize(filled, image) do
@@ -1837,7 +1867,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
      height || infer_from(width, source_width, source_height, resize.rounding)}
   end
 
-  defp rounded_down(%Ops.Resize{fit: fit} = resize, image) do
+  defp fitted_dimensions(%Ops.Resize{fit: fit, rounding: rounding} = resize, image) do
     source = {source_width, source_height} = {Image.width(image), Image.height(image)}
     width = scaled_side(resize.width, source_width, resize.dpr)
     height = scaled_side(resize.height, source_height, resize.dpr)
@@ -1845,9 +1875,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {fitted_width, _fitted_height} =
       fitted =
       if width_binds?(width, height, source_width, source_height) do
-        {width, infer_from(width, source_width, source_height, :down)}
+        {width, infer_from(width, source_width, source_height, rounding)}
       else
-        {infer_from(height, source_height, source_width, :down), height}
+        {infer_from(height, source_height, source_width, rounding), height}
       end
 
     cond do
@@ -1879,6 +1909,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp infer_from(other_dim, source_other_dim, source_dim, :down) do
     max(div(source_dim * other_dim, source_other_dim), 1)
+  end
+
+  defp infer_from(other_dim, source_other_dim, source_dim, :up) do
+    div(source_dim * other_dim + source_other_dim - 1, source_other_dim)
   end
 
   # A cover or crop with the crop placed by a gravity is scaled until it
@@ -1998,6 +2032,21 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # The corner of the section that `:pad_extract` cuts. A position given in
+  # pixels is kept, as long as it is in the image.
+  defp section_offset({:crop_offset, x, y}, width, height, _target_width, _target_height) do
+    {clamp_offset(x, width - 1), clamp_offset(y, height - 1)}
+  end
+
+  defp section_offset({:crop_center, x, y}, width, height, target_width, target_height) do
+    {clamp_offset(round(x - target_width / 2), width - 1),
+     clamp_offset(round(y - target_height / 2), height - 1)}
+  end
+
+  defp section_offset(gravity, width, height, target_width, target_height) do
+    focal_offset(gravity, width, height, target_width, target_height)
+  end
+
   defp focal_offset(:north, w, _h, tw, _th), do: {center_x(w, tw), 0}
   defp focal_offset(:south, w, h, tw, th), do: {center_x(w, tw), max(h - th, 0)}
   defp focal_offset(:east, w, h, tw, th), do: {max(w - tw, 0), center_y(h, th)}
@@ -2041,17 +2090,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
        when fit in @pad_fits do
     color = pad_color(resize, image)
 
-    with {:ok, base} <- pad_base(image, color) do
-      case Image.embed(base, width, height, background: color) do
-        {:ok, _} = success ->
-          success
+    x = pad_offset(resize.pad_x, Image.width(image), width)
+    y = pad_offset(resize.pad_y, Image.height(image), height)
 
-        {:error, reason} ->
-          {:error,
-           Error.new(:pipeline_failed, "Image.embed (pad) failed",
-             details: %{reason: format_reason(reason)}
-           )}
-      end
+    with {:ok, base} <- pad_base(image, color) do
+      place_in_box(base, {x, y}, {width, height}, color)
     end
   end
 
@@ -2074,6 +2117,63 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp maybe_pad(_resize, image, _width, _height), do: {:ok, image}
+
+  # Where a side of the image starts in its box. An image that is moved out of
+  # the box is no further away than its edge, so the canvas stays small.
+  defp pad_offset({align, offset}, size, box) do
+    align
+    |> aligned_offset(box - size, offset)
+    |> max(-size)
+    |> min(box)
+  end
+
+  defp aligned_offset(:start, _slack, offset) do
+    offset
+  end
+
+  defp aligned_offset(:end, slack, offset) do
+    slack - offset
+  end
+
+  defp aligned_offset(:center, slack, offset) do
+    div(slack, 2) + offset
+  end
+
+  defp aligned_offset(:center_up, slack, offset) do
+    div(slack + 1, 2) + offset
+  end
+
+  # Where the image runs past the box, it is embedded on a canvas that holds
+  # both, and the box is cut out of that.
+  defp place_in_box(image, {x, y}, {width, height}, color) do
+    left = max(-x, 0)
+    top = max(-y, 0)
+    canvas_width = left + max(width, x + Image.width(image))
+    canvas_height = top + max(height, y + Image.height(image))
+    options = [x: x + left, y: y + top, background: color]
+
+    with {:ok, padded} <- embed_padded(image, canvas_width, canvas_height, options) do
+      cut_box(padded, left, top, width, height)
+    end
+  end
+
+  defp embed_padded(image, width, height, options) do
+    case Image.embed(image, width, height, options) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("pad", reason)}
+    end
+  end
+
+  defp cut_box(image, left, top, width, height) do
+    if Image.width(image) == width and Image.height(image) == height do
+      {:ok, image}
+    else
+      case Image.crop(image, left, top, width, height) do
+        {:ok, _} = success -> success
+        {:error, reason} -> {:error, op_error("pad", reason)}
+      end
+    end
+  end
 
   defp pad_color(%Ops.Resize{background: nil, clear_padding?: clear?}, image) do
     if clear? and Image.has_alpha?(image) do
