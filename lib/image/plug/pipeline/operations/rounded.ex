@@ -7,7 +7,9 @@ defmodule Image.Plug.Pipeline.Operations.Rounded do
 
   With `circle: true`, a radius of more than half the longer side, or
   `:max`, cuts the image to the square at its centre and makes a circle of
-  it. Maps to ImageKit's `r-<n>` and `r-max`.
+  it. A smaller radius makes elliptical corners once it is more than half
+  the shorter side: each of the corner's radii is reduced to half its own
+  side. Maps to ImageKit's `r-<n>` and `r-max`.
 
   `:cut` is `nil`, or how ImageKit cuts a bordered image before it rounds
   it: back to the size the URL asked for, from the top-left corner, so the

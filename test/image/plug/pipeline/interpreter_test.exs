@@ -2771,6 +2771,35 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert [255, 0, 0] == Enum.take(Image.get_pixel!(cut, 1, 30), 3)
     end
 
+    # ImageKit `w-300,h-100,r-80` has 80 x 50 corners; Cloudinary
+    # `w_300,h_100,c_fill,r_80` keeps them round, as `r_50` (both measured on
+    # the live CDNs, 2026-12-13).
+    test ":circle makes elliptical corners past half the shorter side" do
+      image = Image.new!(300, 100, color: [0, 0, 255])
+
+      for {circle, alpha} <- [{true, 0}, {false, 255}] do
+        operation = %Operations.Rounded{radius: 80, circle: circle}
+        {:ok, rounded} = Interpreter.execute(Pipeline.append(Pipeline.new(), operation), image)
+
+        # Inside a round corner of radius 50, outside an 80 x 50 ellipse.
+        assert {circle, List.last(Image.get_pixel!(rounded, 40, 4))} == {circle, alpha}
+      end
+
+      operation = %Operations.Rounded{radius: 80, circle: true}
+      {:ok, rounded} = Interpreter.execute(Pipeline.append(Pipeline.new(), operation), image)
+      assert List.last(Image.get_pixel!(rounded, 80, 0)) >= 250
+      assert List.last(Image.get_pixel!(rounded, 0, 50)) >= 250
+    end
+
+    test ":circle fits the arc to the radius as given" do
+      image = Image.new!(100, 60, color: [0, 0, 255])
+      operation = %Operations.Rounded{radius: 20, circle: true}
+      {:ok, rounded} = Interpreter.execute(Pipeline.append(Pipeline.new(), operation), image)
+      {:ok, shape} = Image.rounded(Image.new!(100, 60, color: :white), radius: 20)
+
+      assert Image.to_list(rounded[3]) == Image.to_list(shape[3])
+    end
+
     test ":cut cuts a bordered image back to the size asked for, from the top left" do
       for {sides, border, {width, height}, expected} <- [
             {:width, 10, {320, 81}, {300, 75, 4}},

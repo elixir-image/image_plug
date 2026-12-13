@@ -852,10 +852,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Rounded ----------
 
-  defp apply_operation(%Operations.Rounded{radius: radius} = rounded, image, _options) do
+  defp apply_operation(%Operations.Rounded{} = rounded, image, _options) do
     with {:ok, image} <- cut_to_request(rounded, image),
          {:ok, image} <- cut_to_square(rounded, image) do
-      case cut_corners(image, radius) do
+      case round_corners(rounded, image) do
         {:ok, _} = success -> success
         {:error, reason} -> {:error, operation_error("rounded", reason)}
       end
@@ -1181,6 +1181,27 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp cut_to_square(_rounded, image) do
     {:ok, image}
+  end
+
+  # ImageKit's corners are elliptical when the radius is more than half the
+  # shorter side: each radius is reduced to half its own side, and the arcs
+  # fit the radius as given (measured on the live CDN, 2026-12-13).
+  # Cloudinary's stay round, with the half pixel of `cut_corners/2`.
+  defp round_corners(%Operations.Rounded{circle: true, radius: radius}, image)
+       when is_integer(radius) do
+    with {:ok, image} <- ensure_layer_alpha(image),
+         {:ok, shape} <-
+           rounded_rectangle(
+             Image.width(image),
+             Image.height(image),
+             {radius, radius}
+           ) do
+      Image.compose(image, shape, blend_mode: :dest_in)
+    end
+  end
+
+  defp round_corners(%Operations.Rounded{radius: radius}, image) do
+    cut_corners(image, radius)
   end
 
   # ---------- Draw helpers ----------

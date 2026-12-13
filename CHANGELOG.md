@@ -82,6 +82,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* ImageKit `r-` past half the shorter side makes elliptical corners, each radius reduced to half its own side, and fits its arcs to the radius as given, as the live CDN does. This needs `Image.rounded/2` with `radius: {x_radius, y_radius}`.
+
 * ImageKit `r-` cuts the square for a circle only past half the longer side, centred rounding down, and with `b-` cuts the bordered image back to the size asked for from its top-left corner, as the live CDN does. `Operations.Rounded` gains `:cut`.
 
 * ImageKit `bg-` and `b-` read colours as the live CDN does: the opacity of `RRGGBBnn` as far as `nn` are digits, names in lower case only, and anything after six hex digits ignored. A colour that cannot be read leaves `bg-` out and draws `b-` black, and a `b-` that cannot be read is left out, where both were refused.
