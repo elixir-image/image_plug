@@ -42,8 +42,7 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
 
   defp adjusted(color, strengths) do
     {:ok, image} =
-      2
-      |> Image.new!(2, color: color)
+      Image.new!(2, 2, color: color)
       |> adjust(strengths)
 
     Image.get_pixel!(image, 0, 0)
@@ -110,8 +109,7 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
 
   test "keeps a grey image grey" do
     {:ok, grey} =
-      2
-      |> Image.new!(2, color: [100, 100, 100])
+      Image.new!(2, 2, color: [100, 100, 100])
       |> Image.to_colorspace(:bw)
 
     assert {:ok, adjusted} = adjust(grey, brightness: 1.2, saturation: 2.0)
@@ -131,8 +129,7 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
 
   test "makes a colour image of a grey one when it tints" do
     {:ok, grey} =
-      2
-      |> Image.new!(2, color: [100, 100, 100])
+      Image.new!(2, 2, color: [100, 100, 100])
       |> Image.to_colorspace(:bw)
 
     for tones <- [[sepia: 1.0], [tint: [51, 102, 153]]] do

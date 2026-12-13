@@ -50,7 +50,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   test "Resize :cover fills the box exactly", %{image: image} do
     pipeline =
-      Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 200, height: 200, fit: :cover})
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{width: 200, height: 200, fit: :cover})
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
     assert Image.width(resized) == 200
@@ -79,7 +80,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   test "Resize :pad embeds the image in the requested canvas", %{image: image} do
     pipeline =
-      Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 300, height: 300, fit: :pad})
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{width: 300, height: 300, fit: :pad})
 
     assert {:ok, padded} = Interpreter.execute(pipeline, image)
     assert Image.width(padded) == 300
@@ -87,7 +89,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Resize with only width preserves aspect ratio", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 320, fit: :contain})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{width: 320, fit: :contain})
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
     assert Image.width(resized) == 320
@@ -96,7 +100,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Rotate 90 swaps width and height", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Rotate{angle: 90})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Rotate{angle: 90})
 
     assert {:ok, rotated} = Interpreter.execute(pipeline, image)
     assert Image.width(rotated) == Image.height(image)
@@ -104,7 +110,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Flip :horizontal preserves dimensions", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Flip{direction: :horizontal})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Flip{direction: :horizontal})
 
     assert {:ok, flipped} = Interpreter.execute(pipeline, image)
     assert Image.width(flipped) == Image.width(image)
@@ -112,7 +120,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Flip :both runs both axes", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Flip{direction: :both})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Flip{direction: :both})
 
     assert {:ok, flipped} = Interpreter.execute(pipeline, image)
     assert Image.width(flipped) == Image.width(image)
@@ -179,13 +189,17 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Adjust no-operation (all 1.0) is identity", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Adjust{})
 
     assert {:ok, _adjusted} = Interpreter.execute(pipeline, image)
   end
 
   test "Adjust with non-default brightness produces a new image", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{brightness: 1.2})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Adjust{brightness: 1.2})
 
     assert {:ok, _adjusted} = Interpreter.execute(pipeline, image)
   end
@@ -234,7 +248,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Background flattens transparency against the given colour", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Background{color: "#ff0000"})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Background{color: "#ff0000"})
 
     assert {:ok, _flattened} = Interpreter.execute(pipeline, image)
   end
@@ -509,18 +525,19 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     for fit <- [:cover, :crop] do
       test "#{fit} keeps the side a compass gravity names" do
-        assert Image.get_pixel!(cropped(unquote(fit), :west), 5, 5) |> Enum.take(3) == [255, 0, 0]
-        assert Image.get_pixel!(cropped(unquote(fit), :east), 5, 5) |> Enum.take(3) == [0, 255, 0]
+        assert Enum.take(Image.get_pixel!(cropped(unquote(fit), :west), 5, 5), 3) == [255, 0, 0]
 
-        assert Image.get_pixel!(cropped(unquote(fit), :north_west), 5, 5) |> Enum.take(3) ==
+        assert Enum.take(Image.get_pixel!(cropped(unquote(fit), :east), 5, 5), 3) == [0, 255, 0]
+
+        assert Enum.take(Image.get_pixel!(cropped(unquote(fit), :north_west), 5, 5), 3) ==
                  [255, 0, 0]
       end
 
       test "#{fit} keeps the part a focal point names" do
-        assert Image.get_pixel!(cropped(unquote(fit), {:xy, 0.0, 0.5}), 5, 5) |> Enum.take(3) ==
+        assert Enum.take(Image.get_pixel!(cropped(unquote(fit), {:xy, 0.0, 0.5}), 5, 5), 3) ==
                  [255, 0, 0]
 
-        assert Image.get_pixel!(cropped(unquote(fit), {:xy, 1.0, 0.5}), 5, 5) |> Enum.take(3) ==
+        assert Enum.take(Image.get_pixel!(cropped(unquote(fit), {:xy, 1.0, 0.5}), 5, 5), 3) ==
                  [0, 255, 0]
       end
 
@@ -534,8 +551,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       # fraction of the slack (25/40) it would start at 19, which is red.
       resized = cropped(:cover, {:pixel, 25, 5})
 
-      assert Image.get_pixel!(resized, 0, 5) |> Enum.take(3) == [0, 255, 0]
-      assert Image.get_pixel!(resized, 9, 5) |> Enum.take(3) == [0, 255, 0]
+      assert Enum.take(Image.get_pixel!(resized, 0, 5), 3) == [0, 255, 0]
+
+      assert Enum.take(Image.get_pixel!(resized, 9, 5), 3) == [0, 255, 0]
     end
 
     test "a pixel focal point is in source pixels, before the resize" do
@@ -556,15 +574,17 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       {:ok, resized} = Interpreter.execute(pipeline, double)
 
       assert {10, 10, _bands} = Image.shape(resized)
-      assert Image.get_pixel!(resized, 0, 5) |> Enum.take(3) == [255, 0, 0]
-      assert Image.get_pixel!(resized, 9, 5) |> Enum.take(3) == [255, 0, 0]
+
+      assert Enum.take(Image.get_pixel!(resized, 0, 5), 3) == [255, 0, 0]
+
+      assert Enum.take(Image.get_pixel!(resized, 9, 5), 3) == [255, 0, 0]
     end
 
     test "a pixel focal point outside the image is clamped to its edge" do
-      assert Image.get_pixel!(cropped(:cover, {:pixel, 1000, 1000}), 9, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:pixel, 1000, 1000}), 9, 5), 3) ==
                [0, 255, 0]
 
-      assert Image.get_pixel!(cropped(:cover, {:pixel, 0, 0}), 0, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:pixel, 0, 0}), 0, 5), 3) ==
                [255, 0, 0]
     end
 
@@ -573,15 +593,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       # fraction of the slack (0.625 × 30 ≈ 19) it would start in red.
       resized = cropped(:cover, {:focal, 0.625, 0.5})
 
-      assert Image.get_pixel!(resized, 0, 5) |> Enum.take(3) == [0, 255, 0]
+      assert Enum.take(Image.get_pixel!(resized, 0, 5), 3) == [0, 255, 0]
     end
 
     # Measured on ImageKit and Cloudflare (2026-12-12): the middle of an odd
     # margin rounds up.
     test "a centred crop with an odd margin starts at the later pixel" do
       stripes =
-        40
-        |> Image.new!(10, color: [0, 0, 0])
+        Image.new!(40, 10, color: [0, 0, 0])
         |> Image.Draw.rect!(15, 0, 1, 10, color: :red)
 
       for fit <- [:cover, :crop, :extract], gravity <- [:center, :north, :south] do
@@ -612,25 +631,25 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "a crop offset is the top-left corner in resized pixels, clamped" do
-      assert Image.get_pixel!(cropped(:cover, {:crop_offset, 15, 0}), 4, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:crop_offset, 15, 0}), 4, 5), 3) ==
                [255, 0, 0]
 
-      assert Image.get_pixel!(cropped(:cover, {:crop_offset, 15, 0}), 5, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:crop_offset, 15, 0}), 5, 5), 3) ==
                [0, 255, 0]
 
-      assert Image.get_pixel!(cropped(:cover, {:crop_offset, 1000, 0}), 0, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:crop_offset, 1000, 0}), 0, 5), 3) ==
                [0, 255, 0]
     end
 
     test "a crop centre is the centre in resized pixels, clamped" do
       # Centred on 20 the crop spans 15..24: red then green at column 5.
-      assert Image.get_pixel!(cropped(:cover, {:crop_center, 20, 5}), 4, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:crop_center, 20, 5}), 4, 5), 3) ==
                [255, 0, 0]
 
-      assert Image.get_pixel!(cropped(:cover, {:crop_center, 20, 5}), 5, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:crop_center, 20, 5}), 5, 5), 3) ==
                [0, 255, 0]
 
-      assert Image.get_pixel!(cropped(:cover, {:crop_center, 0, 0}), 0, 5) |> Enum.take(3) ==
+      assert Enum.take(Image.get_pixel!(cropped(:cover, {:crop_center, 0, 0}), 0, 5), 3) ==
                [255, 0, 0]
     end
 
@@ -1346,7 +1365,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "ImageKit fo- and x-/y- choose the section that cm-pad_extract cuts" do
       image =
-        Image.new!(600, 600, color: :green) |> Image.Draw.rect!(0, 0, 300, 600, color: :blue)
+        Image.new!(600, 600, color: :green)
+        |> Image.Draw.rect!(0, 0, 300, 600, color: :blue)
 
       for {options, color} <- [
             {"fo-left", [0, 0, 255]},
@@ -1552,7 +1572,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Segment is a no-operation placeholder", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Segment{kind: :foreground})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Segment{kind: :foreground})
 
     assert {:ok, ^image} = Interpreter.execute(pipeline, image)
   end
@@ -1570,7 +1592,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         position: {:offset, [top: nil, right: 10, bottom: 10, left: nil]}
       }
 
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       assert {:ok, composed} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
@@ -1596,13 +1620,17 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "errors when no resolver is supplied", %{image: image} do
       layer = %Operations.Draw.Layer{source: Image.Plug.Source.hosted("a", "b.png")}
 
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       assert {:error, %Error{tag: :invalid_option}} = Interpreter.execute(pipeline, image, [])
     end
 
     test "an empty Draw operation errors :not_implemented", %{image: image} do
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: []})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Draw{layers: []})
 
       assert {:error, %Error{tag: :not_implemented}} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
@@ -1616,7 +1644,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         fit: :cover
       }
 
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       assert {:ok, _composed} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
@@ -1629,7 +1659,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       layer =
         struct!(Operations.Draw.Layer, [source: Image.Plug.Source.hosted("a", "b.png")] ++ fields)
 
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       Interpreter.execute(pipeline, base, resolve_layer_source: fn _source -> {:ok, overlay} end)
     end
@@ -2023,8 +2055,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     # Dark grey on the left, light grey on the right.
     defp grey_step do
-      40
-      |> Image.new!(20, color: [90, 90, 90])
+      Image.new!(40, 20, color: [90, 90, 90])
       |> Image.Draw.rect!(20, 0, 20, 20, color: [150, 150, 150])
     end
 
@@ -2057,8 +2088,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "alpha: :keep leaves the opacity as it is, :sharpen does not" do
       image =
-        40
-        |> Image.new!(20, color: [90, 90, 90, 100], bands: 4)
+        Image.new!(40, 20, color: [90, 90, 90, 100], bands: 4)
         |> Image.Draw.rect!(20, 0, 20, 20, color: [150, 150, 150, 200])
 
       operation = %Operations.Sharpen{method: :unsharp_mask, sigma: 1.0}
@@ -2089,13 +2119,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     # Black on the left, white on the right.
     defp step do
-      40
-      |> Image.new!(20, color: :black)
+      Image.new!(40, 20, color: :black)
       |> Image.Draw.rect!(20, 0, 20, 20, color: :white)
     end
 
     defp grey_at(image, x, y) do
-      image |> Image.get_pixel!(x, y) |> hd()
+      image
+      |> Image.get_pixel!(x, y)
+      |> hd()
     end
 
     test "light: :linear averages light, :encoded averages pixel values" do
@@ -2119,7 +2150,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "edges: :mirror reflects the image, :copy repeats its edge pixels" do
       # A white column one pixel in from the left edge.
-      image = 40 |> Image.new!(20, color: :black) |> Image.Draw.rect!(1, 0, 1, 20, color: :white)
+      image =
+        Image.new!(40, 20, color: :black)
+        |> Image.Draw.rect!(1, 0, 1, 20, color: :white)
+
       blur = %Operations.Blur{sigma: 2.0, mask: :full}
       {:ok, copied} = blurred(blur, image)
       {:ok, mirrored} = blurred(%{blur | edges: :mirror}, image)
@@ -2253,7 +2287,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       for options <- [[], [output_format: :png]] do
         assert {:ok, rotated} = Interpreter.execute(pipeline, image, options)
-        assert Image.get_pixel!(rotated, 0, 0) |> List.last() == 0
+
+        assert List.last(Image.get_pixel!(rotated, 0, 0)) == 0
       end
     end
   end
@@ -2347,7 +2382,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "a relative region is cut at its relative offset" do
       half = {:relative, 0.5, :down}
-      image = Image.new!(864, 576) |> Image.Draw.rect!(86, 58, 432, 288, color: :red)
+
+      image =
+        Image.new!(864, 576)
+        |> Image.Draw.rect!(86, 58, 432, 288, color: :red)
 
       resize = %Operations.Resize{
         width: half,
@@ -2357,7 +2395,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       }
 
       assert {:ok, region} =
-               Pipeline.new() |> Pipeline.append(resize) |> Interpreter.execute(image)
+               Pipeline.new()
+               |> Pipeline.append(resize)
+               |> Interpreter.execute(image)
 
       assert {432, 288, 3} = Image.shape(region)
       assert [255, 0, 0] = Image.get_pixel!(region, 0, 0)
@@ -2434,7 +2474,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     # The image is read twice: for the range, and to stretch it.
     test "reads an image from a file" do
-      equalized = @landscape |> Image.open!() |> equalized()
+      equalized =
+        @landscape
+        |> Image.open!()
+        |> equalized()
 
       assert {:ok, binary} = Image.write(equalized, :memory, suffix: ".jpg")
       assert Image.shape(Image.from_binary!(binary)) == Image.shape(Image.open!(@landscape))
@@ -2445,7 +2488,11 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     defp vignette_alpha(strength, points, image \\ Image.new!(200, 200, color: [0, 0, 255])) do
       pipeline = Pipeline.append(Pipeline.new(), %Operations.Vignette{strength: strength})
       assert {:ok, vignetted} = Interpreter.execute(pipeline, image)
-      for {x, y} <- points, do: Image.get_pixel!(vignetted, x, y) |> List.last()
+
+      for {x, y} <- points,
+          do:
+            Image.get_pixel!(vignetted, x, y)
+            |> List.last()
     end
 
     # The alpha of the live CDN's 200x200 renderings, from the left edge to the
@@ -2486,11 +2533,16 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         assert Image.shape(cut) == {width, height, 4}
 
         # The ellipse fills pi / 4 of its box.
-        covered = cut[3] |> Image.average!() |> List.wrap() |> List.last()
+        covered =
+          cut[3]
+          |> Image.average!()
+          |> List.wrap()
+          |> List.last()
+
         assert_in_delta covered / 255, :math.pi() / 4, 0.01
 
         # A quarter of the way along, where a pill would already be straight.
-        assert Image.get_pixel!(cut, div(width, 4), 1) |> List.last() == 0
+        assert List.last(Image.get_pixel!(cut, div(width, 4), 1)) == 0
       end
     end
 
@@ -2511,12 +2563,16 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "keeps a 16-bit image opaque" do
-      image = Image.new!(60, 40, color: [0, 0, 255]) |> Image.to_colorspace!(:rgb16)
+      image =
+        Image.new!(60, 40, color: [0, 0, 255])
+        |> Image.to_colorspace!(:rgb16)
 
       for radius <- [5, :max] do
         cut = rounded(radius, image)
-        assert Image.get_pixel!(cut, 30, 20) |> List.last() == 65_535
-        assert Image.get_pixel!(cut, 0, 0) |> List.last() == 0
+
+        assert List.last(Image.get_pixel!(cut, 30, 20)) == 65_535
+
+        assert List.last(Image.get_pixel!(cut, 0, 0)) == 0
       end
     end
   end
@@ -2685,7 +2741,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         )
 
       assert {:ok, bordered} =
-               Pipeline.new() |> Pipeline.append(operation) |> Interpreter.execute(image)
+               Pipeline.new()
+               |> Pipeline.append(operation)
+               |> Interpreter.execute(image)
 
       bordered
     end
@@ -2780,14 +2838,15 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       assert {:ok, bordered} = Interpreter.execute(pipeline, blue(100, 80))
       assert Image.shape(bordered) == {120, 100, 4}
-      assert Image.get_pixel!(bordered, 2, 2) |> List.last() == 0
+
+      assert List.last(Image.get_pixel!(bordered, 2, 2)) == 0
 
       # Along the diagonal: border, then image, and opaque all the way.
       assert Image.get_pixel!(bordered, 13, 13) == [255, 0, 0, 255]
       assert Image.get_pixel!(bordered, 20, 20) == [0, 0, 255, 255]
 
       for offset <- 11..40 do
-        assert Image.get_pixel!(bordered, offset, offset) |> List.last() >= 254
+        assert List.last(Image.get_pixel!(bordered, offset, offset)) >= 254
       end
     end
   end

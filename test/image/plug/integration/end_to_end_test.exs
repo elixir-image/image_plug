@@ -100,7 +100,11 @@ defmodule Image.Plug.Integration.EndToEndTest do
       # source big enough to exceed Bandit's default chunk size.
       # Allow one chunk in pathological cases (very small encoded
       # output) and assert the body is non-trivial.
-      total = chunks |> Enum.map(&byte_size/1) |> Enum.sum()
+      total =
+        chunks
+        |> Enum.map(&byte_size/1)
+        |> Enum.sum()
+
       assert total > 0
     end
   end

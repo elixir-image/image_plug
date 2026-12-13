@@ -53,7 +53,10 @@ defmodule Image.Plug.Pipeline.EncoderTest do
                    buffer: :bytes
                  )
 
-        assert [^value, ^value, ^value] = bytes |> Image.from_binary!() |> Image.get_pixel!(4, 4)
+        assert [^value, ^value, ^value] =
+                 bytes
+                 |> Image.from_binary!()
+                 |> Image.get_pixel!(4, 4)
       end
     end
 

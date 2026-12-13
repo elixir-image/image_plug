@@ -63,7 +63,12 @@ defmodule Image.Plug.Provider.Cloudinary.Signing do
       when is_binary(path) and is_binary(primary_key) do
     {signed_path, query} = split_query(path)
     {prefix, rest} = split_at_delivery(signed_path)
-    {transformation, version, source} = rest |> String.split("/") |> URL.split_segments()
+
+    {transformation, version, source} =
+      rest
+      |> String.split("/")
+      |> URL.split_segments()
+
     source = Enum.map(source, &escape/1)
     signature = compute_signature(Enum.join(transformation ++ source, "/"), primary_key)
 

@@ -103,7 +103,9 @@ defmodule Image.Plug.Provider.Cloudinary.SigningTest do
 
   test "a path that is not a Cloudinary one, or is badly escaped, does not raise" do
     for path <- ["", "/", "/cat.jpg", "/demo/image/upload", "/demo/image/upload/%zz.jpg"] do
-      assert path |> Signing.sign(["k"]) |> Signing.verify(["k"], required?: true) == :ok
+      assert path
+             |> Signing.sign(["k"])
+             |> Signing.verify(["k"], required?: true) == :ok
 
       assert {:error, %Error{tag: :signature_required}} =
                Signing.verify(path, ["k"], required?: true)

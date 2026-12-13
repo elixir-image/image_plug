@@ -89,7 +89,10 @@ defmodule Image.Plug.Provider.Cloudinary do
   # `URL.parse/2` has found an account, resource type and delivery type after
   # the mount.
   defp segments_after_delivery(conn, options) do
-    mount = options |> Keyword.get(:mount, "") |> String.split("/", trim: true)
+    mount =
+      options
+      |> Keyword.get(:mount, "")
+      |> String.split("/", trim: true)
 
     {_prefix, "/" <> rest} =
       Image.Plug.Signing.split_request_path(conn, mount ++ [:account, :resource_type, :delivery])

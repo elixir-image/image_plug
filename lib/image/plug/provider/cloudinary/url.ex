@@ -257,10 +257,10 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
     # (one path segment) or written in the natural form (split into
     # multiple segments by `/`). Path-split collapses `https://` to
     # `https:/`, so we restore the missing slash on rejoin.
+    rejoined = Enum.join(segments, "/")
+
     joined =
-      segments
-      |> Enum.join("/")
-      |> case do
+      case rejoined do
         "http:/" <> rest = original ->
           if String.starts_with?(rest, "/") do
             original

@@ -314,25 +314,41 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # Resize family ----------------------------------------------------
 
   defp apply_entry("width", "auto", acc, _strict?) do
-    {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, :auto)}}
+    {:ok,
+     %{
+       acc
+       | resize: Map.put(ensure_resize(acc.resize), :width, :auto)
+     }}
   end
 
   defp apply_entry("width", value, acc, _strict?) do
     with {:ok, integer} <- parse_side("width", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, integer)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :width, integer)
+       }}
     end
   end
 
   defp apply_entry("height", value, acc, _strict?) do
     with {:ok, integer} <- parse_side("height", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, integer)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :height, integer)
+       }}
     end
   end
 
   defp apply_entry("fit", value, acc, _strict?) do
     case Map.fetch(@fit_atoms, value) do
       {:ok, atom} ->
-        {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:fit, atom)}}
+        {:ok,
+         %{
+           acc
+           | resize: Map.put(ensure_resize(acc.resize), :fit, atom)
+         }}
 
       :error ->
         {:error, invalid("fit", value)}
@@ -341,13 +357,19 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp apply_entry("gravity", value, acc, _strict?) do
     with {:ok, gravity} <- parse_gravity(value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:gravity, gravity)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :gravity, gravity)
+       }}
     end
   end
 
   defp apply_entry("dpr", value, acc, _strict?) do
     with {:ok, dpr} <- parse_density(value) do
-      resize = ensure_resize(acc.resize) |> Map.put(:dpr, dpr)
+      resize =
+        Map.put(ensure_resize(acc.resize), :dpr, dpr)
+
       output = %{acc.output | dpr: dpr}
       {:ok, %{acc | resize: resize, output: output}}
     end
@@ -355,7 +377,11 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp apply_entry("zoom", value, acc, _strict?) do
     with {:ok, float} <- parse_non_neg_float("zoom", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:face_zoom, float)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :face_zoom, float)
+       }}
     end
   end
 
@@ -568,8 +594,11 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     number = plain_number(value)
 
     case Number.parse(number) do
-      {:ok, number} -> {:ok, number |> max(1) |> min(3)}
-      :error -> {:error, invalid("dpr", value)}
+      {:ok, number} ->
+        {:ok, min(max(number, 1), 3)}
+
+      :error ->
+        {:error, invalid("dpr", value)}
     end
   end
 

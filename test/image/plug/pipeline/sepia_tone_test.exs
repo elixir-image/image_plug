@@ -20,8 +20,7 @@ defmodule Image.Plug.Pipeline.SepiaToneTest do
 
   test "counts transparent pixels, as the live CDN does" do
     image =
-      10
-      |> Image.new!(10, color: [0, 0, 0, 0])
+      Image.new!(10, 10, color: [0, 0, 0, 0])
       |> Image.Draw.rect!(0, 0, 10, 3, color: [52, 72, 197, 255])
 
     for {strength, transparent, blue} <- [
@@ -36,8 +35,7 @@ defmodule Image.Plug.Pipeline.SepiaToneTest do
 
   test "stretches the tones of the image as a whole" do
     image =
-      20
-      |> Image.new!(10, color: [20, 20, 20])
+      Image.new!(20, 10, color: [20, 20, 20])
       |> Image.Draw.rect!(10, 0, 10, 10, color: [230, 230, 230])
 
     result = toned(image, 0.8)

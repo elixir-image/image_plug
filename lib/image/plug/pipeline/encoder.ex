@@ -260,7 +260,10 @@ defmodule Image.Plug.Pipeline.Encoder do
   # quality of 0.
   defp accepted_types(accept) do
     for entry <- String.split(accept, ","),
-        [type | parameters] = entry |> String.downcase() |> String.split(";"),
+        [type | parameters] =
+          entry
+          |> String.downcase()
+          |> String.split(";"),
         not Enum.any?(parameters, &zero_quality?/1) do
       String.trim(type)
     end

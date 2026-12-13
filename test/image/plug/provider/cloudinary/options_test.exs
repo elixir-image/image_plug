@@ -386,7 +386,10 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
       for options <- ["r_-1", "r_abc", "o_100.5", "o_-1", "q_0", "q_100.5", "q_1e1"] do
         assert {options, {:error, :invalid_option}} ==
-                 {options, options |> Options.parse() |> error_tag()}
+                 {options,
+                  options
+                  |> Options.parse()
+                  |> error_tag()}
       end
     end
 

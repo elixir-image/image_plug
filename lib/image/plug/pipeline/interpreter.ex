@@ -2479,14 +2479,22 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp focal_offset({:xy, fx, fy}, w, h, tw, th) do
-    x = round((w - tw) * fx) |> clamp_offset(w - tw)
-    y = round((h - th) * fy) |> clamp_offset(h - th)
+    x =
+      clamp_offset(round((w - tw) * fx), w - tw)
+
+    y =
+      clamp_offset(round((h - th) * fy), h - th)
+
     {x, y}
   end
 
   defp focal_offset({:focal, fx, fy}, w, h, tw, th) do
-    x = round(w * fx - tw / 2) |> clamp_offset(w - tw)
-    y = round(h * fy - th / 2) |> clamp_offset(h - th)
+    x =
+      clamp_offset(round(w * fx - tw / 2), w - tw)
+
+    y =
+      clamp_offset(round(h * fy - th / 2), h - th)
+
     {x, y}
   end
 

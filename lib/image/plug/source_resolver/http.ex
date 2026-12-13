@@ -267,7 +267,7 @@ defmodule Image.Plug.SourceResolver.HTTP do
 
   defp valid_host?(host) do
     Regex.match?(@host_name, host) or
-      match?({:ok, _address}, host |> String.to_charlist() |> :inet.parse_address())
+      match?({:ok, _address}, :inet.parse_address(String.to_charlist(host)))
   end
 
   defp ensure_host_allowed(_host, :any) do

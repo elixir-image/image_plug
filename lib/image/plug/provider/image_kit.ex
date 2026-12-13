@@ -99,7 +99,10 @@ defmodule Image.Plug.Provider.ImageKit do
   defp endpoint(conn, options) do
     segments =
       for key <- [:mount, :endpoint],
-          segment <- options |> Keyword.get(key, "") |> String.split("/", trim: true) do
+          segment <-
+            options
+            |> Keyword.get(key, "")
+            |> String.split("/", trim: true) do
         segment
       end
 

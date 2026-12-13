@@ -115,8 +115,11 @@ defmodule Image.Plug.Provider.Number do
   @spec parse_float(String.t()) :: {float(), String.t()} | :error
   def parse_float(value) when is_binary(value) do
     case Float.parse(value) do
-      {number, rest} -> {number |> max(-@largest / 1) |> min(@largest / 1), rest}
-      :error -> :error
+      {number, rest} ->
+        {min(max(number, -@largest / 1), @largest / 1), rest}
+
+      :error ->
+        :error
     end
   end
 

@@ -206,7 +206,8 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
       assert {Image.width(rendered), Image.height(rendered)} == {20, 40}
 
       assert {:ok, +0.0} =
-               Image.compare(rendered, expected) |> then(fn {:ok, m, _} -> {:ok, m} end)
+               Image.compare(rendered, expected)
+               |> then(fn {:ok, m, _} -> {:ok, m} end)
     end
 
     test "out-of-range angle → malformed_url" do

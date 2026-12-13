@@ -178,7 +178,7 @@ defmodule Image.Plug.VariantStore.Persistence.File do
             name: name,
             pipeline: pipeline,
             options: options,
-            metadata: Map.get(entry, "metadata", %{}) |> ensure_map(),
+            metadata: ensure_map(Map.get(entry, "metadata", %{})),
             never_require_signed_urls?: !!Map.get(entry, "never_require_signed_urls", false),
             inserted_at: parse_iso(Map.get(entry, "inserted_at")),
             updated_at: parse_iso(Map.get(entry, "updated_at"))

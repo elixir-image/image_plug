@@ -49,7 +49,9 @@ defmodule Image.Plug.Pipeline.Okhsl do
   ### Example
 
       iex> slopes = Image.Plug.Pipeline.Okhsl.slopes(29.2)
-      iex> slopes |> Tuple.to_list() |> Enum.map(&Float.round(&1, 2))
+      iex> slopes
+      ...>   |> Tuple.to_list()
+      ...>   |> Enum.map(&Float.round(&1, 2))
       [0.41, 0.69, 0.33, 0.67]
 
   """
@@ -79,7 +81,8 @@ defmodule Image.Plug.Pipeline.Okhsl do
 
   ### Example
 
-      iex> Image.Plug.Pipeline.Okhsl.bulge(0.5, 29.2) |> Float.round(2)
+      iex> Image.Plug.Pipeline.Okhsl.bulge(0.5, 29.2)
+      ...>   |> Float.round(2)
       0.82
 
   """

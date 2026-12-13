@@ -353,13 +353,13 @@ defmodule Image.Plug do
   end
 
   defp dispatch_parsed(conn, {:info, kind, source} = parsed, options) do
-    with :ok <- verify_signature(conn, parsed, options) |> wrap_unit() do
+    with :ok <- wrap_unit(verify_signature(conn, parsed, options)) do
       run_info(conn, kind, source, options)
     end
   end
 
   defp dispatch_parsed(conn, parsed, options) do
-    with :ok <- verify_signature(conn, parsed, options) |> wrap_unit() do
+    with :ok <- wrap_unit(verify_signature(conn, parsed, options)) do
       run_render(conn, parsed, options)
     end
   end

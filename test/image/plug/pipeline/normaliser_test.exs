@@ -7,20 +7,26 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
   alias Image.Plug.Pipeline.Operations
 
   test "drops a Resize operation with no dimensions" do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Resize{})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{})
 
     assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
   end
 
   test "keeps a Resize operation with width set" do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 200})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{width: 200})
 
     assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200}]}} =
              Normaliser.normalise(pipeline)
   end
 
   test "drops Rotate{angle: 0}" do
-    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Rotate{angle: 0})
+    pipeline =
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Rotate{angle: 0})
 
     assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
   end
@@ -273,25 +279,33 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
     end
 
     test "drops Sharpen{sigma: 0}" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Sharpen{sigma: 0})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Sharpen{sigma: 0})
 
       assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "drops Blur{sigma: 0}" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Blur{sigma: 0})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Blur{sigma: 0})
 
       assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "drops Adjust with all multipliers 1.0" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Adjust{})
 
       assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "keeps Adjust when any multiplier differs from 1.0" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{brightness: 1.2})
+      pipeline =
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Adjust{brightness: 1.2})
 
       assert {:ok, %Pipeline{operations: [%Operations.Adjust{}]}} = Normaliser.normalise(pipeline)
     end
@@ -324,14 +338,16 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
 
     test "drops Border with all-zero sides" do
       pipeline =
-        Pipeline.new() |> Pipeline.append(%Operations.Border{color: "#fff"})
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Border{color: "#fff"})
 
       assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "drops explicit Trim with all-zero sides" do
       pipeline =
-        Pipeline.new() |> Pipeline.append(%Operations.Trim{mode: :explicit})
+        Pipeline.new()
+        |> Pipeline.append(%Operations.Trim{mode: :explicit})
 
       assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end

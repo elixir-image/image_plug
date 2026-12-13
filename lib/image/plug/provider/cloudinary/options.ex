@@ -1102,13 +1102,21 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp apply_entry("w", value, acc, _strict?) do
     with {:ok, side} <- parse_side("w", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, side)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :width, side)
+       }}
     end
   end
 
   defp apply_entry("h", value, acc, _strict?) do
     with {:ok, side} <- parse_side("h", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, side)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :height, side)
+       }}
     end
   end
 
@@ -1116,7 +1124,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     case Number.parse(value) do
       {:ok, number} when number > 0 ->
         dpr = min(number, 3)
-        resize = ensure_resize(acc.resize) |> Map.put(:dpr, dpr)
+
+        resize =
+          Map.put(ensure_resize(acc.resize), :dpr, dpr)
+
         {:ok, %{acc | resize: resize, dpr: dpr, output: %{acc.output | dpr: dpr}}}
 
       _ ->
@@ -1131,7 +1142,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_entry("z", value, acc, _strict?) do
     case Number.parse_float(value) do
       {f, ""} when f >= 0.0 and f <= 1.0 ->
-        resize = ensure_resize(acc.resize) |> Map.put(:face_zoom, f)
+        resize =
+          Map.put(ensure_resize(acc.resize), :face_zoom, f)
+
         {:ok, %{acc | resize: resize}}
 
       _ ->
@@ -1607,7 +1620,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_effect("vignette", value, acc) do
     case Number.parse_integer(value) do
       {n, ""} ->
-        operation = %Operations.Vignette{strength: (n |> max(0) |> min(100)) / 100}
+        operation = %Operations.Vignette{
+          strength: min(max(n, 0), 100) / 100
+        }
+
         {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _other ->

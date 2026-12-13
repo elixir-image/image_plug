@@ -70,7 +70,8 @@ defmodule Image.Plug.Signing do
 
   ### Example
 
-      iex> Image.Plug.Signing.sign("/foo.jpg", ["secret"]) |> String.starts_with?("/foo.jpg?sig=")
+      iex> Image.Plug.Signing.sign("/foo.jpg", ["secret"])
+      ...>   |> String.starts_with?("/foo.jpg?sig=")
       true
 
   """
@@ -163,9 +164,9 @@ defmodule Image.Plug.Signing do
   def split_request_path(%Plug.Conn{request_path: path, script_name: script_name}, skipped) do
     count = length(script_name) + length(skipped)
 
-    ~r"\A(?:/+[^/]+){#{count}}"
-    |> Regex.run(path)
-    |> case do
+    match = Regex.run(~r"\A(?:/+[^/]+){#{count}}", path)
+
+    case match do
       [prefix] -> {prefix, String.replace_prefix(path, prefix, "")}
       nil -> {"", path}
     end
@@ -273,6 +274,7 @@ defmodule Image.Plug.Signing do
   end
 
   defp hmac(key, payload) when is_binary(key) and is_binary(payload) do
-    :crypto.mac(:hmac, :sha256, key, payload) |> Base.encode16(case: :lower)
+    :crypto.mac(:hmac, :sha256, key, payload)
+    |> Base.encode16(case: :lower)
   end
 end

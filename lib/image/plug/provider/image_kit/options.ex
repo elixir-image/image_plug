@@ -1030,13 +1030,21 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_entry("w", value, acc, _strict?) do
     with {:ok, side} <- parse_side("w", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:width, side)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :width, side)
+       }}
     end
   end
 
   defp apply_entry("h", value, acc, _strict?) do
     with {:ok, side} <- parse_side("h", value) do
-      {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:height, side)}}
+      {:ok,
+       %{
+         acc
+         | resize: Map.put(ensure_resize(acc.resize), :height, side)
+       }}
     end
   end
 
@@ -1063,7 +1071,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp apply_entry("z", value, acc, _strict?) do
     case Number.parse_float(value) do
       {f, ""} when f >= 0.0 and f <= 1.0 ->
-        resize = ensure_resize(acc.resize) |> Map.put(:face_zoom, f)
+        resize =
+          Map.put(ensure_resize(acc.resize), :face_zoom, f)
+
         {:ok, %{acc | resize: resize}}
 
       _ ->
@@ -1073,7 +1083,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_entry("dpr", value, acc, _strict?) do
     with {:ok, dpr} <- parse_density(value) do
-      resize = ensure_resize(acc.resize) |> Map.put(:dpr, dpr)
+      resize =
+        Map.put(ensure_resize(acc.resize), :dpr, dpr)
+
       {:ok, %{acc | resize: resize, output: %{acc.output | dpr: dpr}}}
     end
   end
@@ -1089,7 +1101,11 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp apply_entry("fo", value, acc, _strict?) do
     case Map.fetch(@fo_to_gravity, value) do
       {:ok, gravity} ->
-        {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:gravity, gravity)}}
+        {:ok,
+         %{
+           acc
+           | resize: Map.put(ensure_resize(acc.resize), :gravity, gravity)
+         }}
 
       :error ->
         {:error, invalid("fo", value)}

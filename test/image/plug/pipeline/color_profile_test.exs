@@ -16,8 +16,7 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
 
   defp wide(color) do
     {:ok, image} =
-      20
-      |> Image.new!(20, color: color)
+      Image.new!(20, 20, color: color)
       |> Image.to_colorspace(:p3, [])
 
     image
@@ -96,8 +95,7 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
 
     test "converts CMYK to sRGB, with a profile or without" do
       {:ok, cmyk} =
-        4
-        |> Image.new!(4, color: @red)
+        Image.new!(4, 4, color: @red)
         |> Image.to_colorspace(:cmyk)
 
       for image <- [cmyk, without_field(cmyk)], mode <- [:srgb, :keep] do
@@ -111,8 +109,7 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
 
     test "keeps a grey image grey" do
       {:ok, grey} =
-        4
-        |> Image.new!(4, color: [100, 100, 100])
+        Image.new!(4, 4, color: [100, 100, 100])
         |> Image.to_colorspace(:bw)
 
       for mode <- [:srgb, :keep] do
@@ -258,8 +255,7 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
 
     test "compares a colour to trim with the values of the image" do
       {:ok, framed} =
-        10
-        |> Image.new!(10, color: :white)
+        Image.new!(10, 10, color: :white)
         |> Image.embed(20, 20, background: @red)
 
       {:ok, profile} = ICCProfile.embedded(wide(@red))

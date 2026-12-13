@@ -810,7 +810,11 @@ defmodule Image.PlugTest do
     test "If-None-Match takes a list, a weak ETag and an asterisk" do
       options = build_options()
       url = "/cdn-cgi/image/width=100,format=jpeg/sample.jpg"
-      [etag] = conn(:get, url) |> Image.Plug.call(options) |> Plug.Conn.get_resp_header("etag")
+
+      [etag] =
+        conn(:get, url)
+        |> Image.Plug.call(options)
+        |> Plug.Conn.get_resp_header("etag")
 
       for {value, status} <- [
             {"W/" <> etag, 304},
@@ -1043,7 +1047,9 @@ defmodule Image.PlugTest do
 
       url = "/cdn-cgi/image/width=400,format=jpeg,draw=#{inner}/sample.jpg"
 
-      conn = conn(:get, url) |> Image.Plug.call(plug_options)
+      conn =
+        conn(:get, url)
+        |> Image.Plug.call(plug_options)
 
       assert conn.status == 200
       assert binary_part(conn.resp_body, 0, 3) == <<0xFF, 0xD8, 0xFF>>

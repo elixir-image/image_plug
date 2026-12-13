@@ -233,7 +233,7 @@ defmodule Image.Plug.Admin do
            name: name,
            pipeline: pipeline,
            options: options_string,
-           metadata: Map.get(params, "metadata", %{}) |> ensure_map(),
+           metadata: ensure_map(Map.get(params, "metadata", %{})),
            never_require_signed_urls?: !!Map.get(params, "never_require_signed_urls", false)
          }}
 
@@ -251,7 +251,7 @@ defmodule Image.Plug.Admin do
          existing
          | pipeline: pipeline,
            options: options_string,
-           metadata: Map.get(params, "metadata", existing.metadata) |> ensure_map(),
+           metadata: ensure_map(Map.get(params, "metadata", existing.metadata)),
            never_require_signed_urls?:
              case Map.fetch(params, "never_require_signed_urls") do
                {:ok, value} -> !!value
@@ -289,7 +289,10 @@ defmodule Image.Plug.Admin do
 
   defp operation_to_json(%struct{} = operation) do
     %{
-      "kind" => struct |> Module.split() |> List.last(),
+      "kind" =>
+        struct
+        |> Module.split()
+        |> List.last(),
       "fields" =>
         operation
         |> Map.from_struct()

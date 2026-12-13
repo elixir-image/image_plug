@@ -164,10 +164,9 @@ defmodule Image.Plug.Provider.ImageKit.URL do
   end
 
   defp extract_query_transforms(query_string) when is_binary(query_string) do
-    query_string
-    |> URI.decode_query()
-    |> Map.fetch("tr")
-    |> case do
+    query = URI.decode_query(query_string)
+
+    case Map.fetch(query, "tr") do
       {:ok, value} -> {:ok, flatten_chained(value)}
       :error -> {:ok, ""}
     end

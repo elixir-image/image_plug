@@ -176,7 +176,10 @@ defmodule Image.Plug.VariantStore.Persistence.FileTest do
       {:ok, _} = Image.Plug.put_variant("normal", "width=200", server: server, table: table)
 
       # Read the persisted JSON: should contain "normal" but not "programmatic".
-      json = File.read!(path) |> :json.decode()
+      json =
+        File.read!(path)
+        |> :json.decode()
+
       names = Enum.map(json, & &1["name"])
 
       assert "normal" in names

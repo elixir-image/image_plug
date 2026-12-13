@@ -21,7 +21,11 @@ defmodule Image.Plug.Provider.Imgix.SigningTest do
   test "signs and verifies as imgix does" do
     for {token, url} <- @vendor_urls do
       assert Signing.verify(url, [token], required?: true) == :ok
-      assert url |> String.replace(~r/[?&]s=[0-9a-f]{32}$/, "") |> Signing.sign([token]) == url
+
+      assert url
+             |> String.replace(~r/[?&]s=[0-9a-f]{32}$/, "")
+             |> Signing.sign([token]) == url
+
       assert {:error, %Error{tag: :invalid_signature}} = Signing.verify(url, ["other"])
     end
   end

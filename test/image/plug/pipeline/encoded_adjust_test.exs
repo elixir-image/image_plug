@@ -26,7 +26,10 @@ defmodule Image.Plug.Pipeline.EncodedAdjustTest do
   ]
 
   defp adjusted(color, strengths) do
-    {:ok, image} = 2 |> Image.new!(2, color: color) |> adjust(strengths)
+    {:ok, image} =
+      Image.new!(2, 2, color: color)
+      |> adjust(strengths)
+
     Image.get_pixel!(image, 0, 0)
   end
 
@@ -99,7 +102,9 @@ defmodule Image.Plug.Pipeline.EncodedAdjustTest do
     end
 
     test "are adjusted when they are grey" do
-      {:ok, grey} = 2 |> Image.new!(2, color: [100, 100, 100]) |> Image.to_colorspace(:bw)
+      {:ok, grey} =
+        Image.new!(2, 2, color: [100, 100, 100])
+        |> Image.to_colorspace(:bw)
 
       for strengths <- [[brightness: 1.5], [brightness: 1.5, saturation: 2.0]] do
         assert {:ok, adjusted} = adjust(grey, strengths)
