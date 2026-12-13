@@ -136,10 +136,26 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Options.parse("w-60,h-300,fo-custom")
     end
 
-    for options <- ["x-10,y-10,xc-5,yc-5", "x-10,xc-5", "y-10,yc-5"] do
-      test "fo-custom with #{options} mixes the two forms and errors" do
+    # Measured on the live CDN, 2026-12-13: each axis is placed on its own,
+    # and x or y wins over xc or yc on the same axis.
+    test "x-/y- and xc-/yc- place each axis on its own" do
+      for {options, gravity} <- [
+            {"x-10,yc-200", {:crop_offset, 10, {:center, 200}}},
+            {"xc-110,y-100", {:crop_offset, {:center, 110}, 100}},
+            {"x-10,xc-300,y-100", {:crop_offset, 10, 100}},
+            {"xc-300,x-10,y-100,yc-5", {:crop_offset, 10, 100}},
+            {"x-10,xc-5,yc-7", {:crop_offset, 10, {:center, 7}}},
+            {"y-10,xc-5", {:crop_offset, {:center, 5}, 10}}
+          ] do
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: ^gravity}]}} =
+                 Options.parse("w-60,h-300,fo-custom," <> options)
+      end
+    end
+
+    test "a relative x- or y- with xc- or yc- errors" do
+      for options <- ["x-0.5,y-0.5,xc-5", "x-0.5,yc-5", "y-0.5,xc-5"] do
         assert {:error, %Error{tag: :invalid_option}} =
-                 Options.parse("w-60,h-300,fo-custom," <> unquote(options))
+                 Options.parse("w-60,h-300,fo-custom," <> options)
       end
     end
 

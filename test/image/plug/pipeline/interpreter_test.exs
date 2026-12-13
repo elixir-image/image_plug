@@ -1537,6 +1537,24 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert rgb(image, 99, 99) == [0, 0, 127]
     end
 
+    # Measured on live ImageKit with a 600x600 image, 2026-12-13.
+    test "ImageKit extract places a centre as the corner half the box before it" do
+      # A centre near the right edge is cut short there, as a corner is.
+      for options <- ["xc-550,yc-550", "x-450,yc-550", "xc-550,y-450"] do
+        image = imagekit("w-200,h-200,cm-extract," <> options, Image.new!(600, 600))
+        assert {options, Image.shape(image)} == {options, {150, 150, 3}}
+      end
+
+      # A centre near the left edge starts the box at the edge.
+      image = imagekit("w-200,h-200,cm-extract,xc-50,y-10", banded())
+      assert Image.shape(image) == {200, 200, 3}
+
+      # x-100,yc-400 is x-100,y-300: rows 300..499, green then blue from 400.
+      image = imagekit("w-200,h-200,cm-extract,x-100,yc-400", banded())
+      assert rgb(image, 5, 5) == [0, 127, 0]
+      assert rgb(image, 5, 150) == [0, 0, 127]
+    end
+
     # Measured on live ImageKit with an 864x576 image, 2026-12-13.
     test "ImageKit extract takes a missing dimension from the aspect ratio" do
       image = imagekit("w-100,cm-extract,fo-left", banded())

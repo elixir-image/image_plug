@@ -2494,11 +2494,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # An offset in pixels is one into the scaled image.
   defp unscaled_gravity({form, x, y}, scale) when form in [:crop_offset, :crop_center] do
-    {form, round(x / scale), round(y / scale)}
+    {form, unscaled_coordinate(x, scale), unscaled_coordinate(y, scale)}
   end
 
   defp unscaled_gravity(gravity, _scale) do
     gravity
+  end
+
+  defp unscaled_coordinate({:center, center}, scale) do
+    {:center, round(center / scale)}
+  end
+
+  defp unscaled_coordinate(offset, scale) do
+    round(offset / scale)
   end
 
   defp percent_resize(%Operations.Resize{size_pct: pct} = resize, image) do
@@ -2819,8 +2827,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     compass_crop(image, gravity, width, height)
   end
 
-  defp extract(image, %Operations.Resize{gravity: {:crop_offset, x, y}}, box_width, box_height) do
-    extract_span(image, {:start, x}, {:start, y}, box_width, box_height)
+  # A centre is the corner half the box before it, and a box that then runs
+  # past the right or bottom edge is cut short there, as one given by its
+  # corner is (measured on ImageKit, 2026-12-13).
+  defp extract(image, %Operations.Resize{gravity: {form, x, y}}, box_width, box_height)
+       when form in [:crop_offset, :crop_center] do
+    left = crop_corner(form, x, box_width)
+    top = crop_corner(form, y, box_height)
+    extract_span(image, {:start, left}, {:start, top}, box_width, box_height)
   end
 
   # A box placed by `:face` is centred on the largest face, and moved back
@@ -2963,13 +2977,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # The corner of the section that `:pad_extract` cuts. A position given in
   # pixels is kept, as long as it is in the image.
-  defp section_offset({:crop_offset, x, y}, width, height, _target_width, _target_height) do
-    {clamp_offset(x, width - 1), clamp_offset(y, height - 1)}
-  end
-
-  defp section_offset({:crop_center, x, y}, width, height, target_width, target_height) do
-    {clamp_offset(round(x - target_width / 2), width - 1),
-     clamp_offset(round(y - target_height / 2), height - 1)}
+  defp section_offset({form, x, y}, width, height, target_width, target_height)
+       when form in [:crop_offset, :crop_center] do
+    {clamp_offset(crop_corner(form, x, target_width), width - 1),
+     clamp_offset(crop_corner(form, y, target_height), height - 1)}
   end
 
   defp section_offset(gravity, width, height, target_width, target_height) do
@@ -3033,16 +3044,28 @@ defmodule Image.Plug.Pipeline.Interpreter do
      clamp_offset(round(y * h / height - th / 2), h - th)}
   end
 
-  defp focal_offset({:crop_offset, x, y}, w, h, tw, th) do
-    {clamp_offset(x, w - tw), clamp_offset(y, h - th)}
-  end
-
-  defp focal_offset({:crop_center, x, y}, w, h, tw, th) do
-    {clamp_offset(round(x - tw / 2), w - tw), clamp_offset(round(y - th / 2), h - th)}
+  defp focal_offset({form, x, y}, w, h, tw, th) when form in [:crop_offset, :crop_center] do
+    {clamp_offset(crop_corner(form, x, tw), w - tw),
+     clamp_offset(crop_corner(form, y, th), h - th)}
   end
 
   defp focal_offset(_other, w, h, tw, th) do
     {center_x(w, tw), center_y(h, th)}
+  end
+
+  # The corner of a box on one axis: an offset is the corner, and a centre,
+  # all of `:crop_center` or a `{:center, centre}` of `:crop_offset`, is half
+  # the box after it. A corner before the image is at its edge.
+  defp crop_corner(:crop_center, centre, box) do
+    crop_corner(:crop_offset, {:center, centre}, box)
+  end
+
+  defp crop_corner(:crop_offset, {:center, centre}, box) do
+    max(round(centre - box / 2), 0)
+  end
+
+  defp crop_corner(:crop_offset, offset, _box) do
+    offset
   end
 
   # Half a pixel rounds up (measured on ImageKit, Cloudflare and Cloudinary's

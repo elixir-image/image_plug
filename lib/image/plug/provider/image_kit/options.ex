@@ -585,45 +585,78 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     placement
   end
 
-  defp focal_gravity(%{x: x, y: y, xc: xc, yc: yc})
-       when (not is_nil(x) or not is_nil(y)) and (not is_nil(xc) or not is_nil(yc)) do
-    {:error,
-     Error.new(:invalid_option, "give either x and y or xc and yc, not both",
-       details: %{x: x, y: y, xc: xc, yc: yc}
-     )}
+  defp focal_gravity(%{x: x, y: y, xc: nil, yc: nil}) do
+    corner_gravity(x, y)
+  end
+
+  defp focal_gravity(%{x: nil, y: nil, xc: xc, yc: yc}) do
+    {:ok, {:crop_center, xc || 0, yc || 0}}
+  end
+
+  defp focal_gravity(%{x: {:relative, _}} = point) do
+    relative_with_centre(point)
+  end
+
+  defp focal_gravity(%{y: {:relative, _}} = point) do
+    relative_with_centre(point)
+  end
+
+  # Each axis is placed on its own: by `x` or `y` where it is given, which
+  # wins over `xc` or `yc`, by `xc` or `yc` otherwise, and from the edge
+  # without either, so `x-10,yc-200` is `x-10,y-100` for a box 200 high
+  # (measured on the live CDN, 2026-12-13).
+  defp focal_gravity(%{x: x, y: y, xc: xc, yc: yc}) do
+    {:ok, {:crop_offset, axis_offset(x, xc), axis_offset(y, yc)}}
   end
 
   # One coordinate without the other places the crop from the left or top edge
   # on the axis that is not given.
-  defp focal_gravity(%{x: {:pixel, x}, y: nil}) do
+  defp corner_gravity({:pixel, x}, nil) do
     {:ok, {:crop_offset, x, 0}}
   end
 
-  defp focal_gravity(%{x: nil, y: {:pixel, y}}) do
+  defp corner_gravity(nil, {:pixel, y}) do
     {:ok, {:crop_offset, 0, y}}
   end
 
-  defp focal_gravity(%{x: {:pixel, x}, y: {:pixel, y}}) do
+  defp corner_gravity({:pixel, x}, {:pixel, y}) do
     {:ok, {:crop_offset, x, y}}
   end
 
-  defp focal_gravity(%{x: {:relative, x}, y: {:relative, y}}) do
+  defp corner_gravity({:relative, x}, {:relative, y}) do
     {:ok, {:xy, x, y}}
   end
 
-  defp focal_gravity(%{x: {_x_form, x}, y: {_y_form, y}}) do
+  defp corner_gravity({_x_form, x}, {_y_form, y}) do
     {:error,
      Error.new(:invalid_option, "x and y must both be pixels or both be relative",
        details: %{x: x, y: y}
      )}
   end
 
-  defp focal_gravity(%{xc: xc, yc: yc}) when is_integer(xc) or is_integer(yc) do
-    {:ok, {:crop_center, xc || 0, yc || 0}}
+  defp corner_gravity(_x, _y) do
+    {:ok, nil}
   end
 
-  defp focal_gravity(_focal_point) do
-    {:ok, nil}
+  defp axis_offset({:pixel, offset}, _centre) do
+    offset
+  end
+
+  defp axis_offset(nil, nil) do
+    0
+  end
+
+  defp axis_offset(nil, centre) do
+    {:center, centre}
+  end
+
+  # A relative `x` or `y`, an image_plug extension, places the crop by the
+  # slack, which says nothing of a centre in pixels.
+  defp relative_with_centre(%{x: x, y: y, xc: xc, yc: yc}) do
+    {:error,
+     Error.new(:invalid_option, "a relative x or y cannot be given with xc or yc",
+       details: %{x: x, y: y, xc: xc, yc: yc}
+     )}
   end
 
   # The operations of a stage, in groups that run one after the other.

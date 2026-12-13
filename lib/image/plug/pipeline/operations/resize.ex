@@ -126,12 +126,15 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   * `{:crop_offset, x, y}` — with its top-left corner at a point in the
     pixels of the resized image, before cropping. For `:extract`, which
     does not resize, each coordinate may also be `{:relative, fraction}`
-    of the image.
+    of the image. A coordinate `{:center, c}` centres the box on `c` on
+    that axis instead, as ImageKit's `xc-` and `yc-` do beside `x-` or `y-`.
 
   * `{:crop_center, x, y}` — centred on a point in the pixels of the
     resized image, before cropping.
 
-  Every crop is clamped to the image.
+  A centre is the corner half the box before it, and a corner before the
+  image is at its edge. Every crop is clamped to the image, except that an
+  `:extract` box that runs past the right or bottom edge is cut short there.
 
   """
 
@@ -169,7 +172,7 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
           | {:crop_offset, offset(), offset()}
           | {:crop_center, non_neg_integer(), non_neg_integer()}
 
-  @type offset :: non_neg_integer() | {:relative, number()}
+  @type offset :: non_neg_integer() | {:relative, number()} | {:center, non_neg_integer()}
 
   @type position ::
           {:start | :center | :center_up | :center_down | :end, integer() | {:relative, number()}}
