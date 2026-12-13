@@ -16,9 +16,10 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
   `Operations.Orientation`, and any `Operations.Background` when the
   source is opaque, is an `Operations.Resize` that fits the whole
   image in its box (`:contain`, `:scale_down`, `:squeeze` and the pad
-  fits, or `:cover` and `:crop` given one side), without faces or
-  saliency, and its provider is one whose live CDN it matches at least
-  as well.
+  fits, or `:cover` and `:crop` given one side), or that covers the box
+  and cuts it out at a compass gravity or a point relative to the image
+  (`:cover` and `:crop` given both sides), without faces or saliency.
+  Cloudflare decodes a WebP whole, as its live CDN does.
 
   """
 
@@ -29,10 +30,35 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
   # The fits that scale the whole image, with any padding added after.
   @whole_image_fits [:contain, :scale_down, :squeeze, :pad, :pad_scale_down, :pad_extend]
 
+  # The gravities that place a cut at an edge, a corner or the middle.
+  @compass_gravities [
+    :center,
+    :north,
+    :south,
+    :east,
+    :west,
+    :north_east,
+    :north_west,
+    :south_east,
+    :south_west
+  ]
+
   # The providers whose live CDNs shrink on load (ImageKit, measured as
-  # exact) or match it at least as well as a whole decode (Cloudinary and
-  # imgix, measured on 2026-12-13).
-  @providers [Provider.ImageKit, Provider.Cloudinary, Provider.Imgix]
+  # exact; Cloudflare, closer than a whole decode for a JPEG) or that differ
+  # from it about as much as from a whole decode (Cloudinary and imgix),
+  # measured on 2026-12-13. The IIIF Image API defines the size of the
+  # result and not how it is resampled, and its servers decode at a scale.
+  @providers [
+    Provider.ImageKit,
+    Provider.Cloudinary,
+    Provider.Imgix,
+    Provider.Cloudflare,
+    Provider.IIIF
+  ]
+
+  # The providers whose live CDNs decode a WebP whole: shrunk, it moves
+  # away from them (Cloudflare, measured on 2026-12-13).
+  @whole_webp [Provider.Cloudflare]
 
   @doc """
   Returns the function to give `Image.open/2` as its `:shrink` option, or
@@ -65,8 +91,11 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
     {backgrounds, operations} = leading_backgrounds(operations)
 
     case operations do
-      [%Operations.Resize{} = resize | _rest] -> resize_shrink(resize, orientation, backgrounds)
-      _other -> nil
+      [%Operations.Resize{} = resize | _rest] ->
+        resize_shrink(resize, orientation, backgrounds, provider in @whole_webp)
+
+      _other ->
+        nil
     end
   end
 
@@ -112,9 +141,22 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
 
   # A resize the source may be shrunk for, and the function that finds by
   # how much from the header.
-  defp resize_shrink(resize, orientation, backgrounds) do
+  defp resize_shrink(resize, orientation, backgrounds, whole_webp?) do
     if whole_image?(resize) do
-      fn header -> header_factor(resize, orientation, backgrounds, header) end
+      fn header ->
+        if whole_webp? and webp?(header) do
+          1
+        else
+          header_factor(resize, orientation, backgrounds, header)
+        end
+      end
+    end
+  end
+
+  defp webp?(header) do
+    case Vix.Vips.Image.header_value(header, "vips-loader") do
+      {:ok, "webpload" <> _form} -> true
+      _other -> false
     end
   end
 
@@ -130,11 +172,39 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
   # A cover or a crop with one side has nothing to crop, and scales the
   # whole image, unless it cuts whole pixels out first.
   defp whole_image?(%Operations.Resize{fit: fit, width: width, height: height} = resize)
-       when fit in [:cover, :crop] do
-    is_nil(width) != is_nil(height) and not resize.whole_pixels?
+       when fit in [:cover, :crop] and is_nil(width) != is_nil(height) do
+    not resize.whole_pixels?
+  end
+
+  # One with both sides scales the whole image to cover the box, and cuts the
+  # box from it at a place that is a fraction of the image, so the cut is the
+  # same on the shrunk image scaled to the same size.
+  defp whole_image?(%Operations.Resize{fit: fit} = resize) when fit in [:cover, :crop] do
+    not resize.whole_pixels? and relative_place?(resize.gravity) and
+      unmoved?(resize.x_position) and unmoved?(resize.y_position)
   end
 
   defp whole_image?(_resize) do
+    false
+  end
+
+  defp relative_place?(gravity) when gravity in @compass_gravities do
+    true
+  end
+
+  defp relative_place?({form, _x, _y}) when form in [:xy, :focal] do
+    true
+  end
+
+  defp relative_place?(_gravity) do
+    false
+  end
+
+  defp unmoved?({_align, 0}) do
+    true
+  end
+
+  defp unmoved?(_position) do
     false
   end
 
@@ -153,18 +223,18 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
     Enum.split_while(operations, &match?(%Operations.Background{}, &1))
   end
 
-  # How much smaller than the source the pipeline scales it, on the side it
-  # reduces least. A pipeline that enlarges or keeps the size reduces by 1.
-  # An animation is never shrunk: each frame is resized as an image of its
-  # own. The factor is that of the side the box binds, which is the larger
-  # ratio, as libvips `thumbnail` takes it.
+  # How much smaller than the source the pipeline scales it. A pipeline that
+  # enlarges or keeps the size reduces by 1. An animation is never shrunk:
+  # each frame is resized as an image of its own. The factor of a uniform
+  # scale is that of the side the box binds, which is the larger ratio, as
+  # libvips `thumbnail` takes it.
   defp header_factor(resize, orientation, backgrounds, header) do
     if Frames.animated?(header) or filled?(backgrounds, header) do
       1
     else
       orientation = orientation || header_orientation(header)
       size = upright_size({Image.width(header), Image.height(header)}, orientation)
-      size_factor(Interpreter.scaled_size(resize, size), size)
+      size_factor(Interpreter.scaled_size(resize, size), size, resize.fit)
     end
   end
 
@@ -176,11 +246,17 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoad do
     Image.has_alpha?(header)
   end
 
-  defp size_factor({:ok, {scaled_width, scaled_height}}, {width, height}) do
+  # A squeeze scales the sides by different factors, and is shrunk only by
+  # the smaller, so that neither side is enlarged after the decode.
+  defp size_factor({:ok, {scaled_width, scaled_height}}, {width, height}, :squeeze) do
+    max(min(width / scaled_width, height / scaled_height), 1)
+  end
+
+  defp size_factor({:ok, {scaled_width, scaled_height}}, {width, height}, _fit) do
     max(max(width / scaled_width, height / scaled_height), 1)
   end
 
-  defp size_factor(:error, _size) do
+  defp size_factor(:error, _size, _fit) do
     1
   end
 

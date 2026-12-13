@@ -1,10 +1,10 @@
 # Plan 0005 — Shrink-on-load
 
-**Status:** in progress, 2026-12-13
+**Status:** implemented (v0.5.0), 2026-12-13
 
 Kip, 2026-12-13: shrink-on-load is a large performance and memory win with libvips, so image_plug uses it wherever it does not change what a CDN does.
 
-Whole-image fits on ImageKit, Cloudinary and imgix are done (uncommitted, 2026-12-13). A `Background` before the resize rides along for an opaque source (2026-12-13). Crops, Cloudflare and IIIF are not yet.
+Whole-image fits, placed crops and squeezes on every provider are done (2026-12-13). A `Background` before the resize rides along for an opaque source. Crops by faces or saliency, crops placed in pixels and Cloudinary's whole-pixel crops decode the whole source.
 
 ## Problem
 
@@ -53,7 +53,11 @@ Cloudinary and imgix are not libvips either way; shrink-on-load moves them sligh
 
 4. **Sizes.** The interpreter scales the shrunk image to the size the resize would scale the whole source to, then runs the resize with its sides in pixels of the source, so it only pads or places. The output size never changes with the shrink.
 
-5. **Per CDN.** On for ImageKit (exact). On for Cloudinary and imgix (closer). Cloudflare and IIIF off until measured.
+5. **Per CDN.** On for ImageKit (exact) and Cloudflare JPEG (closer). On for Cloudinary and imgix, which differ from live about as much either way (imgix `frog.jpg`: `w=300` 0.52 whole against 0.67 shrunk, `w=600` 0.52 against 0.46). Off for a WebP on Cloudflare, which decodes it whole (0.80 whole, 1.90 shrunk). On for IIIF, whose API defines only the size.
+
+6. **Crops.** A cover with both sides is prescaled to its covering size (`Interpreter.scaled_size/2`, rounded as the provider rounds it) and then only cut. Eligible when the gravity is a compass point or relative (`{:xy, _, _}`, `{:focal, _, _}`) and the position offsets are 0; not for `whole_pixels?` (Cloudinary), which cuts source pixels first.
+
+7. **Squeeze.** Shrunk by the smaller of its two reductions, so that neither side is enlarged after the decode.
 
 ### Interactions to check
 
@@ -67,11 +71,11 @@ Cloudinary and imgix are not libvips either way; shrink-on-load moves them sligh
 
 ## Tasks
 
-* [ ] **Crops** — `:cover` and `:crop` with both sides and a compass gravity; measure against live first.
+* [x] **Crops** — `:cover` and `:crop` with both sides and a compass gravity or relative point. ImageKit moves closer to live (1.33 → 1.22, one crop 0.38 → 0.00), imgix either way within 0.4, Cloudflare closer (0.88 → 0.59). 2026-12-13.
 
 * [x] **Pads with a background** — a `Background` before the resize changes nothing in an opaque source, so the source is shrunk and the background runs after the scale; a source with alpha is decoded whole. 2026-12-13.
 
-* [ ] **Cloudflare and IIIF** — measure against live, then add to `@providers`.
+* [x] **Cloudflare and IIIF** — Cloudflare JPEG closer (0.83 → 0.59, 1.37 → 0.63), WebP whole; IIIF on. A squeeze was shrunk by its larger reduction and enlarged after; fixed. 2026-12-13.
 
 ### Done
 

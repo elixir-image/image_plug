@@ -257,9 +257,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {:ok, operations, image}
   end
 
-  defp prescale(resize, rest, image, {width, height} = size) do
+  defp prescale(resize, rest, image, size) do
     prescaled =
-      with {:ok, stand_in} <- stand_in(width, height),
+      with {:ok, stand_in} <- stand_in(size),
            {:ok, absolute} <- absolute_resize(resize, stand_in),
            {:ok, {scaled_width, scaled_height}} <- scaled_size(resize, size),
            {:ok, scaled} <- prescaled(image, scaled_width, scaled_height) do
@@ -289,16 +289,61 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   @doc false
   # The size `resize` scales the whole of an image of `size` to, before any
-  # padding, worked out on a stand-in that libvips never computes. `:error`
-  # for a resize that does not scale the whole image.
+  # padding or cut, worked out on a stand-in that libvips never computes.
+  # `:error` for a resize that does not scale the whole image.
   @spec scaled_size(Operations.Resize.t(), {pos_integer(), pos_integer()}) ::
           {:ok, {pos_integer(), pos_integer()}} | :error
-  def scaled_size(%Operations.Resize{fit: fit} = resize, {width, height}) do
+  def scaled_size(%Operations.Resize{fit: fit, width: width, height: height} = resize, size)
+      when fit in [:cover, :crop] and not is_nil(width) and not is_nil(height) do
+    with {:ok, stand_in} <- stand_in(size),
+         {:ok, absolute} <- absolute_resize(resize, stand_in) do
+      covering_size(absolute, stand_in)
+    end
+  end
+
+  def scaled_size(%Operations.Resize{fit: fit} = resize, size) do
     unpadded = %{resize | fit: Map.get(@unpadded, fit, fit)}
 
-    with {:ok, stand_in} <- stand_in(width, height),
+    with {:ok, stand_in} <- stand_in(size),
          {:ok, absolute} <- absolute_resize(unpadded, stand_in) do
       stand_in_size(run_operation(absolute, stand_in, []))
+    end
+  end
+
+  # A cover placed here scales the image to cover the box and then cuts the
+  # box from it: the size is that of the covering image. One rounded down or
+  # up is stretched to its rounded box. One too large to make is cut first
+  # instead, and is not sized.
+  defp covering_size(%Operations.Resize{gravity: gravity} = resize, stand_in) do
+    if placed_gravity?(gravity) do
+      target = resolve_dimensions(resize, stand_in)
+      placed_covering_size(resize, stand_in, target)
+    else
+      :error
+    end
+  end
+
+  defp placed_covering_size(%Operations.Resize{rounding: rounding} = resize, stand_in, target)
+       when rounding in [:down, :up] do
+    {width, height} = rounded_cover(stand_in, target, rounding)
+
+    if rounded_cover?(resize.fit, stand_in, width, height) do
+      {:ok, {width, height}}
+    else
+      :error
+    end
+  end
+
+  defp placed_covering_size(resize, stand_in, {target_width, target_height} = target) do
+    if crop_first?(resize, stand_in, target) do
+      :error
+    else
+      dimensions = "#{target_width}x#{target_height}"
+
+      {dimensions, options} =
+        thumbnail_request(resize, stand_in, target_width, target_height, dimensions)
+
+      stand_in_size(Image.thumbnail(stand_in, dimensions, options))
     end
   end
 
@@ -311,7 +356,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # An image of the source's size whose pixels are never computed.
-  defp stand_in(width, height) do
+  defp stand_in({width, height}) do
     case Vix.Vips.Operation.black(width, height, bands: 3) do
       {:ok, _image} = success -> success
       {:error, _reason} -> :error

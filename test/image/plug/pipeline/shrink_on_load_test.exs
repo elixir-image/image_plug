@@ -26,6 +26,12 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
     normalised(pipeline)
   end
 
+  defp pipeline(Provider.IIIF, url) do
+    [region, size, rotation, quality] = String.split(url, "/")
+    {:ok, pipeline} = Provider.IIIF.Options.parse({region, size, rotation, quality}, [])
+    normalised(pipeline)
+  end
+
   defp pipeline(provider, url) do
     {:ok, pipeline} = Module.concat(provider, Options).parse(url)
     normalised(pipeline)
@@ -74,7 +80,15 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
             {Provider.Imgix, "w=0.1"},
             {Provider.Imgix, "w=100&bg=fff"},
             {Provider.ImageKit, "w-200,h-150,cm-pad_resize,bg-FF0000"},
-            {Provider.Cloudinary, "w_100,h_100,c_pad,b_red"}
+            {Provider.Cloudinary, "w_100,h_100,c_pad,b_red"},
+            {Provider.ImageKit, "w-100,h-100"},
+            {Provider.ImageKit, "w-100,h-200,fo-top"},
+            {Provider.Imgix, "w=100&h=100&fit=crop"},
+            {Provider.Imgix, "w=100&h=100&fit=crop&crop=focalpoint&fp-x=0.3&fp-y=0.7"},
+            {Provider.Cloudflare, "width=100"},
+            {Provider.Cloudflare, "width=100,height=50,fit=cover,gravity=left"},
+            {Provider.IIIF, "full/100,/0/default.jpg"},
+            {Provider.IIIF, "full/100,50/0/default.jpg"}
           ] do
         assert is_function(ShrinkOnLoad.shrink_function(pipeline(provider, url)), 1),
                "#{inspect(provider)} #{url}"
@@ -83,14 +97,15 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
 
     test "is nil when the pipeline needs the whole source" do
       for {provider, url} <- [
-            {Provider.ImageKit, "w-100,h-100"},
             {Provider.ImageKit, "w-100,fo-face"},
             {Provider.ImageKit, "w-100,h-100,c-maintain_ratio,fo-auto"},
             {Provider.Cloudinary, "w_100,h_100,c_fill"},
             {Provider.Cloudinary, "c_crop,w_100,h_100"},
-            {Provider.Imgix, "w=100&h=100&fit=crop"},
+            {Provider.Imgix, "w=100&h=100&fit=crop&crop=faces"},
+            {Provider.Imgix, "w=100&h=100&fit=crop&crop=entropy"},
             {Provider.Imgix, "trim=auto&w=100"},
-            {Provider.Cloudflare, "width=100"}
+            {Provider.IIIF, "10,10,200,200/100,/0/default.jpg"},
+            {Provider.IIIF, "square/100,/0/default.jpg"}
           ] do
         assert is_nil(ShrinkOnLoad.shrink_function(pipeline(provider, url))),
                "#{inspect(provider)} #{url}"
@@ -108,6 +123,20 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
       shrink = ShrinkOnLoad.shrink_function(pipeline(Provider.Imgix, "w=100&bg=fff"))
       assert shrink.(Image.new!(1000, 666, bands: 4)) == 1
       assert shrink.(Image.new!(1000, 666)) == 10.0
+    end
+
+    # A squeeze is shrunk by the side it reduces least, or the other would be
+    # enlarged after the decode.
+    test "gives a squeeze the smaller of its two reductions" do
+      shrink = ShrinkOnLoad.shrink_function(pipeline(Provider.ImageKit, "w-100,h-10,c-force"))
+      assert shrink.(Image.new!(1000, 1000)) == 10.0
+    end
+
+    # Measured on the live CDN, 2026-12-13: Cloudflare decodes a WebP whole.
+    test "gives 1 for a WebP on Cloudflare" do
+      shrink = ShrinkOnLoad.shrink_function(pipeline(Provider.Cloudflare, "width=50"))
+      assert shrink.(Image.open!(Path.join(@fixtures, "sample.webp"))) == 1
+      assert shrink.(Image.open!(Path.join(@fixtures, "landscape.jpg"))) > 1
     end
 
     test "gives 1 for a resize that enlarges" do
@@ -141,7 +170,20 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
             {Provider.Imgix, "w=100&h=30&fit=scale", "landscape.jpg"},
             {Provider.Imgix, "w=120&h=120&fit=fill&bg=f00", "landscape.jpg"},
             {Provider.ImageKit, "w-200,h-150,cm-pad_resize,bg-FF0000", "landscape.jpg"},
-            {Provider.Cloudinary, "w_100,h_100,c_pad,b_red", "landscape.jpg"}
+            {Provider.Cloudinary, "w_100,h_100,c_pad,b_red", "landscape.jpg"},
+            {Provider.ImageKit, "w-101,h-33", "landscape.jpg"},
+            {Provider.ImageKit, "w-33,h-101,fo-left", "sample.webp"},
+            {Provider.ImageKit, "w-90,h-90,fo-bottom_right", "landscape.jpg"},
+            {Provider.ImageKit, "w-100,h-10,c-force", "sample.webp"},
+            {Provider.Imgix, "w=101&h=33&fit=crop&crop=top,left", "landscape.jpg"},
+            {Provider.Imgix, "w=99&h=99&fit=crop&crop=focalpoint&fp-x=0.9&fp-y=0.1",
+             "sample.webp"},
+            {Provider.Cloudflare, "width=97", "landscape.jpg"},
+            {Provider.Cloudflare, "width=101,height=33,fit=cover", "landscape.jpg"},
+            {Provider.Cloudflare, "width=99,height=50,fit=crop,gravity=0.2x0.8", "landscape.jpg"},
+            {Provider.IIIF, "full/101,33/0/default.jpg", "sample.webp"},
+            {Provider.IIIF, "full/pct:7/0/default.jpg", "landscape.jpg"},
+            {Provider.IIIF, "full/,61/90/default.jpg", "landscape.jpg"}
           ] do
         {whole, shrunk, _opened} = render_both(pipeline(provider, url), fixture(name))
 
@@ -203,8 +245,8 @@ defmodule Image.Plug.Pipeline.ShrinkOnLoadTest do
       assert Image.width(Image.from_binary!(conn.resp_body)) == 100
     end
 
-    test "gives the resolver no shrink function for a crop" do
-      conn = call("/tr:w-100,h-100/landscape.jpg", Provider.ImageKit)
+    test "gives the resolver no shrink function for a crop by saliency" do
+      conn = call("/tr:w-100,h-100,fo-auto/landscape.jpg", Provider.ImageKit)
 
       assert conn.status == 200
       assert_received {:shrink, nil}

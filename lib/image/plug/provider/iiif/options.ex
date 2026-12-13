@@ -79,7 +79,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
       output = format_to_output(format)
 
-      {:ok, %Pipeline{operations: operations, output: output}}
+      {:ok, %Pipeline{operations: operations, output: output, provider: Image.Plug.Provider.IIIF}}
     end
   end
 
