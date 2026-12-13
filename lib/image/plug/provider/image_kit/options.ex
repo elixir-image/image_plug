@@ -798,34 +798,101 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  # ImageKit colours are a name, `RRGGBB`, or `RRGGBBnn` where `nn` is
-  # the opacity as a decimal percentage, `00` to `99`.
-  defp image_kit_color(key, "#" <> value) do
-    image_kit_color(key, value)
-  end
-
-  defp image_kit_color(key, <<rgb::binary-size(6), percent::binary-size(2)>> = value) do
-    if hex?(rgb) and String.match?(percent, ~r/\A[0-9]{2}\z/) do
-      alpha = round(String.to_integer(percent) * 255 / 100)
-      {:ok, "#" <> rgb <> two_hex_digits(alpha)}
-    else
-      {:error, invalid(key, value)}
-    end
-  end
-
-  defp image_kit_color(key, value) do
+  # ImageKit colours are a CSS name in lower case, or `RRGGBB` followed by
+  # anything. Characters seven and eight of a colour that is hex digits
+  # throughout, eight or more of them, are its opacity as a decimal
+  # percentage: `9A` is 9%, and one that starts with a letter is opaque.
+  # Anything else is no colour (measured on the live CDN, 2026-12-13).
+  defp image_kit_color(<<rgb::binary-size(6), rest::binary>> = value) do
     cond do
-      byte_size(value) == 6 and hex?(value) -> {:ok, "#" <> value}
-      String.match?(value, ~r/\A[a-zA-Z]+\z/) and not hex?(value) -> named_color(key, value)
-      true -> {:error, invalid(key, value)}
+      not hex?(rgb) -> named_color(value)
+      byte_size(rest) >= 2 and hex?(rest) -> {:ok, "#" <> rgb <> opacity_digits(rest)}
+      true -> {:ok, "#" <> rgb}
     end
   end
 
-  defp named_color(key, value) do
-    case Color.new(value) do
-      {:ok, _color} -> {:ok, value}
-      {:error, _reason} -> {:error, invalid(key, value)}
+  defp image_kit_color(value) do
+    named_color(value)
+  end
+
+  defp opacity_digits(<<percent::binary-size(2), _rest::binary>>) do
+    case Integer.parse(percent) do
+      {percent, _letters} -> two_hex_digits(round(percent * 255 / 100))
+      :error -> "FF"
     end
+  end
+
+  defp named_color(value) do
+    if value != "transparent" and String.match?(value, ~r/\A[a-z]+\z/) and
+         match?({:ok, _color}, Color.new(value)) do
+      {:ok, value}
+    else
+      :error
+    end
+  end
+
+  defp readable_color(value) do
+    if well_formed_color?(value) do
+      image_kit_color(value)
+    else
+      :error
+    end
+  end
+
+  defp put_background(acc, {:ok, color}) do
+    %{acc | appended: replace_or_append(acc.appended, %Operations.Background{color: color})}
+  end
+
+  defp put_background(acc, :error) do
+    acc
+  end
+
+  defp border_parts(value) do
+    cond do
+      String.contains?(value, "_") -> String.split(value, "_", parts: 2)
+      String.contains?(value, "-") -> String.split(value, "-", parts: 2)
+      true -> [value]
+    end
+  end
+
+  defp put_border(acc, [width, color]) do
+    case Number.parse_integer(width) do
+      {width, ""} when width >= 0 -> put_border(acc, width, color)
+      _unread -> acc
+    end
+  end
+
+  defp put_border(acc, _parts) do
+    acc
+  end
+
+  defp put_border(acc, width, color) do
+    if well_formed_color?(color) do
+      operation = %Operations.Border{
+        color: border_color(image_kit_color(color)),
+        top: width,
+        right: width,
+        bottom: width,
+        left: width
+      }
+
+      %{acc | appended: replace_or_append(acc.appended, operation)}
+    else
+      acc
+    end
+  end
+
+  defp border_color({:ok, color}) do
+    color
+  end
+
+  defp border_color(:error) do
+    "#000000"
+  end
+
+  # A value with a separator in it leaves the option out.
+  defp well_formed_color?(value) do
+    value != "" and not String.contains?(value, ["-", "_"])
   end
 
   defp hex?(value) do
@@ -1273,11 +1340,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # Effects ----------------------------------------------------------
 
-  defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
-    with {:ok, color} <- image_kit_color("bg", value) do
-      {:ok,
-       %{acc | appended: replace_or_append(acc.appended, %Operations.Background{color: color})}}
-    end
+  # A `bg-` ImageKit cannot read is left out.
+  defp apply_entry("bg", value, acc, _strict?) when is_binary(value) do
+    {:ok, put_background(acc, readable_color(value))}
   end
 
   # `bl-<n>` is a blur of sigma `n`, in pixels of the resized image.
@@ -1371,35 +1436,11 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # Either `b-<W>-<color>` (which our split-on-first-`-` lands as
+  # `value = "<W>-<color>"`) or `b-<W>_<color>`. ImageKit leaves out a border
+  # it cannot read, and draws one in a colour it cannot read black.
   defp apply_entry("b", value, acc, _strict?) do
-    # Either `b-<W>-<color>` (which our split-on-first-`-` lands as
-    # `value = "<W>-<color>"`) or `b-<W>_<color>` (the underscore
-    # form ImageKit also accepts).
-    parts =
-      cond do
-        String.contains?(value, "_") -> String.split(value, "_", parts: 2)
-        String.contains?(value, "-") -> String.split(value, "-", parts: 2)
-        true -> [value]
-      end
-
-    case parts do
-      [width_str, color] ->
-        with {:ok, width} <- parse_non_neg_integer("b", width_str),
-             {:ok, color} <- image_kit_color("b", color) do
-          operation = %Operations.Border{
-            color: color,
-            top: width,
-            right: width,
-            bottom: width,
-            left: width
-          }
-
-          {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
-        end
-
-      _ ->
-        {:error, invalid("b", value)}
-    end
+    {:ok, put_border(acc, border_parts(value))}
   end
 
   # Overlays ---------------------------------------------------------

@@ -405,14 +405,21 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       assert {:ok, %Pipeline{operations: [%Operations.Background{color: "#ff0000"}]}} =
                Options.parse("bg-ff0000")
 
-      # The last two of eight digits are the opacity as a percentage.
-      for {value, color} <- [{"FF000050", "#FF000080"}, {"FF000099", "#FF0000FC"}, {"red", "red"}] do
+      # Characters seven and eight of a hex colour are the opacity as a
+      # decimal percentage, as far as they are digits (measured on the live
+      # CDN, 2026-12-13).
+      for {value, color} <- [
+            {"FF000050", "#FF000080"},
+            {"FF000099", "#FF0000FC"},
+            {"FF00009A", "#FF000017"},
+            {"FF0000A0", "#FF0000FF"},
+            {"FF0000500", "#FF000080"},
+            {"FF00005", "#FF0000"},
+            {"FF0000ZZ", "#FF0000"},
+            {"red", "red"}
+          ] do
         assert {:ok, %Pipeline{operations: [%Operations.Background{color: ^color}]}} =
                  Options.parse("bg-" <> value)
-      end
-
-      for value <- ["F00", "FF0000FF"] do
-        assert {:error, %Error{tag: :invalid_option}} = Options.parse("bg-" <> value)
       end
     end
   end
@@ -515,10 +522,20 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Enum.find(operations, &is_struct(&1, Operations.Border))
     end
 
-    test "a colour that is not one is an invalid option, under its own key" do
-      for {options, key} <- [{"b-5_notacolour", "b"}, {"b-5_f00", "b"}, {"bg-notacolour", "bg"}] do
-        assert {:error, %Error{tag: :invalid_option, details: %{key: ^key}}} =
-                 Options.parse(options)
+    # Measured on the live CDN, 2026-12-13.
+    test "a colour ImageKit cannot read leaves out bg- and draws b- black" do
+      for value <- ~w(notacolour F00 RED transparent GG0000) do
+        assert {:ok, %Pipeline{operations: []}} = Options.parse("bg-" <> value)
+
+        assert {:ok, %Pipeline{operations: [%Operations.Border{color: "#000000", top: 5}]}} =
+                 Options.parse("b-5_" <> value)
+      end
+    end
+
+    test "a border or background ImageKit cannot read is left out" do
+      for options <-
+            ~w(b-abc_red b-5 b-5_ b-5.5_red b--5_red b-5_FF0000-5 b-5_FF0000_50 bg- bg-FF0000-5) do
+        assert {:ok, %Pipeline{operations: []}} = Options.parse(options), options
       end
     end
   end
