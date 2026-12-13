@@ -1,8 +1,8 @@
 defmodule Image.Plug.Pipeline.DisplayP3Adjust do
   @moduledoc """
-  Applies an `Image.Plug.Pipeline.Ops.Adjust` whose `:method` is
+  Applies an `Image.Plug.Pipeline.Operations.Adjust` whose `:method` is
   `:display_p3`, the way imgix does. The normaliser moves the
-  `Image.Plug.Pipeline.Ops.Tint` and `Image.Plug.Pipeline.Ops.Sepia` of imgix
+  `Image.Plug.Pipeline.Operations.Tint` and `Image.Plug.Pipeline.Operations.Sepia` of imgix
   into its `:tint` and `:sepia`, so all the tones run in one pass.
 
   imgix converts the image to the Display P3 colour space, works on a value
@@ -42,7 +42,7 @@ defmodule Image.Plug.Pipeline.DisplayP3Adjust do
   """
 
   alias Image.ICCProfile
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Vix.Vips.Image, as: Vimage
   alias Vix.Vips.Operation
 
@@ -98,7 +98,7 @@ defmodule Image.Plug.Pipeline.DisplayP3Adjust do
 
   * `image` is a `t:Vix.Vips.Image.t/0`.
 
-  * `adjust` is an `Image.Plug.Pipeline.Ops.Adjust`. A field of `1.0`
+  * `adjust` is an `Image.Plug.Pipeline.Operations.Adjust`. A field of `1.0`
     changes nothing.
 
   ### Returns
@@ -111,18 +111,18 @@ defmodule Image.Plug.Pipeline.DisplayP3Adjust do
   ### Example
 
       iex> image = Image.new!(1, 1, color: [100, 100, 100])
-      iex> adjust = %Image.Plug.Pipeline.Ops.Adjust{method: :display_p3, brightness: 1.2}
+      iex> adjust = %Image.Plug.Pipeline.Operations.Adjust{method: :display_p3, brightness: 1.2}
       iex> {:ok, adjusted} = Image.Plug.Pipeline.DisplayP3Adjust.apply(image, adjust)
       iex> Image.get_pixel(adjusted, 0, 0)
       {:ok, [151, 151, 151]}
 
   """
-  @spec apply(Vimage.t(), Ops.Adjust.t()) :: {:ok, Vimage.t()} | {:error, term()}
-  def apply(%Vimage{} = image, %Ops.Adjust{tint: nil, sepia: nil} = adjust) do
+  @spec apply(Vimage.t(), Operations.Adjust.t()) :: {:ok, Vimage.t()} | {:error, term()}
+  def apply(%Vimage{} = image, %Operations.Adjust{tint: nil, sepia: nil} = adjust) do
     in_display_p3(image, &adjust_light(&1, adjust))
   end
 
-  def apply(%Vimage{} = image, %Ops.Adjust{} = adjust) do
+  def apply(%Vimage{} = image, %Operations.Adjust{} = adjust) do
     with {:ok, image} <- in_color(image) do
       in_display_p3(image, &adjust_light(&1, adjust))
     end
@@ -222,7 +222,7 @@ defmodule Image.Plug.Pipeline.DisplayP3Adjust do
 
   # With `d` as `2 * l - 1`, the two halves of the overlay are one sum:
   # `c * (1 - |d|) + (|d| + d) / 2`.
-  defp tint(light, %Ops.Tint{color: color, strength: strength}) do
+  defp tint(light, %Operations.Tint{color: color, strength: strength}) do
     color = from_generic(color)
 
     with {:ok, luminance} <- luminance(light),
@@ -250,7 +250,7 @@ defmodule Image.Plug.Pipeline.DisplayP3Adjust do
     {:ok, stored}
   end
 
-  defp sepia(stored, %Ops.Sepia{strength: strength}) do
+  defp sepia(stored, %Operations.Sepia{strength: strength}) do
     with {:ok, light} <- Operation.colourspace(stored, :VIPS_INTERPRETATION_scRGB),
          {:ok, luminance} <- luminance(light),
          {:ok, index} <- to_index(luminance),

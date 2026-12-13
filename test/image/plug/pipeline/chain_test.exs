@@ -3,7 +3,7 @@ defmodule Image.Plug.Pipeline.ChainTest do
 
   alias Image.Plug.Error
   alias Image.Plug.Pipeline.Chain
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   doctest Chain
 
@@ -70,38 +70,47 @@ defmodule Image.Plug.Pipeline.ChainTest do
   end
 
   describe "reduce/4" do
-    test "applies every op, in order, whether or not the image is computed between" do
+    test "applies every operation, in order, whether or not the image is computed between" do
       image = Image.new!(4, 4, color: [0])
-      ops = List.duplicate(%Ops.Opacity{factor: 2}, 50) ++ [%Ops.Opacity{factor: 3}]
+
+      operations =
+        List.duplicate(%Operations.Opacity{factor: 2}, 50) ++ [%Operations.Opacity{factor: 3}]
 
       add_then_multiply = fn
-        %Ops.Opacity{factor: 2}, image -> Image.Math.add(image, 2)
-        %Ops.Opacity{factor: 3}, image -> Image.Math.multiply(image, 3)
+        %Operations.Opacity{factor: 2}, image -> Image.Math.add(image, 2)
+        %Operations.Opacity{factor: 3}, image -> Image.Math.multiply(image, 3)
       end
 
-      assert {:ok, result} = Chain.reduce(ops, image, add_then_multiply)
+      assert {:ok, result} = Chain.reduce(operations, image, add_then_multiply)
       assert Image.get_pixel!(result, 0, 0) == [300.0]
     end
 
-    test "stops at the first op that fails" do
+    test "stops at the first operation that fails" do
       image = Image.new!(4, 4, color: [0])
-      ops = [%Ops.Opacity{factor: 1}, %Ops.Enhance{}, %Ops.Opacity{factor: 2}]
+
+      operations = [
+        %Operations.Opacity{factor: 1},
+        %Operations.Enhance{},
+        %Operations.Opacity{factor: 2}
+      ]
 
       fail = fn
-        %Ops.Enhance{}, _image -> {:error, :failed}
-        %Ops.Opacity{factor: 1}, image -> {:ok, image}
+        %Operations.Enhance{}, _image -> {:error, :failed}
+        %Operations.Opacity{factor: 1}, image -> {:ok, image}
       end
 
-      assert Chain.reduce(ops, image, fail) == {:error, :failed}
+      assert Chain.reduce(operations, image, fail) == {:error, :failed}
     end
 
     test "lets the chain of an image over :max_pixels grow a little before refusing it" do
       image = Image.new!(10, 10, color: [0])
       keep = fn _op, image -> {:ok, image} end
-      costly = %Ops.Adjust{method: :encoded, saturation: 1.2}
+      costly = %Operations.Adjust{method: :encoded, saturation: 1.2}
 
       assert {:ok, _image} =
-               Chain.reduce([costly, %Ops.Sharpen{}, %Ops.Blur{}], image, keep, max_pixels: 99)
+               Chain.reduce([costly, %Operations.Sharpen{}, %Operations.Blur{}], image, keep,
+                 max_pixels: 99
+               )
 
       assert {:error, %Error{tag: :output_too_large}} =
                Chain.reduce([costly, costly], image, keep, max_pixels: 99)
@@ -109,8 +118,8 @@ defmodule Image.Plug.Pipeline.ChainTest do
 
     test "refuses to compute an image over :max_pixels, and only then" do
       image = Image.new!(10, 10, color: [0])
-      few = List.duplicate(%Ops.Resize{width: 10}, 3)
-      many = List.duplicate(%Ops.Resize{width: 10}, 30)
+      few = List.duplicate(%Operations.Resize{width: 10}, 3)
+      many = List.duplicate(%Operations.Resize{width: 10}, 30)
       keep = fn _op, image -> {:ok, image} end
 
       assert {:ok, _image} = Chain.reduce(few, image, keep, max_pixels: 99)

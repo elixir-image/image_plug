@@ -30,7 +30,7 @@ defmodule Image.Plug.Provider.ImageKit.Layer do
   """
 
   alias Image.Plug.{Error, Source}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   # ImageKit draws layers within layers to this depth.
   @max_depth 3
@@ -246,7 +246,7 @@ defmodule Image.Plug.Provider.ImageKit.Layer do
 
   ### Returns
 
-  * `{:ok, position}`, a position of `Image.Plug.Pipeline.Ops.Draw.Layer`,
+  * `{:ok, position}`, a position of `Image.Plug.Pipeline.Operations.Draw.Layer`,
     or
 
   * `{:error, %Image.Plug.Error{}}` for an offset or an anchor that is not
@@ -263,7 +263,7 @@ defmodule Image.Plug.Provider.ImageKit.Layer do
 
   """
   @spec position(%{optional(String.t()) => String.t()}) ::
-          {:ok, Ops.Draw.Layer.position()} | {:error, Error.t()}
+          {:ok, Operations.Draw.Layer.position()} | {:error, Error.t()}
   def position(parameters) do
     with {:ok, across} <- offset(parameters, "lx", "lxc"),
          {:ok, down} <- offset(parameters, "ly", "lyc"),

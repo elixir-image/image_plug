@@ -19,7 +19,7 @@ defmodule Image.Plug.Provider.IIIF.RoundTripTest do
   use ExUnitProperties
 
   alias Image.Plug.Pipeline
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.IIIF.{Options, URL}
 
   @moduletag :iiif_round_trip
@@ -33,32 +33,37 @@ defmodule Image.Plug.Provider.IIIF.RoundTripTest do
     end
 
     test "width-only resize" do
-      assert {:ok, %Pipeline{ops: ops}} =
+      assert {:ok, %Pipeline{operations: operations}} =
                parse_iiif_url(["iiif", "3", "x.jpg", "full", "600,", "0", "default.jpg"])
 
-      assert %Ops.Resize{width: 600, upscale?: false} = Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{width: 600, upscale?: false} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "pixel crop" do
       url = ["iiif", "3", "x.jpg", "100,50,400,300", "max", "0", "default.jpg"]
-      assert {:ok, %Pipeline{ops: ops}} = parse_iiif_url(url)
+      assert {:ok, %Pipeline{operations: operations}} = parse_iiif_url(url)
 
-      assert %Ops.Crop{x: 100, y: 50, width: 400, height: 300, units: :pixels} =
-               Enum.find(ops, &match?(%Ops.Crop{}, &1))
+      assert %Operations.Crop{x: 100, y: 50, width: 400, height: 300, units: :pixels} =
+               Enum.find(operations, &match?(%Operations.Crop{}, &1))
     end
 
     test "all five segments combined" do
       url = ["iiif", "3", "x.jpg", "pct:25,25,50,50", "^!600,400", "45", "gray.png"]
-      assert {:ok, %Pipeline{ops: ops, output: out}} = parse_iiif_url(url)
+      assert {:ok, %Pipeline{operations: operations, output: out}} = parse_iiif_url(url)
 
-      assert %Ops.Crop{units: :percent, x: 25.0, y: 25.0} =
-               Enum.find(ops, &match?(%Ops.Crop{}, &1))
+      assert %Operations.Crop{units: :percent, x: 25.0, y: 25.0} =
+               Enum.find(operations, &match?(%Operations.Crop{}, &1))
 
-      assert %Ops.Resize{width: 600, height: 400, fit: :contain, upscale?: true} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{width: 600, height: 400, fit: :contain, upscale?: true} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
 
-      assert %Ops.Rotate{angle: 45} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
-      assert %Ops.Adjust{saturation: s} = Enum.find(ops, &match?(%Ops.Adjust{}, &1))
+      assert %Operations.Rotate{angle: 45} =
+               Enum.find(operations, &match?(%Operations.Rotate{}, &1))
+
+      assert %Operations.Adjust{saturation: s} =
+               Enum.find(operations, &match?(%Operations.Adjust{}, &1))
+
       assert s == 0.0
       assert out.type == :png
     end
@@ -71,8 +76,8 @@ defmodule Image.Plug.Provider.IIIF.RoundTripTest do
               upscale_prefix <- member_of(["", "^"])
             ) do
         url = ["iiif", "3", "x.jpg", "full", "#{upscale_prefix}#{width},", "0", "default.jpg"]
-        assert {:ok, %Pipeline{ops: ops}} = parse_iiif_url(url)
-        resize = Enum.find(ops, &match?(%Ops.Resize{}, &1))
+        assert {:ok, %Pipeline{operations: operations}} = parse_iiif_url(url)
+        resize = Enum.find(operations, &match?(%Operations.Resize{}, &1))
         assert resize.width == width
         assert resize.upscale? == (upscale_prefix == "^")
       end
@@ -81,12 +86,13 @@ defmodule Image.Plug.Provider.IIIF.RoundTripTest do
     property "any rotation 0..360 yields an :ok parse" do
       check all(angle <- integer(0..360)) do
         url = ["iiif", "3", "x.jpg", "full", "max", Integer.to_string(angle), "default.jpg"]
-        assert {:ok, %Pipeline{ops: ops}} = parse_iiif_url(url)
+        assert {:ok, %Pipeline{operations: operations}} = parse_iiif_url(url)
 
         if angle == 0 do
-          refute Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+          refute Enum.find(operations, &match?(%Operations.Rotate{}, &1))
         else
-          assert %Ops.Rotate{angle: ^angle} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+          assert %Operations.Rotate{angle: ^angle} =
+                   Enum.find(operations, &match?(%Operations.Rotate{}, &1))
         end
       end
     end
@@ -97,18 +103,21 @@ defmodule Image.Plug.Provider.IIIF.RoundTripTest do
               format <- member_of(["jpg", "png", "webp"])
             ) do
         url = ["iiif", "3", "x.jpg", "full", "max", "0", "#{quality}.#{format}"]
-        assert {:ok, %Pipeline{ops: ops}} = parse_iiif_url(url)
+        assert {:ok, %Pipeline{operations: operations}} = parse_iiif_url(url)
 
         case quality do
           "gray" ->
-            assert Enum.find(ops, &match?(%Ops.Adjust{saturation: s} when s == 0.0, &1))
+            assert Enum.find(
+                     operations,
+                     &match?(%Operations.Adjust{saturation: s} when s == 0.0, &1)
+                   )
 
           "bitonal" ->
-            assert Enum.find(ops, &match?(%Ops.Posterize{levels: 2}, &1))
+            assert Enum.find(operations, &match?(%Operations.Posterize{levels: 2}, &1))
 
           _ ->
-            refute Enum.find(ops, &match?(%Ops.Adjust{}, &1))
-            refute Enum.find(ops, &match?(%Ops.Posterize{}, &1))
+            refute Enum.find(operations, &match?(%Operations.Adjust{}, &1))
+            refute Enum.find(operations, &match?(%Operations.Posterize{}, &1))
         end
       end
     end

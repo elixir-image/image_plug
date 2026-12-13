@@ -2,10 +2,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
   @moduledoc """
   Executes a normalised pipeline against an open `Vix.Vips.Image`.
 
-  The interpreter is a single `Enum.reduce_while/3` over the op list
-  with one `apply_op/2` clause per op kind. There is no implicit
+  The interpreter is a single `Enum.reduce_while/3` over the operation list
+  with one `apply_operation/2` clause per operation kind. There is no implicit
   reordering — `Image.Plug.Pipeline.Normaliser` runs first, so the
-  ops arrive in canonical order with no-ops already folded away.
+  operations arrive in canonical order with no-operations already folded away.
 
   """
 
@@ -17,7 +17,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     DisplayP3Adjust,
     EncodedAdjust,
     HslAdjust,
-    Ops,
+    Operations,
     ProminentColor,
     SepiaTone
   }
@@ -68,23 +68,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
   * `image` is an open `Vix.Vips.Image`.
 
   * `options` is a keyword list of context the interpreter may
-    need for ops that reference external resources.
+    need for operations that reference external resources.
 
   ### Options
 
   * `:resolve_layer_source` — a 1-arity function
     `fn %Image.Plug.Source{} -> {:ok, Vix.Vips.Image.t()} | {:error, term()} end`
-    used by the `Image.Plug.Pipeline.Ops.Draw` clause to fetch
+    used by the `Image.Plug.Pipeline.Operations.Draw` clause to fetch
     overlay images. The plug passes a closure over its configured
-    `Image.Plug.SourceResolver`. If omitted and a Draw op is
+    `Image.Plug.SourceResolver`. If omitted and a Draw operation is
     encountered, the interpreter returns `:invalid_option`.
 
-  * `:max_pixels` — the largest image, in pixels, that an op may
-    produce. An op that sets the output size (a resize, including
+  * `:max_pixels` — the largest image, in pixels, that an operation may
+    produce. An operation that sets the output size (a resize, including
     `:pad`, a border, a rotation, or an overlay's size) is refused
     with `:output_too_large` before libvips runs it when its
-    projected output is larger. Any other op is refused if its output
-    grew past the limit. Ops that keep or reduce the size are not
+    projected output is larger. Any other operation is refused if its output
+    grew past the limit. Operations that keep or reduce the size are not
     refused, so a large source can still be served or downscaled,
     unless there are so many that the image would have to be computed
     into memory between them (see `Image.Plug.Pipeline.Chain`).
@@ -99,15 +99,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   * `{:ok, image}` on success.
 
-  * `{:error, %Image.Plug.Error{tag: :output_too_large}}` when an op
+  * `{:error, %Image.Plug.Error{tag: :output_too_large}}` when an operation
     would exceed `:max_pixels`, or
 
-  * `{:error, %Image.Plug.Error{}}` on the first failed op.
+  * `{:error, %Image.Plug.Error{}}` on the first failed operation.
 
   ### Example
 
       iex> alias Image.Plug.Pipeline
-      iex> pipeline = Pipeline.append(Pipeline.new(), %Pipeline.Ops.Resize{width: 50})
+      iex> pipeline = Pipeline.append(Pipeline.new(), %Pipeline.Operations.Resize{width: 50})
       iex> {:ok, image} = Pipeline.Interpreter.execute(pipeline, Image.new!(200, 100))
       iex> {Image.width(image), Image.height(image)}
       {50, 25}
@@ -117,15 +117,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
           {:ok, Vix.Vips.Image.t()} | {:error, Error.t()}
   def execute(pipeline, image, options \\ [])
 
-  def execute(%Pipeline{ops: ops, output: output}, %Vix.Vips.Image{} = image, options)
+  def execute(
+        %Pipeline{operations: operations, output: output},
+        %Vix.Vips.Image{} = image,
+        options
+      )
       when is_list(options) do
-    {overrides, rest} = Enum.split_with(ops, &match?(%Ops.Orientation{}, &1))
+    {overrides, rest} = Enum.split_with(operations, &match?(%Operations.Orientation{}, &1))
 
     with {:ok, upright} <- orient_upright(image, List.last(overrides)),
          {:ok, prepared} <- prepare_profile(upright, output.color_profile) do
       rest
       |> Enum.flat_map(&split_layers/1)
-      |> run_ops(prepared, Keyword.put(options, :color_profile, output.color_profile))
+      |> run_operations(prepared, Keyword.put(options, :color_profile, output.color_profile))
     end
   end
 
@@ -140,36 +144,41 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp color_converted({:error, reason}, operation) do
-    {:error, op_error(operation, reason)}
+    {:error, operation_error(operation, reason)}
   end
 
-  defp run_ops(ops, image, options) do
-    Chain.reduce(ops, image, &run_op(&1, &2, options), Keyword.take(options, [:max_pixels]))
+  defp run_operations(operations, image, options) do
+    Chain.reduce(
+      operations,
+      image,
+      &run_operation(&1, &2, options),
+      Keyword.take(options, [:max_pixels])
+    )
   end
 
-  # A URL may ask for any number of layers, so each is drawn by an op of its
+  # A URL may ask for any number of layers, so each is drawn by an operation of its
   # own, for `Chain` to count.
-  defp split_layers(%Ops.Draw{layers: [_, _ | _] = layers}) do
-    Enum.map(layers, &%Ops.Draw{layers: [&1]})
+  defp split_layers(%Operations.Draw{layers: [_, _ | _] = layers}) do
+    Enum.map(layers, &%Operations.Draw{layers: [&1]})
   end
 
-  defp split_layers(op) do
-    [op]
+  defp split_layers(operation) do
+    [operation]
   end
 
   # The CDNs turn an image upright from its EXIF orientation before
-  # transforming it, so every op (and the size a resize computes) sees
-  # the picture as it is meant to be viewed. An `Ops.Orientation`
+  # transforming it, so every operation (and the size a resize computes) sees
+  # the picture as it is meant to be viewed. An `Operations.Orientation`
   # replaces the image's own orientation first; orientation 1 leaves
   # the pixels as they are stored.
   defp orient_upright(image, nil) do
     autorotate(image)
   end
 
-  defp orient_upright(image, %Ops.Orientation{value: value}) do
+  defp orient_upright(image, %Operations.Orientation{value: value}) do
     case Image.set_orientation(image, value) do
       {:ok, overridden} -> autorotate(overridden)
-      {:error, reason} -> {:error, op_error("orientation", reason)}
+      {:error, reason} -> {:error, operation_error("orientation", reason)}
     end
   end
 
@@ -183,66 +192,66 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp rotate_upright(image) do
     case Image.autorotate(image) do
       {:ok, {upright, _flags}} -> {:ok, upright}
-      {:error, reason} -> {:error, op_error("orientation", reason)}
+      {:error, reason} -> {:error, operation_error("orientation", reason)}
     end
   end
 
-  # Runs one op between two pixel-limit checks. The first refuses an
-  # op whose projected output is over `:max_pixels` before libvips
+  # Runs one operation between two pixel-limit checks. The first refuses an
+  # operation whose projected output is over `:max_pixels` before libvips
   # sees it. The second is a backstop for growth the projection does
-  # not model: it refuses any op whose actual output grew past the
+  # not model: it refuses any operation whose actual output grew past the
   # limit. Both read only image headers, so neither forces libvips to
   # compute pixels.
-  defp run_op(op, image, options) do
+  defp run_operation(operation, image, options) do
     max_pixels = Keyword.get(options, :max_pixels)
 
-    with {:ok, op} <- upscale_policy(op, image),
-         :ok <- check_projected(projected_dimensions(op, image), max_pixels, op),
-         {:ok, result} <- apply_op_in_values(op, image, options),
-         :ok <- check_growth(image, result, max_pixels, op) do
+    with {:ok, operation} <- upscale_policy(operation, image),
+         :ok <- check_projected(projected_dimensions(operation, image), max_pixels, operation),
+         {:ok, result} <- apply_op_in_values(operation, image, options),
+         :ok <- check_growth(image, result, max_pixels, operation) do
       {:ok, result}
     end
   end
 
   # `Image` takes a colour as sRGB and converts it to the profile of the image.
   # A CDN that keeps the profile writes it as it is, and compares it so.
-  defp apply_op_in_values(op, image, options) do
-    if takes_color?(op) do
-      in_values(image, &apply_op(op, &1, options))
+  defp apply_op_in_values(operation, image, options) do
+    if takes_color?(operation) do
+      in_values(image, &apply_operation(operation, &1, options))
     else
-      apply_op(op, image, options)
+      apply_operation(operation, image, options)
     end
   end
 
   # White, black and transparent are the same in every profile.
-  defp takes_color?(%Ops.Resize{background: color}) do
+  defp takes_color?(%Operations.Resize{background: color}) do
     is_binary(color)
   end
 
-  defp takes_color?(%Ops.Rotate{opaque_corners: color}) do
+  defp takes_color?(%Operations.Rotate{opaque_corners: color}) do
     is_binary(color)
   end
 
-  defp takes_color?(%Ops.Trim{color: color}) do
+  defp takes_color?(%Operations.Trim{color: color}) do
     not is_nil(color)
   end
 
-  defp takes_color?(%Ops.DropShadow{color: color}) do
+  defp takes_color?(%Operations.DropShadow{color: color}) do
     color != [0, 0, 0]
   end
 
   # A shift works in sRGB, so it converts the image first.
-  defp takes_color?(%Ops.ReplaceColor{method: method}) do
+  defp takes_color?(%Operations.ReplaceColor{method: method}) do
     method != :shift
   end
 
   # This one converts its colour to the profile of the image.
-  defp takes_color?(%Ops.Tint{method: :display_p3}) do
+  defp takes_color?(%Operations.Tint{method: :display_p3}) do
     false
   end
 
   defp takes_color?(%module{}) do
-    module in [Ops.Background, Ops.Border, Ops.Tint]
+    module in [Operations.Background, Operations.Border, Operations.Tint]
   end
 
   # Runs `function` on the image with its values taken as sRGB, and puts its
@@ -251,7 +260,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     case ColorProfile.assume_srgb(image) do
       {:ok, ^image} -> function.(image)
       {:ok, assumed} -> with_profile_of(image, function.(assumed))
-      {:error, reason} -> {:error, op_error("color profile", reason)}
+      {:error, reason} -> {:error, operation_error("color profile", reason)}
     end
   end
 
@@ -270,8 +279,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # with both a width and a height, IIIF `!w,h`) scales down to fit
   # instead, so it becomes `:scale_down`. Any other size that would
   # come out larger than the input in either dimension is refused, as
-  # the IIIF Image API requires. Ops other than Resize pass through.
-  defp upscale_policy(%Ops.Resize{upscale?: false} = resize, image) do
+  # the IIIF Image API requires. Operations other than Resize pass through.
+  defp upscale_policy(%Operations.Resize{upscale?: false} = resize, image) do
     if fit_within?(resize) do
       {:ok, %{resize | fit: :scale_down}}
     else
@@ -279,11 +288,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp upscale_policy(op, _image) do
-    {:ok, op}
+  defp upscale_policy(operation, _image) do
+    {:ok, operation}
   end
 
-  defp fit_within?(%Ops.Resize{fit: :contain, size_pct: nil, width: width, height: height}) do
+  defp fit_within?(%Operations.Resize{fit: :contain, size_pct: nil, width: width, height: height}) do
     not is_nil(width) and not is_nil(height) and width != :auto
   end
 
@@ -308,7 +317,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Resize ----------
 
-  defp apply_op(%Ops.Resize{} = resize, image, options) do
+  defp apply_operation(%Operations.Resize{} = resize, image, options) do
     resize
     |> jpeg_padding(options)
     |> in_pixels(image)
@@ -318,58 +327,63 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Rotate / Flip ----------
 
-  defp apply_op(%Ops.Rotate{angle: 0}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Rotate{angle: 0}, image, _options), do: {:ok, image}
 
-  defp apply_op(%Ops.Rotate{angle: angle, zoom: true}, image, _options) do
+  defp apply_operation(%Operations.Rotate{angle: angle, zoom: true}, image, _options) do
     with {:ok, rotated} <- rotate(image, angle, :keep_bands) do
       zoom_to_frame(rotated, Image.width(image), Image.height(image), angle)
     end
   end
 
-  defp apply_op(%Ops.Rotate{angle: angle} = rotate, image, options) do
+  defp apply_operation(%Operations.Rotate{angle: angle} = rotate, image, options) do
     corners = corner_color(rotate, image, Keyword.get(options, :output_format))
     rotate(image, angle, {:corners, corners})
   end
 
-  defp apply_op(%Ops.Flip{direction: :horizontal}, image, _options) do
+  defp apply_operation(%Operations.Flip{direction: :horizontal}, image, _options) do
     case Image.flip(image, :horizontal) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("flip", reason)}
+      {:error, reason} -> {:error, operation_error("flip", reason)}
     end
   end
 
-  defp apply_op(%Ops.Flip{direction: :vertical}, image, _options) do
+  defp apply_operation(%Operations.Flip{direction: :vertical}, image, _options) do
     case Image.flip(image, :vertical) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("flip", reason)}
+      {:error, reason} -> {:error, operation_error("flip", reason)}
     end
   end
 
-  defp apply_op(%Ops.Flip{direction: :both}, image, options) do
-    with {:ok, flipped} <- apply_op(%Ops.Flip{direction: :horizontal}, image, options) do
-      apply_op(%Ops.Flip{direction: :vertical}, flipped, options)
+  defp apply_operation(%Operations.Flip{direction: :both}, image, options) do
+    with {:ok, flipped} <-
+           apply_operation(%Operations.Flip{direction: :horizontal}, image, options) do
+      apply_operation(%Operations.Flip{direction: :vertical}, flipped, options)
     end
   end
 
   # ---------- Trim ----------
 
-  defp apply_op(%Ops.Trim{mode: :border, threshold: t, color: color}, image, _options) do
+  defp apply_operation(
+         %Operations.Trim{mode: :border, threshold: t, color: color},
+         image,
+         _options
+       ) do
     case Image.trim(image, trim_options(t, color)) do
       {:ok, _} = success ->
         success
 
-      # A uniform image has nothing to trim: treat that as a no-op
+      # A uniform image has nothing to trim: treat that as a no-operation
       # rather than a pipeline failure.
       {:error, %Image.Error{reason: :nothing_to_trim}} ->
         {:ok, image}
 
       {:error, reason} ->
-        {:error, op_error("trim", reason)}
+        {:error, operation_error("trim", reason)}
     end
   end
 
-  defp apply_op(
-         %Ops.Trim{mode: :explicit, top: top, right: right, bottom: bottom, left: left},
+  defp apply_operation(
+         %Operations.Trim{mode: :explicit, top: top, right: right, bottom: bottom, left: left},
          image,
          _options
        ) do
@@ -386,7 +400,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     else
       case Image.crop(image, left, top, crop_w, crop_h) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("trim", reason)}
+        {:error, reason} -> {:error, operation_error("trim", reason)}
       end
     end
   end
@@ -398,15 +412,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # region can be clamped (the IIIF spec wants a 400 with a "could
   # be returned smaller than requested" note rather than a hard
   # rejection).
-  defp apply_op(%Ops.Crop{units: :pixels, x: x, y: y, width: w, height: h}, image, _options) do
+  defp apply_operation(
+         %Operations.Crop{units: :pixels, x: x, y: y, width: w, height: h},
+         image,
+         _options
+       ) do
     do_crop(image, trunc(x), trunc(y), trunc(w), trunc(h))
   end
 
   # Percentage coordinates resolve against the actual source
-  # dimensions at apply time. Same op can therefore be reused
+  # dimensions at apply time. Same operation can therefore be reused
   # across sources of different sizes — useful for IIIF's
   # `pct:x,y,w,h` region form.
-  defp apply_op(%Ops.Crop{units: :percent, x: x, y: y, width: w, height: h}, image, _options) do
+  defp apply_operation(
+         %Operations.Crop{units: :percent, x: x, y: y, width: w, height: h},
+         image,
+         _options
+       ) do
     src_w = Image.width(image)
     src_h = Image.height(image)
     px = trunc(src_w * x / 100)
@@ -418,21 +440,29 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Adjust ----------
 
-  defp apply_op(%Ops.Adjust{} = adjust, image, _options) do
+  defp apply_operation(%Operations.Adjust{} = adjust, image, _options) do
     do_adjust(adjust, image)
   end
 
   # ---------- Sharpen / Blur ----------
 
-  defp apply_op(%Ops.Sharpen{method: :unsharp_mask, amount: amount} = sharpen, image, _options)
+  defp apply_operation(
+         %Operations.Sharpen{method: :unsharp_mask, amount: amount} = sharpen,
+         image,
+         _options
+       )
        when amount > 0 do
     case unsharp_mask_in_light(sharpen, image) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("sharpen", reason)}
+      {:error, reason} -> {:error, operation_error("sharpen", reason)}
     end
   end
 
-  defp apply_op(%Ops.Sharpen{method: :lightness, sigma: sigma} = sharpen, image, _options)
+  defp apply_operation(
+         %Operations.Sharpen{method: :lightness, sigma: sigma} = sharpen,
+         image,
+         _options
+       )
        when sigma > 0 do
     options = [
       sigma: sigma,
@@ -442,24 +472,24 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     case Image.sharpen(image, options) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("sharpen", reason)}
+      {:error, reason} -> {:error, operation_error("sharpen", reason)}
     end
   end
 
-  defp apply_op(%Ops.Sharpen{}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Sharpen{}, image, _options), do: {:ok, image}
 
-  defp apply_op(%Ops.Blur{sigma: sigma} = blur, image, _options) when sigma > 0 do
+  defp apply_operation(%Operations.Blur{sigma: sigma} = blur, image, _options) when sigma > 0 do
     case blur_in_light(blur, image) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("blur", reason)}
+      {:error, reason} -> {:error, operation_error("blur", reason)}
     end
   end
 
-  defp apply_op(%Ops.Blur{}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Blur{}, image, _options), do: {:ok, image}
 
   # ---------- Background ----------
 
-  defp apply_op(%Ops.Background{color: color, jpeg: jpeg}, image, options) do
+  defp apply_operation(%Operations.Background{color: color, jpeg: jpeg}, image, options) do
     with {:ok, image} <- background_base(image, color) do
       if jpeg?(options) do
         fill_jpeg(image, color, jpeg)
@@ -472,173 +502,177 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # ---------- Colorspace ----------
 
   # The profile of CMYK would add a megabyte to the response.
-  defp apply_op(%Ops.Colorspace{target: :cmyk}, image, _options) do
+  defp apply_operation(%Operations.Colorspace{target: :cmyk}, image, _options) do
     with {:ok, converted} <- color_converted(Image.to_colorspace(image, :cmyk), "colorspace") do
       color_converted(Image.ICCProfile.remove(converted), "colorspace")
     end
   end
 
-  defp apply_op(%Ops.Colorspace{target: target}, image, _options) do
+  defp apply_operation(%Operations.Colorspace{target: target}, image, _options) do
     color_converted(Image.to_colorspace(image, target), "colorspace")
   end
 
   # ---------- IccTransform ----------
 
-  defp apply_op(%Ops.IccTransform{profile: profile, intent: intent}, image, _options) do
+  defp apply_operation(
+         %Operations.IccTransform{profile: profile, intent: intent},
+         image,
+         _options
+       ) do
     case Image.to_colorspace(image, profile, intent: intent) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("icc_transform", reason)}
+      {:error, reason} -> {:error, operation_error("icc_transform", reason)}
     end
   end
 
   # ---------- ReplaceColor ----------
 
-  defp apply_op(%Ops.ReplaceColor{method: :shift} = replace, image, _options) do
+  defp apply_operation(%Operations.ReplaceColor{method: :shift} = replace, image, _options) do
     with {:ok, image} <- color_converted(ColorProfile.prepare(image, :srgb), "replace_color"),
          {:ok, image} <- in_color_for_replacement(image, replace) do
       shift_color(replace, image)
     end
   end
 
-  defp apply_op(%Ops.ReplaceColor{} = replace, image, _options) do
+  defp apply_operation(%Operations.ReplaceColor{} = replace, image, _options) do
     with {:ok, image} <- in_color_for_replacement(image, replace) do
       case Image.replace_color(image, replace_color_options(replace)) do
         {:ok, replaced} -> without_gain_map(replaced, "replace_color")
-        {:error, reason} -> {:error, op_error("replace_color", reason)}
+        {:error, reason} -> {:error, operation_error("replace_color", reason)}
       end
     end
   end
 
   # ---------- Border ----------
 
-  defp apply_op(%Ops.Border{} = border, image, _options) do
+  defp apply_operation(%Operations.Border{} = border, image, _options) do
     do_border(border, image)
   end
 
   # ---------- Enhance ----------
 
-  defp apply_op(%Ops.Enhance{}, image, _options) do
+  defp apply_operation(%Operations.Enhance{}, image, _options) do
     case Image.enhance(image) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("enhance", reason)}
+      {:error, reason} -> {:error, operation_error("enhance", reason)}
     end
   end
 
   # ---------- Equalize ----------
 
-  defp apply_op(%Ops.Equalize{}, image, _options) do
+  defp apply_operation(%Operations.Equalize{}, image, _options) do
     case Image.equalize(image, :luminance) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("equalize", reason)}
+      {:error, reason} -> {:error, operation_error("equalize", reason)}
     end
   end
 
   # ---------- Vignette ----------
 
-  defp apply_op(%Ops.Vignette{strength: strength}, image, _options) do
+  defp apply_operation(%Operations.Vignette{strength: strength}, image, _options) do
     case fade_to_ellipse(image, strength * 50) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("vignette", reason)}
+      {:error, reason} -> {:error, operation_error("vignette", reason)}
     end
   end
 
   # ---------- Sepia ----------
 
-  defp apply_op(%Ops.Sepia{strength: strength, method: method}, image, _options)
+  defp apply_operation(%Operations.Sepia{strength: strength, method: method}, image, _options)
        when strength == 0 and method != :threshold do
     {:ok, image}
   end
 
-  defp apply_op(%Ops.Sepia{method: :display_p3} = sepia, image, _options) do
-    do_adjust(%Ops.Adjust{method: :display_p3, sepia: sepia}, image)
+  defp apply_operation(%Operations.Sepia{method: :display_p3} = sepia, image, _options) do
+    do_adjust(%Operations.Adjust{method: :display_p3, sepia: sepia}, image)
   end
 
-  defp apply_op(%Ops.Sepia{} = sepia, image, _options) do
+  defp apply_operation(%Operations.Sepia{} = sepia, image, _options) do
     case do_sepia(sepia, image) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("sepia", reason)}
+      {:error, reason} -> {:error, operation_error("sepia", reason)}
     end
   end
 
   # ---------- Tint ----------
 
-  defp apply_op(%Ops.Tint{method: :display_p3} = tint, image, _options) do
-    do_adjust(%Ops.Adjust{method: :display_p3, tint: tint}, image)
+  defp apply_operation(%Operations.Tint{method: :display_p3} = tint, image, _options) do
+    do_adjust(%Operations.Adjust{method: :display_p3, tint: tint}, image)
   end
 
-  defp apply_op(%Ops.Tint{color: color}, image, _options) do
+  defp apply_operation(%Operations.Tint{color: color}, image, _options) do
     case Image.tint(image, color) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("tint", reason)}
+      {:error, reason} -> {:error, operation_error("tint", reason)}
     end
   end
 
   # ---------- Opacity ----------
 
-  defp apply_op(%Ops.Opacity{factor: 1.0}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Opacity{factor: 1.0}, image, _options), do: {:ok, image}
 
-  defp apply_op(%Ops.Opacity{factor: factor}, image, _options) do
+  defp apply_operation(%Operations.Opacity{factor: factor}, image, _options) do
     case Image.multiply_alpha(image, factor) do
       {:ok, translucent} -> without_gain_map(translucent, "opacity")
-      {:error, reason} -> {:error, op_error("opacity", reason)}
+      {:error, reason} -> {:error, operation_error("opacity", reason)}
     end
   end
 
   # ---------- Pixelate ----------
 
-  defp apply_op(%Ops.Pixelate{scale: scale}, image, _options) do
-    scale = Ops.Pixelate.scale_for(scale, Image.width(image), Image.height(image))
+  defp apply_operation(%Operations.Pixelate{scale: scale}, image, _options) do
+    scale = Operations.Pixelate.scale_for(scale, Image.width(image), Image.height(image))
 
     case Image.pixelate(image, scale) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("pixelate", reason)}
+      {:error, reason} -> {:error, operation_error("pixelate", reason)}
     end
   end
 
   # ---------- PixelateFaces ----------
   #
-  # Falls back to no-op when `:image_vision` isn't loaded —
+  # Falls back to no-operation when `:image_vision` isn't loaded —
   # users get a normal image (rather than an error) so the
   # request still succeeds. Document as ⚠️ in the conformance
   # guides.
-  defp apply_op(%Ops.PixelateFaces{scale: scale}, image, _options)
+  defp apply_operation(%Operations.PixelateFaces{scale: scale}, image, _options)
        when is_number(scale) and scale >= 1.0 do
     {:ok, image}
   end
 
-  defp apply_op(%Ops.PixelateFaces{scale: scale}, image, _options) do
+  defp apply_operation(%Operations.PixelateFaces{scale: scale}, image, _options) do
     case Image.Plug.FaceAware.pixelate_faces(image, scale) do
       {:ok, _} = success -> success
       {:error, :unavailable} -> {:ok, image}
-      {:error, reason} -> {:error, op_error("pixelate_faces", reason)}
+      {:error, reason} -> {:error, operation_error("pixelate_faces", reason)}
     end
   end
 
   # ---------- Posterize ----------
 
-  defp apply_op(%Ops.Posterize{levels: 256}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Posterize{levels: 256}, image, _options), do: {:ok, image}
 
-  defp apply_op(%Ops.Posterize{levels: levels}, image, _options) do
+  defp apply_operation(%Operations.Posterize{levels: levels}, image, _options) do
     case Image.posterize(image, levels) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("posterize", reason)}
+      {:error, reason} -> {:error, operation_error("posterize", reason)}
     end
   end
 
   # ---------- Rounded ----------
 
-  defp apply_op(%Ops.Rounded{radius: radius} = rounded, image, _options) do
+  defp apply_operation(%Operations.Rounded{radius: radius} = rounded, image, _options) do
     with {:ok, image} <- cut_to_square(rounded, image) do
       case cut_corners(image, radius) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("rounded", reason)}
+        {:error, reason} -> {:error, operation_error("rounded", reason)}
       end
     end
   end
 
   # ---------- DropShadow ----------
 
-  defp apply_op(%Ops.DropShadow{} = shadow, image, _options) do
+  defp apply_operation(%Operations.DropShadow{} = shadow, image, _options) do
     case Image.drop_shadow(image,
            color: shadow.color,
            opacity: shadow.opacity,
@@ -647,22 +681,22 @@ defmodule Image.Plug.Pipeline.Interpreter do
            dy: shadow.dy
          ) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("drop_shadow", reason)}
+      {:error, reason} -> {:error, operation_error("drop_shadow", reason)}
     end
   end
 
   # ---------- Fade ----------
 
-  defp apply_op(%Ops.Fade{edges: edges, length: length}, image, _options) do
+  defp apply_operation(%Operations.Fade{edges: edges, length: length}, image, _options) do
     case Image.fade(image, edges: edges, length: length) do
       {:ok, faded} -> without_gain_map(faded, "fade")
-      {:error, reason} -> {:error, op_error("fade", reason)}
+      {:error, reason} -> {:error, operation_error("fade", reason)}
     end
   end
 
   # ---------- Segment (placeholder) ----------
 
-  defp apply_op(%Ops.Segment{}, image, _options) do
+  defp apply_operation(%Operations.Segment{}, image, _options) do
     # Subject segmentation lands in a later milestone. Carry the
     # image through unchanged.
     {:ok, image}
@@ -670,12 +704,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Draw (overlays / watermarks) ----------
 
-  defp apply_op(%Ops.Draw{layers: []}, _image, _options) do
-    {:error, Error.new(:not_implemented, "draw op has no layers")}
+  defp apply_operation(%Operations.Draw{layers: []}, _image, _options) do
+    {:error, Error.new(:not_implemented, "draw operation has no layers")}
   end
 
-  # `split_layers/1` has made each layer an op of its own.
-  defp apply_op(%Ops.Draw{layers: [layer]}, image, options) do
+  # `split_layers/1` has made each layer an operation of its own.
+  defp apply_operation(%Operations.Draw{layers: [layer]}, image, options) do
     case Keyword.fetch(options, :resolve_layer_source) do
       {:ok, resolver} when is_function(resolver, 1) ->
         render_layer(image, layer, resolver, options)
@@ -684,23 +718,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
         {:error,
          Error.new(
            :invalid_option,
-           "interpreter cannot run a Draw op without a :resolve_layer_source function"
+           "interpreter cannot run a Draw operation without a :resolve_layer_source function"
          )}
     end
   end
 
-  defp apply_op(%Ops.Stage{}, image, _options) do
+  defp apply_operation(%Operations.Stage{}, image, _options) do
     {:ok, image}
   end
 
-  defp apply_op(op, _image, _options) do
+  defp apply_operation(operation, _image, _options) do
     {:error,
-     Error.new(:not_implemented, "interpreter does not yet handle this op kind",
-       details: %{op: inspect(op.__struct__)}
+     Error.new(:not_implemented, "interpreter does not yet handle this operation kind",
+       details: %{operation: inspect(operation.__struct__)}
      )}
   end
 
-  defp op_error(name, reason) do
+  defp operation_error(name, reason) do
     Error.new(:pipeline_failed, "#{name} failed", details: %{reason: format_reason(reason)})
   end
 
@@ -719,55 +753,55 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     case Image.crop(image, clamp_x, clamp_y, clamp_w, clamp_h) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("crop", reason)}
+      {:error, reason} -> {:error, operation_error("crop", reason)}
     end
   end
 
   # ---------- Adjust helpers ----------
 
-  defp unsharp_mask_in_light(%Ops.Sharpen{light: :encoded} = sharpen, image) do
+  defp unsharp_mask_in_light(%Operations.Sharpen{light: :encoded} = sharpen, image) do
     Image.unsharp_mask(image, unsharp_mask_options(sharpen))
   end
 
-  defp unsharp_mask_in_light(%Ops.Sharpen{light: :linear} = sharpen, image) do
+  defp unsharp_mask_in_light(%Operations.Sharpen{light: :linear} = sharpen, image) do
     Image.with_colorspace(image, :scrgb, &Image.unsharp_mask(&1, unsharp_mask_options(sharpen)))
   end
 
-  defp unsharp_mask_options(%Ops.Sharpen{radius: nil} = sharpen) do
+  defp unsharp_mask_options(%Operations.Sharpen{radius: nil} = sharpen) do
     sharpen
     |> Map.take([:average, :amount, :threshold, :alpha])
     |> Map.merge(average_options(sharpen))
     |> Map.to_list()
   end
 
-  defp unsharp_mask_options(%Ops.Sharpen{radius: radius} = sharpen) do
+  defp unsharp_mask_options(%Operations.Sharpen{radius: radius} = sharpen) do
     [{:radius, radius} | unsharp_mask_options(%{sharpen | radius: nil})]
   end
 
   # A box has no sigma, and the field's default of `0.0` is not a valid one.
-  defp average_options(%Ops.Sharpen{average: :box}) do
+  defp average_options(%Operations.Sharpen{average: :box}) do
     %{}
   end
 
-  defp average_options(%Ops.Sharpen{average: :gaussian, sigma: sigma}) do
+  defp average_options(%Operations.Sharpen{average: :gaussian, sigma: sigma}) do
     %{sigma: sigma}
   end
 
-  defp blur_in_light(%Ops.Blur{light: :encoded} = blur, image) do
+  defp blur_in_light(%Operations.Blur{light: :encoded} = blur, image) do
     blur_to_edges(blur, image)
   end
 
-  defp blur_in_light(%Ops.Blur{light: :linear} = blur, image) do
+  defp blur_in_light(%Operations.Blur{light: :linear} = blur, image) do
     Image.with_colorspace(image, :scrgb, fn linear -> blur_to_edges(blur, linear) end)
   end
 
-  defp blur_to_edges(%Ops.Blur{edges: :copy} = blur, image) do
+  defp blur_to_edges(%Operations.Blur{edges: :copy} = blur, image) do
     Image.blur(image, blur_options(blur))
   end
 
   # `Image.blur/2` repeats the edge pixels, so the image is reflected past
   # its edges by the reach of the mask, blurred and cut back.
-  defp blur_to_edges(%Ops.Blur{edges: :mirror} = blur, image) do
+  defp blur_to_edges(%Operations.Blur{edges: :mirror} = blur, image) do
     width = Image.width(image)
     height = Image.height(image)
     margin = ceil(4 * blur.sigma)
@@ -783,42 +817,42 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp blur_options(%Ops.Blur{mask: :short, sigma: sigma}) do
+  defp blur_options(%Operations.Blur{mask: :short, sigma: sigma}) do
     [sigma: sigma]
   end
 
-  defp blur_options(%Ops.Blur{mask: :full, sigma: sigma}) do
+  defp blur_options(%Operations.Blur{mask: :full, sigma: sigma}) do
     [sigma: sigma, min_amplitude: 0.01, precision: :float]
   end
 
-  defp do_sepia(%Ops.Sepia{method: :threshold, strength: strength}, image) do
+  defp do_sepia(%Operations.Sepia{method: :threshold, strength: strength}, image) do
     SepiaTone.apply(image, strength)
   end
 
-  defp do_sepia(%Ops.Sepia{strength: strength}, image) do
+  defp do_sepia(%Operations.Sepia{strength: strength}, image) do
     Image.sepia(image, strength)
   end
 
-  defp do_adjust(%Ops.Adjust{method: :encoded} = adjust, image) do
+  defp do_adjust(%Operations.Adjust{method: :encoded} = adjust, image) do
     image
     |> EncodedAdjust.apply(adjust)
     |> adjusted()
   end
 
-  defp do_adjust(%Ops.Adjust{method: :display_p3} = adjust, image) do
+  defp do_adjust(%Operations.Adjust{method: :display_p3} = adjust, image) do
     image
     |> DisplayP3Adjust.apply(adjust)
     |> adjusted()
   end
 
-  defp do_adjust(%Ops.Adjust{method: :hsl} = adjust, image) do
+  defp do_adjust(%Operations.Adjust{method: :hsl} = adjust, image) do
     image
     |> HslAdjust.apply(adjust)
     |> adjusted()
   end
 
   # A grey has no use for the profile of the colours, and Cloudinary drops it.
-  defp do_adjust(%Ops.Adjust{method: :luma} = adjust, image) do
+  defp do_adjust(%Operations.Adjust{method: :luma} = adjust, image) do
     with {:ok, adjusted} <- adjusted(HslAdjust.apply(image, adjust)) do
       if adjust.saturation == 0.0 do
         adjusted(ColorProfile.assume_srgb(adjusted))
@@ -841,7 +875,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp adjusted({:error, reason}) do
-    {:error, op_error("adjust", reason)}
+    {:error, operation_error("adjust", reason)}
   end
 
   defp apply_then({:ok, image}, fun), do: fun.(image)
@@ -852,7 +886,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_brightness(image, multiplier) do
     case Image.brightness(image, multiplier) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("brightness", reason)}
+      {:error, reason} -> {:error, operation_error("brightness", reason)}
     end
   end
 
@@ -861,7 +895,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_contrast(image, multiplier) do
     case Image.contrast(image, multiplier) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("contrast", reason)}
+      {:error, reason} -> {:error, operation_error("contrast", reason)}
     end
   end
 
@@ -870,7 +904,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_saturation(image, multiplier) do
     case Image.saturation(image, multiplier) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("saturation", reason)}
+      {:error, reason} -> {:error, operation_error("saturation", reason)}
     end
   end
 
@@ -879,13 +913,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp apply_gamma(image, multiplier) do
     case Image.gamma(image, multiplier) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("gamma", reason)}
+      {:error, reason} -> {:error, operation_error("gamma", reason)}
     end
   end
 
   # ---------- Rounded helpers ----------
 
-  defp cut_to_square(%Ops.Rounded{circle: true, radius: radius}, image) do
+  defp cut_to_square(%Operations.Rounded{circle: true, radius: radius}, image) do
     side = min(Image.width(image), Image.height(image))
 
     # `:max` is more than any number.
@@ -903,13 +937,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # ---------- Draw helpers ----------
 
   # A layer is skipped on a base smaller than its `:min_base`. Otherwise
-  # its lengths are resolved against the base, its own ops are run, and it
+  # its lengths are resolved against the base, its own operations are run, and it
   # is sized (the main image's fit and gravity rules, with `:pad` padding
   # transparently), rotated, backed by its `:background`, faded by its `:opacity`, tiled
   # by its `:repeat`, and composited at its position.
   defp render_layer(
          base,
-         %Ops.Draw.Layer{min_base: {min_width, min_height}} = layer,
+         %Operations.Draw.Layer{min_base: {min_width, min_height}} = layer,
          resolver,
          options
        ) do
@@ -923,7 +957,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp draw_layer(base, layer, resolver, options) do
     with {:ok, overlay} <- resolve_layer(resolver, layer.source),
          {:ok, overlay} <- prepare_profile(overlay, Keyword.fetch!(options, :color_profile)),
-         {:ok, overlay} <- run_layer_ops(overlay, layer.ops, options),
+         {:ok, overlay} <- run_layer_operations(overlay, layer.operations, options),
          {:ok, shaped} <- shape_layer(overlay, layer, options),
          {:ok, tiled, position} <- tile_layer(base, shaped, layer),
          {:ok, composed} <- compose_layer(base, tiled, position) do
@@ -943,15 +977,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # The format of the response says nothing of a layer, whose corners stay
-  # transparent whatever it is. The chain of a layer with ops ends here, so
+  # transparent whatever it is. The chain of a layer with operations ends here, so
   # that only the base's is behind the composed image.
-  defp run_layer_ops(overlay, [], _options) do
+  defp run_layer_operations(overlay, [], _options) do
     {:ok, overlay}
   end
 
-  defp run_layer_ops(overlay, ops, options) do
+  defp run_layer_operations(overlay, operations, options) do
     mode = Keyword.fetch!(options, :color_profile)
-    pipeline = %Pipeline{ops: ops, output: %Ops.Format{color_profile: mode}}
+    pipeline = %Pipeline{operations: operations, output: %Operations.Format{color_profile: mode}}
 
     with {:ok, transformed} <- execute(pipeline, overlay, Keyword.delete(options, :output_format)) do
       Chain.restart(transformed, Keyword.take(options, [:max_pixels]))
@@ -963,7 +997,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     case resolver.(source) do
       {:ok, overlay} -> open_layer(overlay)
       {:error, %Error{}} = error -> error
-      {:error, reason} -> {:error, op_error("draw", reason)}
+      {:error, reason} -> {:error, operation_error("draw", reason)}
     end
   end
 
@@ -986,7 +1020,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp compose_visible(base, overlay, {x, y}) do
     case Image.compose(base, overlay, x: x, y: y) do
       {:ok, _composed} = success -> success
-      {:error, reason} -> {:error, op_error("draw", reason)}
+      {:error, reason} -> {:error, operation_error("draw", reason)}
     end
   end
 
@@ -1014,12 +1048,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp crop_visible(overlay, {left, top, width, height}, position) do
     case Image.crop(overlay, left, top, width, height) do
       {:ok, visible} -> {:ok, visible, position}
-      {:error, reason} -> {:error, op_error("draw", reason)}
+      {:error, reason} -> {:error, operation_error("draw", reason)}
     end
   end
 
   # A layer's fractional sizes, offsets and margin in pixels of the base.
-  defp resolve_lengths(%Ops.Draw.Layer{} = layer, base) do
+  defp resolve_lengths(%Operations.Draw.Layer{} = layer, base) do
     base_width = Image.width(base)
     base_height = Image.height(base)
     {margin_x, margin_y} = layer_margin(layer, base)
@@ -1032,7 +1066,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     }
   end
 
-  defp layer_margin(%Ops.Draw.Layer{margin: margin}, base) do
+  defp layer_margin(%Operations.Draw.Layer{margin: margin}, base) do
     {length_in_pixels(margin, Image.width(base)), length_in_pixels(margin, Image.height(base))}
   end
 
@@ -1066,17 +1100,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # A padded layer is fitted inside the box it is padded to, so `:pad` and
   # `:pad_scale_down` project to the size of the box.
-  defp layer_dimensions(overlay, %Ops.Draw.Layer{fit: fit} = layer) do
+  defp layer_dimensions(overlay, %Operations.Draw.Layer{fit: fit} = layer) do
     layer
     |> layer_resize(fit)
     |> projected_dimensions(overlay)
   end
 
-  defp size_layer(overlay, %Ops.Draw.Layer{width: nil, height: nil}) do
+  defp size_layer(overlay, %Operations.Draw.Layer{width: nil, height: nil}) do
     {:ok, overlay}
   end
 
-  defp size_layer(overlay, %Ops.Draw.Layer{fit: fit} = layer)
+  defp size_layer(overlay, %Operations.Draw.Layer{fit: fit} = layer)
        when fit in [:pad, :pad_scale_down] do
     resize = layer_resize(layer, layer_pad_fit(fit))
     {target_width, target_height} = resolve_dimensions(resize, overlay)
@@ -1085,12 +1119,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
          {:ok, with_alpha} <- ensure_layer_alpha(sized) do
       case Image.embed(with_alpha, target_width, target_height) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("draw layer pad", reason)}
+        {:error, reason} -> {:error, operation_error("draw layer pad", reason)}
       end
     end
   end
 
-  defp size_layer(overlay, %Ops.Draw.Layer{fit: fit} = layer) do
+  defp size_layer(overlay, %Operations.Draw.Layer{fit: fit} = layer) do
     do_resize(layer_resize(layer, fit), overlay)
   end
 
@@ -1105,8 +1139,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # The layer's box, fit and gravity as a `Resize`, so a layer is sized by
   # the same rules as the main image.
-  defp layer_resize(%Ops.Draw.Layer{width: width, height: height, gravity: gravity}, fit) do
-    %Ops.Resize{width: width, height: height, fit: fit, gravity: gravity}
+  defp layer_resize(%Operations.Draw.Layer{width: width, height: height, gravity: gravity}, fit) do
+    %Operations.Resize{width: width, height: height, fit: fit, gravity: gravity}
   end
 
   defp ensure_layer_alpha(image) do
@@ -1115,7 +1149,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     else
       case Image.add_alpha(image, :opaque) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("draw layer alpha", reason)}
+        {:error, reason} -> {:error, operation_error("draw layer alpha", reason)}
       end
     end
   end
@@ -1136,7 +1170,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp maybe_layer_opacity(image, opacity) do
     case Image.multiply_alpha(image, opacity) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("draw layer opacity", reason)}
+      {:error, reason} -> {:error, operation_error("draw layer opacity", reason)}
     end
   end
 
@@ -1144,17 +1178,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # corner; `:x` tiles a row across the base at the layer's vertical
   # position and `:y` a column at its horizontal position. The tiles are
   # cropped to the base.
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: false} = layer) do
+  defp tile_layer(base, overlay, %Operations.Draw.Layer{repeat: false} = layer) do
     {:ok, overlay, layer_position(base, overlay, layer.position, layer.anchor)}
   end
 
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: true}) do
+  defp tile_layer(base, overlay, %Operations.Draw.Layer{repeat: true}) do
     with {:ok, tiled} <- replicate_layer(overlay, Image.width(base), Image.height(base)) do
       {:ok, tiled, {0, 0}}
     end
   end
 
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :x} = layer) do
+  defp tile_layer(base, overlay, %Operations.Draw.Layer{repeat: :x} = layer) do
     {_x, y} = layer_position(base, overlay, layer.position, layer.anchor)
 
     with {:ok, tiled} <- replicate_layer(overlay, Image.width(base), Image.height(overlay)) do
@@ -1162,7 +1196,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :y} = layer) do
+  defp tile_layer(base, overlay, %Operations.Draw.Layer{repeat: :y} = layer) do
     {x, _y} = layer_position(base, overlay, layer.position, layer.anchor)
 
     with {:ok, tiled} <- replicate_layer(overlay, Image.width(overlay), Image.height(base)) do
@@ -1175,7 +1209,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # with its bottom, all clipped to the base less `margin` at its right
   # and top. Each cell is the tile with the margin to its right and
   # below it.
-  defp tile_layer(base, overlay, %Ops.Draw.Layer{repeat: :grid} = layer) do
+  defp tile_layer(base, overlay, %Operations.Draw.Layer{repeat: :grid} = layer) do
     {margin_x, margin_y} = layer_margin(layer, base)
     region_width = Image.width(base) - margin_x
     region_height = Image.height(base) - margin_y
@@ -1201,7 +1235,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     with {:ok, with_alpha} <- ensure_layer_alpha(overlay) do
       case Image.embed(with_alpha, cell_width, cell_height, x: 0, y: 0) do
         {:ok, _cell} = success -> success
-        {:error, reason} -> {:error, op_error("draw layer grid", reason)}
+        {:error, reason} -> {:error, operation_error("draw layer grid", reason)}
       end
     end
   end
@@ -1209,14 +1243,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp replicate_cells(cell, across, down) do
     case Vix.Vips.Operation.replicate(cell, across, down) do
       {:ok, _grid} = success -> success
-      {:error, reason} -> {:error, op_error("draw layer grid", reason)}
+      {:error, reason} -> {:error, operation_error("draw layer grid", reason)}
     end
   end
 
   defp crop_grid(grid, {left, top, width, height}) do
     case Image.crop(grid, left, top, width, height) do
       {:ok, _region} = success -> success
-      {:error, reason} -> {:error, op_error("draw layer grid", reason)}
+      {:error, reason} -> {:error, operation_error("draw layer grid", reason)}
     end
   end
 
@@ -1226,14 +1260,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     case Vix.Vips.Operation.replicate(overlay, across, down) do
       {:ok, tiled} -> crop_tiles(tiled, width, height)
-      {:error, reason} -> {:error, op_error("draw layer repeat", reason)}
+      {:error, reason} -> {:error, operation_error("draw layer repeat", reason)}
     end
   end
 
   defp crop_tiles(tiled, width, height) do
     case Image.crop(tiled, 0, 0, width, height) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("draw layer repeat", reason)}
+      {:error, reason} -> {:error, operation_error("draw layer repeat", reason)}
     end
   end
 
@@ -1243,7 +1277,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # Compositing a layer with an alpha band onto an opaque base yields an
   # alpha band that is opaque everywhere; dropping it keeps the base's
-  # bands, as every other op does.
+  # bands, as every other operation does.
   defp keep_base_bands(composed, base) do
     if Image.has_alpha?(base) or not Image.has_alpha?(composed) do
       {:ok, composed}
@@ -1312,22 +1346,22 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- ReplaceColor helpers ----------
 
-  defp shift_color(%Ops.ReplaceColor{from: :auto} = replace, image) do
+  defp shift_color(%Operations.ReplaceColor{from: :auto} = replace, image) do
     case ProminentColor.pick(image) do
       {:ok, lab} -> shift_color(replace, lab, image)
       :none -> {:ok, image}
-      {:error, reason} -> {:error, op_error("replace_color", reason)}
+      {:error, reason} -> {:error, operation_error("replace_color", reason)}
     end
   end
 
-  defp shift_color(%Ops.ReplaceColor{from: from} = replace, image) do
+  defp shift_color(%Operations.ReplaceColor{from: from} = replace, image) do
     case Color.convert(from, Color.Lab) do
       {:ok, %Color.Lab{l: l, a: a, b: b}} -> shift_color(replace, [l, a, b], image)
-      {:error, reason} -> {:error, op_error("replace_color", reason)}
+      {:error, reason} -> {:error, operation_error("replace_color", reason)}
     end
   end
 
-  defp shift_color(%Ops.ReplaceColor{} = replace, [l, a, b], image) do
+  defp shift_color(%Operations.ReplaceColor{} = replace, [l, a, b], image) do
     options = [
       color: %Color.Lab{l: l, a: a, b: b},
       replace_with: replace.to,
@@ -1336,7 +1370,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     case Image.shift_color(image, options) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("replace_color", reason)}
+      {:error, reason} -> {:error, operation_error("replace_color", reason)}
     end
   end
 
@@ -1350,7 +1384,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     |> min(@most_threshold)
   end
 
-  defp replace_color_options(%Ops.ReplaceColor{
+  defp replace_color_options(%Operations.ReplaceColor{
          to: to,
          from: from,
          threshold: threshold,
@@ -1370,7 +1404,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # A greyscale image stays one only when every colour involved is grey:
   # `Image.replace_color/2` writes the replacement, and reads the colour to
   # look for, as greys in a greyscale image.
-  defp in_color_for_replacement(image, %Ops.ReplaceColor{} = replace) do
+  defp in_color_for_replacement(image, %Operations.ReplaceColor{} = replace) do
     colors =
       [replace.to, replace.from, replace.less_than, replace.greater_than]
       |> Enum.reject(&(&1 in [nil, :auto]))
@@ -1385,13 +1419,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp without_gain_map(image, operation) do
     case Image.GainMap.remove(image) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error(operation, reason)}
+      {:error, reason} -> {:error, operation_error(operation, reason)}
     end
   end
 
   # ---------- Border helpers ----------
 
-  defp do_border(%Ops.Border{placement: :outside, radius: nil} = border, image) do
+  defp do_border(%Operations.Border{placement: :outside, radius: nil} = border, image) do
     width = Image.width(image) + border.left + border.right
     height = Image.height(image) + border.top + border.bottom
     options = [x: border.left, y: border.top, background: border.color]
@@ -1399,22 +1433,22 @@ defmodule Image.Plug.Pipeline.Interpreter do
     with {:ok, base} <- pad_base(image, border.color) do
       case Image.embed(base, width, height, options) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("border", reason)}
+        {:error, reason} -> {:error, operation_error("border", reason)}
       end
     end
   end
 
-  defp do_border(%Ops.Border{placement: :outside} = border, image) do
+  defp do_border(%Operations.Border{placement: :outside} = border, image) do
     with {:ok, base} <- pad_base(image, border.color),
          {:ok, base} <- ensure_layer_alpha(base) do
       case border_around_corners(border, base) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("border", reason)}
+        {:error, reason} -> {:error, operation_error("border", reason)}
       end
     end
   end
 
-  defp do_border(%Ops.Border{placement: :inside} = border, image) do
+  defp do_border(%Operations.Border{placement: :inside} = border, image) do
     width = Image.width(image) - border.left - border.right
     height = Image.height(image) - border.top - border.bottom
 
@@ -1423,7 +1457,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
          {:ok, opacity} <- color_opacity(with_alpha, border.color) do
       case border_inside(image, opacity, border, {width, height}) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("border", reason)}
+        {:error, reason} -> {:error, operation_error("border", reason)}
       end
     end
   end
@@ -1446,13 +1480,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp cut_border(color, %Ops.Border{radius: :max}) do
+  defp cut_border(color, %Operations.Border{radius: :max}) do
     cut_corners(color, :max)
   end
 
   # Cloudinary's outer edge is an arc around the same centre as the inner one,
   # a pixel further out when the width is even.
-  defp cut_border(color, %Ops.Border{radius: radius, top: border}) when rem(border, 2) == 0 do
+  defp cut_border(color, %Operations.Border{radius: radius, top: border})
+       when rem(border, 2) == 0 do
     {width, height, _bands} = Image.shape(color)
 
     with {:ok, shape} <- rounded_rectangle(width + 2, height + 2, radius + border + 1),
@@ -1461,7 +1496,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp cut_border(color, %Ops.Border{radius: radius, top: border}) do
+  defp cut_border(color, %Operations.Border{radius: radius, top: border}) do
     {width, height, _bands} = Image.shape(color)
 
     with {:ok, shape} <- rounded_rectangle(width, height, radius + border) do
@@ -1576,7 +1611,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # A fit that pads the whole image cuts nothing, so its gravity, which is kept
   # for writing the URL again, must not crop to a face.
-  defp whole_image(%Ops.Resize{fit: fit} = resize) when fit in @whole_fits do
+  defp whole_image(%Operations.Resize{fit: fit} = resize) when fit in @whole_fits do
     %{resize | gravity: :center}
   end
 
@@ -1585,7 +1620,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # A resize with its relative sides and offsets in the pixels of the image.
-  defp in_pixels(%Ops.Resize{} = resize, image) do
+  defp in_pixels(%Operations.Resize{} = resize, image) do
     width = Image.width(image)
     height = Image.height(image)
     target_width = side_in_pixels(resize.width, width)
@@ -1596,8 +1631,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
       | width: ratio_in_pixels(target_width, target_height),
         height: ratio_in_pixels(target_height, target_width),
         gravity: gravity_in_pixels(resize.gravity, width, height),
-        pad_x: position_in_pixels(resize.pad_x, width),
-        pad_y: position_in_pixels(resize.pad_y, height)
+        x_position: position_in_pixels(resize.x_position, width),
+        y_position: position_in_pixels(resize.y_position, height)
     }
   end
 
@@ -1657,12 +1692,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # gravity / face-aware logic applies.
   # A focal point in source pixels becomes a focal point relative to the
   # image, so it survives the resize; the crop is then centred on it.
-  defp do_resize(%Ops.Resize{gravity: {:pixel, x, y}} = resize, image) do
+  defp do_resize(%Operations.Resize{gravity: {:pixel, x, y}} = resize, image) do
     focal = {:focal, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
     do_resize(%{resize | gravity: focal}, image)
   end
 
-  defp do_resize(%Ops.Resize{size_pct: pct} = resize, image)
+  defp do_resize(%Operations.Resize{size_pct: pct} = resize, image)
        when is_number(pct) and pct > 0 do
     do_resize(percent_resize(resize, image), image)
   end
@@ -1670,12 +1705,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # With one side given there is nothing to crop. The other side is rounded,
   # so covering the box would scale the image to the rounded side, up to half
   # a pixel too large, and cut the rest off.
-  defp do_resize(%Ops.Resize{fit: :cover, width: width, height: height} = resize, image)
+  defp do_resize(%Operations.Resize{fit: :cover, width: width, height: height} = resize, image)
        when is_nil(width) != is_nil(height) do
     do_resize(%{resize | fit: :contain}, image)
   end
 
-  defp do_resize(%Ops.Resize{fit: :crop, width: width, height: height} = resize, image)
+  defp do_resize(%Operations.Resize{fit: :crop, width: width, height: height} = resize, image)
        when is_nil(width) != is_nil(height) do
     do_resize(%{resize | fit: :scale_down}, image)
   end
@@ -1684,7 +1719,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # When the image is smaller than the box in either dimension, the
   # largest region of that aspect ratio is cut out of it unscaled;
   # otherwise, or with only one dimension, it is a `:crop`.
-  defp do_resize(%Ops.Resize{fit: :aspect_crop} = resize, image) do
+  defp do_resize(%Operations.Resize{fit: :aspect_crop} = resize, image) do
     {target_width, target_height} = resolve_dimensions(resize, image)
     source = {Image.width(image), Image.height(image)}
 
@@ -1701,7 +1736,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # without resizing.
   # `:pad_unscaled` never scales: the image is centred on a canvas the
   # size of the box, grown to hold the image where it is larger.
-  defp do_resize(%Ops.Resize{fit: :pad_unscaled, width: width, height: height} = resize, image)
+  defp do_resize(
+         %Operations.Resize{fit: :pad_unscaled, width: width, height: height} = resize,
+         image
+       )
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
     canvas_width = max(target_width, Image.width(image))
@@ -1711,7 +1749,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # A `:pad_extract` with one side has no box to pad to, and is an ordinary
   # resize, as on ImageKit (measured on the live CDN, 2026-12-12).
-  defp do_resize(%Ops.Resize{fit: :pad_extract, width: width, height: height} = resize, image)
+  defp do_resize(
+         %Operations.Resize{fit: :pad_extract, width: width, height: height} = resize,
+         image
+       )
        when is_nil(width) != is_nil(height) do
     do_resize(%{resize | fit: :contain, gravity: :center}, image)
   end
@@ -1720,7 +1761,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # where the image is larger and padding added where it is smaller, in each
   # dimension. A section placed by its position that runs past an edge is cut
   # short there, as ImageKit does (measured on the live CDN, 2026-12-12).
-  defp do_resize(%Ops.Resize{fit: :pad_extract, width: width, height: height} = resize, image)
+  defp do_resize(
+         %Operations.Resize{fit: :pad_extract, width: width, height: height} = resize,
+         image
+       )
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
     {width, height} = {Image.width(image), Image.height(image)}
@@ -1736,7 +1780,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # `:extract` cuts a box out of the image, made no larger than the image less
   # its offset, placed and then cut short where it runs past an edge, as
   # Cloudinary and ImageKit do (measured on the live CDNs, 2026-12-13).
-  defp do_resize(%Ops.Resize{fit: :extract, width: width, height: height} = resize, image)
+  defp do_resize(%Operations.Resize{fit: :extract, width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = extract_dimensions(resize, image)
     extract(image, resize, target_width, target_height)
@@ -1744,7 +1788,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # libvips rounds the side that follows from the aspect ratio to the nearest
   # pixel. To round it down or up, both sides are worked out here and filled.
-  defp do_resize(%Ops.Resize{rounding: rounding, fit: fit, gravity: gravity} = resize, image)
+  defp do_resize(
+         %Operations.Resize{rounding: rounding, fit: fit, gravity: gravity} = resize,
+         image
+       )
        when rounding in [:down, :up] and fit in @fit_within and gravity != :face and
               (not is_nil(resize.width) or not is_nil(resize.height)) do
     {target_width, target_height} = resolve_dimensions(resize, image)
@@ -1756,7 +1803,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp do_resize(%Ops.Resize{width: width, height: height} = resize, image)
+  defp do_resize(%Operations.Resize{width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
 
@@ -1818,7 +1865,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # `:cover` scales the image until it covers the box and then crops it,
   # so a narrow box makes a huge image: 100x60000 from 640x480 is cut out of
   # 80000x60000.
-  defp crop_first?(%Ops.Resize{fit: :cover}, image, target) do
+  defp crop_first?(%Operations.Resize{fit: :cover}, image, target) do
     {width, height} = covering({Image.width(image), Image.height(image)}, target)
     width * height > @crop_after_resize
   end
@@ -1830,7 +1877,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # Cuts the part of the image that the box will show and scales that to
   # the box. The part is at least a pixel a side, and of the box's aspect
   # ratio to the nearest pixel.
-  defp crop_then_fill(%Ops.Resize{gravity: gravity}, image, {target_width, target_height}) do
+  defp crop_then_fill(%Operations.Resize{gravity: gravity}, image, {target_width, target_height}) do
     source_width = Image.width(image)
     source_height = Image.height(image)
     scale = max(target_width / source_width, target_height / source_height)
@@ -1877,18 +1924,21 @@ defmodule Image.Plug.Pipeline.Interpreter do
     gravity
   end
 
-  defp percent_resize(%Ops.Resize{size_pct: pct} = resize, image) do
+  defp percent_resize(%Operations.Resize{size_pct: pct} = resize, image) do
     new_w = max(trunc(Image.width(image) * pct / 100), 1)
     new_h = max(trunc(Image.height(image) * pct / 100), 1)
     %{resize | size_pct: nil, width: new_w, height: new_h}
   end
 
   # Pre-crop helper. Returns the (possibly narrowed) image
-  # plus the (possibly modified) Resize op.  When the face
+  # plus the (possibly modified) Resize operation.  When the face
   # crop succeeds we drop the gravity to `:center` so the
   # downstream thumbnail does a centred resize on the cropped
   # region rather than re-running attention saliency.
-  defp maybe_face_aware_precrop(image, %Ops.Resize{gravity: :face, face_zoom: face_zoom} = resize) do
+  defp maybe_face_aware_precrop(
+         image,
+         %Operations.Resize{gravity: :face, face_zoom: face_zoom} = resize
+       ) do
     case Image.Plug.FaceAware.face_crop(image, face_zoom) do
       {:ok, cropped} ->
         {cropped, %{resize | gravity: :center}}
@@ -1900,7 +1950,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp maybe_face_aware_precrop(image, resize), do: {image, resize}
 
-  defp resolve_dimensions(%Ops.Resize{width: width, height: height, dpr: dpr} = resize, image) do
+  defp resolve_dimensions(
+         %Operations.Resize{width: width, height: height, dpr: dpr} = resize,
+         image
+       ) do
     {source_width, source_height} = {Image.width(image), Image.height(image)}
     width = scaled_side(width, source_width, dpr)
     height = scaled_side(height, source_height, dpr)
@@ -1910,7 +1963,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
      height || infer_from(width, source_width, source_height, resize.rounding)}
   end
 
-  defp fitted_dimensions(%Ops.Resize{fit: fit, rounding: rounding} = resize, image) do
+  defp fitted_dimensions(%Operations.Resize{fit: fit, rounding: rounding} = resize, image) do
     source = {source_width, source_height} = {Image.width(image), Image.height(image)}
     width = scaled_side(resize.width, source_width, resize.dpr)
     height = scaled_side(resize.height, source_height, resize.dpr)
@@ -1963,7 +2016,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # cuts the target out at the gravity's position. libvips' own crop is for
   # saliency: it rounds the middle of an odd margin down, and the CDNs round
   # it up.
-  defp thumbnail_request(%Ops.Resize{fit: fit, gravity: gravity} = resize, image, tw, th, dims)
+  defp thumbnail_request(
+         %Operations.Resize{fit: fit, gravity: gravity} = resize,
+         image,
+         tw,
+         th,
+         dims
+       )
        when fit in [:cover, :crop] do
     cond do
       not placed_gravity?(gravity) ->
@@ -1978,7 +2037,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # `:outside` scales the image to cover the box without cropping.
-  defp thumbnail_request(%Ops.Resize{fit: :outside}, image, tw, th, _dimensions) do
+  defp thumbnail_request(%Operations.Resize{fit: :outside}, image, tw, th, _dimensions) do
     {width, height} = covering({Image.width(image), Image.height(image)}, {tw, th})
     {"#{width}x#{height}", [fit: :contain]}
   end
@@ -1986,12 +2045,24 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # A box with one side given is fitted by that side alone. Inferring the
   # other side rounds it, and the rounded side could bind instead: 400
   # wide from 1000×666 would come out 399×266.
-  defp thumbnail_request(%Ops.Resize{fit: fit, height: nil} = resize, _image, tw, _th, _dims)
+  defp thumbnail_request(
+         %Operations.Resize{fit: fit, height: nil} = resize,
+         _image,
+         tw,
+         _th,
+         _dims
+       )
        when fit in @fit_within do
     {min(tw, @unbounded), [height: @unbounded] ++ thumbnail_options(resize)}
   end
 
-  defp thumbnail_request(%Ops.Resize{fit: fit, width: nil} = resize, _image, _tw, th, _dims)
+  defp thumbnail_request(
+         %Operations.Resize{fit: fit, width: nil} = resize,
+         _image,
+         _tw,
+         th,
+         _dims
+       )
        when fit in @fit_within do
     {@unbounded, [height: min(th, @unbounded)] ++ thumbnail_options(resize)}
   end
@@ -2014,35 +2085,35 @@ defmodule Image.Plug.Pipeline.Interpreter do
     gravity not in [:auto, :face, :entropy, :attention]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :contain}) do
+  defp thumbnail_options(%Operations.Resize{fit: :contain}) do
     [fit: :contain]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :cover, gravity: gravity}) do
+  defp thumbnail_options(%Operations.Resize{fit: :cover, gravity: gravity}) do
     [fit: :cover, crop: gravity_to_crop(gravity)]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :crop, gravity: gravity}) do
+  defp thumbnail_options(%Operations.Resize{fit: :crop, gravity: gravity}) do
     [fit: :cover, crop: gravity_to_crop(gravity), resize: :down]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :scale_down}) do
+  defp thumbnail_options(%Operations.Resize{fit: :scale_down}) do
     [fit: :contain, resize: :down]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: fit}) when fit in [:pad, :pad_extend] do
+  defp thumbnail_options(%Operations.Resize{fit: fit}) when fit in [:pad, :pad_extend] do
     [fit: :contain]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :pad_scale_down}) do
+  defp thumbnail_options(%Operations.Resize{fit: :pad_scale_down}) do
     [fit: :contain, resize: :down]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :scale_up}) do
+  defp thumbnail_options(%Operations.Resize{fit: :scale_up}) do
     [fit: :contain, resize: :up]
   end
 
-  defp thumbnail_options(%Ops.Resize{fit: :squeeze}) do
+  defp thumbnail_options(%Operations.Resize{fit: :squeeze}) do
     [fit: :fill]
   end
 
@@ -2053,7 +2124,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # Cuts the target out of a covering image, for the gravities placed here.
   # For the others libvips has already cropped it.
-  defp maybe_compass_crop(image, %Ops.Resize{fit: fit, gravity: gravity}, target_w, target_h)
+  defp maybe_compass_crop(
+         image,
+         %Operations.Resize{fit: fit, gravity: gravity},
+         target_w,
+         target_h
+       )
        when fit in [:cover, :crop] do
     if placed_gravity?(gravity) do
       compass_crop(image, gravity, target_w, target_h)
@@ -2064,18 +2140,18 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp maybe_compass_crop(image, _resize, _target_w, _target_h), do: {:ok, image}
 
-  defp extract(image, %Ops.Resize{gravity: {:crop_offset, x, y}}, box_width, box_height) do
+  defp extract(image, %Operations.Resize{gravity: {:crop_offset, x, y}}, box_width, box_height) do
     extract_span(image, {:start, x}, {:start, y}, box_width, box_height)
   end
 
-  defp extract(image, %Ops.Resize{gravity: gravity} = resize, box_width, box_height)
+  defp extract(image, %Operations.Resize{gravity: gravity} = resize, box_width, box_height)
        when gravity in @compass do
-    x = Ops.Resize.extract_position(resize, :x)
-    y = Ops.Resize.extract_position(resize, :y)
+    x = Operations.Resize.extract_position(resize, :x)
+    y = Operations.Resize.extract_position(resize, :y)
     extract_span(image, x, y, box_width, box_height)
   end
 
-  defp extract(image, %Ops.Resize{gravity: gravity}, box_width, box_height) do
+  defp extract(image, %Operations.Resize{gravity: gravity}, box_width, box_height) do
     compass_crop(image, gravity, box_width, box_height)
   end
 
@@ -2122,7 +2198,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp crop(image, left, top, width, height) do
     case Image.crop(image, left, top, width, height) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("crop", reason)}
+      {:error, reason} -> {:error, operation_error("crop", reason)}
     end
   end
 
@@ -2133,7 +2209,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     case Image.crop(image, x, y, min(target_w, width), min(target_h, height)) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("crop", reason)}
+      {:error, reason} -> {:error, operation_error("crop", reason)}
     end
   end
 
@@ -2191,12 +2267,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp clamp_offset(value, max) when value > max, do: max(max, 0)
   defp clamp_offset(value, _max), do: value
 
-  defp maybe_pad(%Ops.Resize{fit: fit} = resize, image, width, height)
+  defp maybe_pad(%Operations.Resize{fit: fit} = resize, image, width, height)
        when fit in @pad_fits do
     color = pad_color(resize, image)
 
-    x = pad_offset(resize.pad_x, Image.width(image), width)
-    y = pad_offset(resize.pad_y, Image.height(image), height)
+    x = pad_offset(resize.x_position, Image.width(image), width)
+    y = pad_offset(resize.y_position, Image.height(image), height)
 
     with {:ok, base} <- pad_base(image, color) do
       place_in_box(base, {x, y}, {width, height}, color)
@@ -2205,7 +2281,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # `:pad_extend` repeats the edge pixels into the rest of the box. A
   # half-pixel offset rounds up, as imgix's `fit=clamp` does.
-  defp maybe_pad(%Ops.Resize{fit: :pad_extend}, image, width, height) do
+  defp maybe_pad(%Operations.Resize{fit: :pad_extend}, image, width, height) do
     x = div(width - Image.width(image) + 1, 2)
     y = div(height - Image.height(image) + 1, 2)
 
@@ -2265,7 +2341,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp embed_padded(image, width, height, options) do
     case Image.embed(image, width, height, options) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("pad", reason)}
+      {:error, reason} -> {:error, operation_error("pad", reason)}
     end
   end
 
@@ -2275,12 +2351,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
     else
       case Image.crop(image, left, top, width, height) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("pad", reason)}
+        {:error, reason} -> {:error, operation_error("pad", reason)}
       end
     end
   end
 
-  defp pad_color(%Ops.Resize{background: nil, clear_padding?: clear?}, image) do
+  defp pad_color(%Operations.Resize{background: nil, clear_padding?: clear?}, image) do
     if clear? and Image.has_alpha?(image) do
       :transparent
     else
@@ -2288,7 +2364,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp pad_color(%Ops.Resize{background: background}, _image) do
+  defp pad_color(%Operations.Resize{background: background}, _image) do
     background
   end
 
@@ -2314,7 +2390,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
         {:ok, List.last(pixel) / Image.Pixel.alpha_for!(image_with_alpha, :opaque)}
 
       {:error, reason} ->
-        {:error, op_error("colour", reason)}
+        {:error, operation_error("colour", reason)}
     end
   end
 
@@ -2342,14 +2418,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp flatten(image, color, what) do
     case Image.flatten(image, background: color) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error(what, reason)}
+      {:error, reason} -> {:error, operation_error(what, reason)}
     end
   end
 
   defp lay_over(image, color, what) do
     case compose_over(image, color) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error(what, reason)}
+      {:error, reason} -> {:error, operation_error(what, reason)}
     end
   end
 
@@ -2360,7 +2436,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # What a translucent colour becomes in a JPEG differs by CDN: see
-  # `Ops.Background`.
+  # `Operations.Background`.
   defp fill_jpeg(image, color, :blend) do
     fill_behind(image, color, "background")
   end
@@ -2394,7 +2470,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp jpeg_padding(%Ops.Resize{opaque_jpeg_padding?: true, background: color} = resize, options)
+  defp jpeg_padding(
+         %Operations.Resize{opaque_jpeg_padding?: true, background: color} = resize,
+         options
+       )
        when is_binary(color) do
     if jpeg?(options) do
       %{resize | background: opaque(color)}
@@ -2431,7 +2510,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     if Image.colorspace(image) in [:bw, :grey16] and not grey?(color) do
       case Image.to_colorspace(image, :srgb) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("colour", reason)}
+        {:error, reason} -> {:error, operation_error("colour", reason)}
       end
     else
       {:ok, image}
@@ -2447,36 +2526,36 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Pixel limit ----------
 
-  # The dimensions an op will produce, computed from the op and the
-  # input's header before the op runs. Only ops that set the output
-  # size are projected; every other op returns `:unchanged`, and the
-  # growth backstop in `run_op/3` covers it.
-  defp projected_dimensions(%Ops.Resize{size_pct: pct} = resize, image)
+  # The dimensions an operation will produce, computed from the operation and the
+  # input's header before the operation runs. Only operations that set the output
+  # size are projected; every other operation returns `:unchanged`, and the
+  # growth backstop in `run_operation/3` covers it.
+  defp projected_dimensions(%Operations.Resize{size_pct: pct} = resize, image)
        when is_number(pct) and pct > 0 do
     projected_dimensions(percent_resize(resize, image), image)
   end
 
-  defp projected_dimensions(%Ops.Resize{width: width, height: height} = resize, image)
+  defp projected_dimensions(%Operations.Resize{width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     resize = in_pixels(resize, image)
     target = resolve_dimensions(resize, image)
     resized_dimensions(resize, {Image.width(image), Image.height(image)}, target)
   end
 
-  defp projected_dimensions(%Ops.Border{placement: :inside}, _image) do
+  defp projected_dimensions(%Operations.Border{placement: :inside}, _image) do
     :unchanged
   end
 
-  defp projected_dimensions(%Ops.Border{} = border, image) do
+  defp projected_dimensions(%Operations.Border{} = border, image) do
     {Image.width(image) + border.left + border.right,
      Image.height(image) + border.top + border.bottom}
   end
 
-  defp projected_dimensions(%Ops.Rotate{zoom: true}, _image) do
+  defp projected_dimensions(%Operations.Rotate{zoom: true}, _image) do
     :unchanged
   end
 
-  defp projected_dimensions(%Ops.Rotate{angle: angle}, image) do
+  defp projected_dimensions(%Operations.Rotate{angle: angle}, image) do
     rotated_dimensions(Image.width(image), Image.height(image), angle)
   end
 
@@ -2486,21 +2565,29 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # `:contain` or `:scale_down` thumbnail, so bound those by the
   # target box. `:crop` never upscales and never exceeds the box.
   # `:cover`, `:pad` and `:squeeze` produce the target box exactly.
-  defp resized_dimensions(%Ops.Resize{fit: fit, gravity: :face}, _source, target)
+  defp resized_dimensions(%Operations.Resize{fit: fit, gravity: :face}, _source, target)
        when fit in [:contain, :scale_down] do
     target
   end
 
-  defp resized_dimensions(%Ops.Resize{fit: :contain}, source, target) do
+  defp resized_dimensions(%Operations.Resize{fit: :contain}, source, target) do
     contained(source, target)
   end
 
-  defp resized_dimensions(%Ops.Resize{fit: :scale_down}, {source_w, source_h} = source, target) do
+  defp resized_dimensions(
+         %Operations.Resize{fit: :scale_down},
+         {source_w, source_h} = source,
+         target
+       ) do
     {contained_w, contained_h} = contained(source, target)
     {min(contained_w, source_w), min(contained_h, source_h)}
   end
 
-  defp resized_dimensions(%Ops.Resize{fit: :scale_up}, {source_w, _source_h} = source, target) do
+  defp resized_dimensions(
+         %Operations.Resize{fit: :scale_up},
+         {source_w, _source_h} = source,
+         target
+       ) do
     {contained_w, _contained_h} = contained = contained(source, target)
 
     if contained_w >= source_w do
@@ -2511,37 +2598,45 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp resized_dimensions(
-         %Ops.Resize{fit: :pad_unscaled},
+         %Operations.Resize{fit: :pad_unscaled},
          {source_w, source_h},
          {target_w, target_h}
        ) do
     {max(source_w, target_w), max(source_h, target_h)}
   end
 
-  defp resized_dimensions(%Ops.Resize{fit: :crop}, {source_w, source_h}, {target_w, target_h}) do
+  defp resized_dimensions(
+         %Operations.Resize{fit: :crop},
+         {source_w, source_h},
+         {target_w, target_h}
+       ) do
     {min(source_w, target_w), min(source_h, target_h)}
   end
 
-  defp resized_dimensions(%Ops.Resize{fit: :aspect_crop} = resize, source, target) do
+  defp resized_dimensions(%Operations.Resize{fit: :aspect_crop} = resize, source, target) do
     resized_dimensions(%{resize | fit: :crop}, source, aspect_box(resize, source, target))
   end
 
-  defp resized_dimensions(%Ops.Resize{fit: :outside}, source, target) do
+  defp resized_dimensions(%Operations.Resize{fit: :outside}, source, target) do
     covering(source, target)
   end
 
-  defp resized_dimensions(%Ops.Resize{fit: :extract} = resize, {source_w, source_h}, _target) do
+  defp resized_dimensions(
+         %Operations.Resize{fit: :extract} = resize,
+         {source_w, source_h},
+         _target
+       ) do
     {width, height} = extract_box(resize, source_w, source_h)
     {min(width, source_w), min(height, source_h)}
   end
 
-  defp resized_dimensions(%Ops.Resize{}, _source, target) do
+  defp resized_dimensions(%Operations.Resize{}, _source, target) do
     target
   end
 
   # The target box, scaled down until it fits within the source, when
   # both of its dimensions were given.
-  defp aspect_box(%Ops.Resize{width: width, height: height}, {source_w, source_h}, target)
+  defp aspect_box(%Operations.Resize{width: width, height: height}, {source_w, source_h}, target)
        when is_number(width) and is_number(height) do
     {target_w, target_h} = target
     scale = Enum.min([1.0, source_w / target_w, source_h / target_h])
@@ -2567,7 +2662,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # A side `:extract` is not given follows the other by the aspect ratio of the
   # image (measured on Cloudinary and ImageKit, 2026-12-13).
-  defp extract_box(%Ops.Resize{width: width, height: height, dpr: dpr}, source_w, source_h) do
+  defp extract_box(%Operations.Resize{width: width, height: height, dpr: dpr}, source_w, source_h) do
     case {extract_side(width, dpr), extract_side(height, dpr)} do
       {nil, nil} -> {source_w, source_h}
       {box_width, nil} -> {box_width, whole_side(box_width * source_h / source_w)}
@@ -2605,7 +2700,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
   defp rotate(image, angle, corners) do
     case rotate_with_corners(image, angle * 1.0, corners) do
       {:ok, _} = success -> success
-      {:error, reason} -> {:error, op_error("rotate", reason)}
+      {:error, reason} -> {:error, operation_error("rotate", reason)}
     end
   end
 
@@ -2623,12 +2718,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
     Image.rotate(image, angle)
   end
 
-  defp corner_color(%Ops.Rotate{jpeg_corners: color}, _image, format)
+  defp corner_color(%Operations.Rotate{jpeg_corners: color}, _image, format)
        when is_binary(color) and format in [:jpeg, :baseline_jpeg] do
     color
   end
 
-  defp corner_color(%Ops.Rotate{opaque_corners: color}, image, _format) when is_binary(color) do
+  defp corner_color(%Operations.Rotate{opaque_corners: color}, image, _format)
+       when is_binary(color) do
     if Image.has_alpha?(image) do
       :transparent
     else
@@ -2664,7 +2760,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     with {:ok, cropped} <- Image.crop(rotated, left, top, crop_width, crop_height) do
       case Image.resize(cropped, width / crop_width, vertical_scale: height / crop_height) do
         {:ok, _} = success -> success
-        {:error, reason} -> {:error, op_error("rotate", reason)}
+        {:error, reason} -> {:error, operation_error("rotate", reason)}
       end
     end
   end
@@ -2681,21 +2777,26 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp check_projected(:unchanged, _max_pixels, _op), do: :ok
 
-  defp check_projected({width, height}, _max_pixels, op)
+  defp check_projected({width, height}, _max_pixels, operation)
        when width > @unbounded or height > @unbounded do
     {:error,
      Error.new(
        :output_too_large,
        "the requested output of #{width}x#{height} pixels has a side over #{@unbounded} pixels",
-       details: %{op: op_name(op), width: width, height: height, max_side: @unbounded}
+       details: %{
+         operation: operation_name(operation),
+         width: width,
+         height: height,
+         max_side: @unbounded
+       }
      )}
   end
 
   defp check_projected(_dimensions, nil, _op), do: :ok
 
-  defp check_projected({width, height}, max_pixels, op) do
+  defp check_projected({width, height}, max_pixels, operation) do
     if width * height > max_pixels do
-      {:error, output_too_large(op, width, height, max_pixels)}
+      {:error, output_too_large(operation, width, height, max_pixels)}
     else
       :ok
     end
@@ -2703,30 +2804,35 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp check_growth(_input, _output, nil, _op), do: :ok
 
-  defp check_growth(input, output, max_pixels, op) do
+  defp check_growth(input, output, max_pixels, operation) do
     width = Image.width(output)
     height = Image.height(output)
     pixels = width * height
 
     if pixels > max_pixels and pixels > Image.width(input) * Image.height(input) do
-      {:error, output_too_large(op, width, height, max_pixels)}
+      {:error, output_too_large(operation, width, height, max_pixels)}
     else
       :ok
     end
   end
 
-  defp output_too_large(op, width, height, max_pixels) do
+  defp output_too_large(operation, width, height, max_pixels) do
     Error.new(
       :output_too_large,
       "the requested output of #{width}x#{height} pixels exceeds the limit of #{max_pixels} pixels",
-      details: %{op: op_name(op), width: width, height: height, max_pixels: max_pixels}
+      details: %{
+        operation: operation_name(operation),
+        width: width,
+        height: height,
+        max_pixels: max_pixels
+      }
     )
   end
 
-  defp op_name(%Ops.Draw.Layer{}), do: "Draw"
+  defp operation_name(%Operations.Draw.Layer{}), do: "Draw"
 
-  defp op_name(op) do
-    op.__struct__
+  defp operation_name(operation) do
+    operation.__struct__
     |> Module.split()
     |> List.last()
   end

@@ -9,21 +9,21 @@ defmodule Image.Plug.Pipeline.Chain do
   overflows the stack, which ends the whole Erlang VM, and nothing can
   rescue that. Ten resizes of an image with an alpha band are enough.
 
-  The ops of a pipeline are as many as its URL asks for, so `reduce/4`
+  The operations of a pipeline are as many as its URL asks for, so `reduce/4`
   applies them within a budget. Each has a cost, the share of the longest
   chain that it adds. When the next one would take the chain over the
   budget, the image is first computed into memory, which starts a new
-  chain. A pipeline of a few ops stays within the budget, and is computed
+  chain. A pipeline of a few operations stays within the budget, and is computed
   only as it is encoded. So does one with a few more on an image that is too
   large to hold in memory: its chain may grow further before it is refused.
 
   """
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Vix.Vips.Image, as: Vimage
 
-  # The share of the longest chain that the ops of one chain may add up to.
+  # The share of the longest chain that the operations of one chain may add up to.
   # The rest is for what opens and encodes the image, and for threads with
   # smaller stacks than those the costs were measured on.
   @budget 0.5
@@ -32,53 +32,53 @@ defmodule Image.Plug.Pipeline.Chain do
   # computed into memory.
   @limit 0.8
 
-  # The cost of an op is one over the number of times it can be applied to
+  # The cost of an operation is one over the number of times it can be applied to
   # its own result before the VM ends, rounded up. It was measured on macOS
   # and, for the costly ones, on Linux, with OTP 29 and the default stack of
-  # a dirty scheduler, 320 KB. The cost of some depends on more than the op:
+  # a dirty scheduler, 320 KB. The cost of some depends on more than the operation:
   # see `cost/2`.
   @costs %{
-    Ops.Background => 0.03,
-    Ops.Border => 0.15,
-    Ops.Colorspace => 0.06,
-    Ops.Crop => 0.03,
-    Ops.Draw => 0.07,
-    Ops.DropShadow => 0.06,
-    Ops.Equalize => 0.08,
-    Ops.Fade => 0.08,
-    Ops.Flip => 0.03,
-    Ops.IccTransform => 0.03,
-    Ops.Opacity => 0.06,
-    Ops.Pixelate => 0.13,
-    Ops.PixelateFaces => 0.06,
-    Ops.Posterize => 0.06,
-    Ops.ReplaceColor => 0.13,
-    Ops.Resize => 0.13,
-    Ops.Rotate => 0.13,
-    Ops.Rounded => 0.06,
-    Ops.Segment => 0.0,
-    Ops.Sepia => 0.06,
-    Ops.Stage => 0.0,
-    Ops.Tint => 0.06,
-    Ops.Trim => 0.03,
-    Ops.Vignette => 0.06
+    Operations.Background => 0.03,
+    Operations.Border => 0.15,
+    Operations.Colorspace => 0.06,
+    Operations.Crop => 0.03,
+    Operations.Draw => 0.07,
+    Operations.DropShadow => 0.06,
+    Operations.Equalize => 0.08,
+    Operations.Fade => 0.08,
+    Operations.Flip => 0.03,
+    Operations.IccTransform => 0.03,
+    Operations.Opacity => 0.06,
+    Operations.Pixelate => 0.13,
+    Operations.PixelateFaces => 0.06,
+    Operations.Posterize => 0.06,
+    Operations.ReplaceColor => 0.13,
+    Operations.Resize => 0.13,
+    Operations.Rotate => 0.13,
+    Operations.Rounded => 0.06,
+    Operations.Segment => 0.0,
+    Operations.Sepia => 0.06,
+    Operations.Stage => 0.0,
+    Operations.Tint => 0.06,
+    Operations.Trim => 0.03,
+    Operations.Vignette => 0.06
   }
 
-  # An op that is in neither list.
+  # An operation that is in neither list.
   @unmeasured 0.5
 
   @doc """
-  Applies ops to an image one after the other, and computes the image into
+  Applies operations to an image one after the other, and computes the image into
   memory wherever the chain would otherwise grow over the budget.
 
   ### Arguments
 
-  * `ops` is a list of op structs, such as
-    `Image.Plug.Pipeline.Ops.Resize`.
+  * `operations` is a list of operation structs, such as
+    `Image.Plug.Pipeline.Operations.Resize`.
 
   * `image` is a `t:Vix.Vips.Image.t/0`.
 
-  * `fun` takes an op and the image so far, and returns `{:ok, image}` or
+  * `fun` takes an operation and the image so far, and returns `{:ok, image}` or
     `{:error, reason}`.
 
   * `options` is a keyword list.
@@ -92,15 +92,15 @@ defmodule Image.Plug.Pipeline.Chain do
 
   * `{:ok, image}`, or
 
-  * `{:error, reason}` from the first op that fails, or
+  * `{:error, reason}` from the first operation that fails, or
 
   * `{:error, %Image.Plug.Error{tag: :output_too_large}}` when an image
     over `:max_pixels` has a chain that cannot go on without it.
 
   ### Example
 
-      iex> alias Image.Plug.Pipeline.{Chain, Ops}
-      iex> flips = List.duplicate(%Ops.Flip{direction: :horizontal}, 101)
+      iex> alias Image.Plug.Pipeline.{Chain, Operations}
+      iex> flips = List.duplicate(%Operations.Flip{direction: :horizontal}, 101)
       iex> image = Image.new!(10, 10, color: :red)
       iex> {:ok, flipped} =
       ...>   Chain.reduce(flips, image, fn _flip, image -> Image.flip(image, :horizontal) end)
@@ -109,29 +109,29 @@ defmodule Image.Plug.Pipeline.Chain do
 
   """
   @spec reduce(
-          [Pipeline.op()],
+          [Pipeline.operation()],
           Vimage.t(),
-          (Pipeline.op(), Vimage.t() -> {:ok, Vimage.t()} | {:error, term()}),
+          (Pipeline.operation(), Vimage.t() -> {:ok, Vimage.t()} | {:error, term()}),
           keyword()
         ) :: {:ok, Vimage.t()} | {:error, term()}
-  def reduce(ops, %Vimage{} = image, fun, options \\ []) when is_function(fun, 2) do
-    reduce(ops, image, 0.0, fun, options)
+  def reduce(operations, %Vimage{} = image, fun, options \\ []) when is_function(fun, 2) do
+    reduce(operations, image, 0.0, fun, options)
   end
 
   defp reduce([], image, _length, _fun, _options) do
     {:ok, image}
   end
 
-  defp reduce([op | rest], image, length, fun, options) do
-    cost = cost(op, image)
+  defp reduce([operation | rest], image, length, fun, options) do
+    cost = cost(operation, image)
 
     with {:ok, image, length} <- make_room(image, length, cost, options),
-         {:ok, result} <- fun.(op, image) do
+         {:ok, result} <- fun.(operation, image) do
       reduce(rest, result, length + cost, fun, options)
     end
   end
 
-  # An op that costs more than the budget gets a chain of its own.
+  # An operation that costs more than the budget gets a chain of its own.
   defp make_room(image, length, cost, options) when length > 0 and length + cost > @budget do
     if length + cost <= @limit and too_large?(image, options) do
       {:ok, image, length}
@@ -155,32 +155,33 @@ defmodule Image.Plug.Pipeline.Chain do
 
   # The colour of an image with an alpha band is weighted by it, which makes
   # an average of its pixels, as in a blur, a much longer chain.
-  defp cost(%Ops.Sharpen{method: :unsharp_mask}, image) do
+  defp cost(%Operations.Sharpen{method: :unsharp_mask}, image) do
     alpha_cost(image, 0.25, 0.13)
   end
 
-  defp cost(%Ops.Sharpen{}, image) do
+  defp cost(%Operations.Sharpen{}, image) do
     alpha_cost(image, 0.5, 0.13)
   end
 
-  defp cost(%Ops.Enhance{}, image) do
+  defp cost(%Operations.Enhance{}, image) do
     alpha_cost(image, 0.7, 0.34)
   end
 
-  defp cost(%Ops.Blur{}, image) do
+  defp cost(%Operations.Blur{}, image) do
     alpha_cost(image, 0.2, 0.1)
   end
 
-  defp cost(%Ops.Adjust{method: :encoded, saturation: saturation}, _image) when saturation > 1 do
+  defp cost(%Operations.Adjust{method: :encoded, saturation: saturation}, _image)
+       when saturation > 1 do
     0.5
   end
 
-  defp cost(%Ops.Adjust{method: method}, _image) when method in [:encoded, :hsl, :luma] do
+  defp cost(%Operations.Adjust{method: method}, _image) when method in [:encoded, :hsl, :luma] do
     0.17
   end
 
-  # imgix's tones are one op, and each of them adds a pass through its light.
-  defp cost(%Ops.Adjust{method: :display_p3} = adjust, _image) do
+  # imgix's tones are one operation, and each of them adds a pass through its light.
+  defp cost(%Operations.Adjust{method: :display_p3} = adjust, _image) do
     strengths = [adjust.brightness, adjust.contrast, adjust.gamma, adjust.saturation]
     parts = [Enum.any?(strengths, &(&1 != 1.0)), adjust.tint, adjust.sepia]
 
@@ -191,19 +192,20 @@ defmodule Image.Plug.Pipeline.Chain do
     end
   end
 
-  defp cost(%module{method: :display_p3}, _image) when module in [Ops.Sepia, Ops.Tint] do
+  defp cost(%module{method: :display_p3}, _image)
+       when module in [Operations.Sepia, Operations.Tint] do
     0.25
   end
 
-  defp cost(%Ops.Sepia{method: :threshold}, _image) do
+  defp cost(%Operations.Sepia{method: :threshold}, _image) do
     0.08
   end
 
-  defp cost(%Ops.Adjust{}, _image) do
+  defp cost(%Operations.Adjust{}, _image) do
     0.25
   end
 
-  defp cost(%Ops.ReplaceColor{method: :shift}, _image) do
+  defp cost(%Operations.ReplaceColor{method: :shift}, _image) do
     0.25
   end
 

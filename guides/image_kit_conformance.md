@@ -88,7 +88,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `e-contrast` | ✅ | Stretches the lightness to the full range, with the darkest and the lightest 1% of the pixels cut off, as on the live CDN. A value after it makes no difference. |
 | `e-shadow` / `e-shadow-bl-<n>_st-<n>_x-<n>_y-<n>_c-<hex>` | ✅ | Wraps `Image.drop_shadow/2`. Each component is optional; defaults: `bl=10` (sigma 5.0), `st=50`, `x=0`, `y=10`, `c=000000`. `x` and `y` run from -100 to 100, with `N5` (or `-5`) for -5. ImageKit's `bl` is doubled by libvips' Gaussian sigma convention (`sigma = bl / 2`). |
 | `e-gradient` | ❌ | Needs a gradient overlay helper — returns `:unsupported_option`. |
-| `e-removedotbg` / `e-bgremove` | ⚠️ | `Image.Background.remove/2` ships in the optional [`:image_vision`](https://hex.pm/packages/image_vision) library (BiRefNet-lite). Not yet wired into an `image_plug` IR op — pending an `Ops.RemoveBackground{}` op behind a `Code.ensure_loaded?/1` guard. |
+| `e-removedotbg` / `e-bgremove` | ⚠️ | `Image.Background.remove/2` ships in the optional [`:image_vision`](https://hex.pm/packages/image_vision) library (BiRefNet-lite). Not yet wired into an `image_plug` IR operation — pending an `Operations.RemoveBackground{}` operation behind a `Code.ensure_loaded?/1` guard. |
 | `e-changebg` / `e-edit` | ❌ | Generative-AI calls; not implemented. |
 | `e-retouch` | ⚠️ | Maps to `Image.enhance/2`, a sensible-defaults stack of luminance equalisation + saturation boost + mild sharpen. ImageKit's hosted version is ML-driven; output is visually similar but not byte-identical. |
 | `e-upscale` | ❌ | Model-driven super-resolution; not implemented. |
@@ -122,7 +122,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `ik-s` | ✅ | The signature (handled by `Image.Plug.Provider.ImageKit.Signing`). |
 | `ik-t` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. It must have 10 digits, as every time from 2001 to 2286 has. |
 | `n-<name>` | ❌ | Named (server-side alias) transformations not modelled by the IR. Returns `:unsupported_option`. |
-| `ar-<W>-<H>` (aspect-ratio shortcut) | ✅ | When given alongside exactly one of `w`/`h`, derives the other from the ratio. With both `w` and `h` already explicit, `ar-` is a no-op. |
+| `ar-<W>-<H>` (aspect-ratio shortcut) | ✅ | When given alongside exactly one of `w`/`h`, derives the other from the ratio. With both `w` and `h` already explicit, `ar-` is a no-operation. |
 | `z-<n>` (zoom) | ⚠️ | Acts on the largest detected face when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dependency is loaded. `0.0` keeps loose context, `1.0` tight-crops to the face bounding box. Without `:image_vision`, the option is parsed but does not affect the output (the regular thumbnail / `fo-` gravity flow still runs). |
 
 ## Behavioural differences
@@ -139,7 +139,7 @@ Every source, and every overlay, is turned upright from its EXIF orientation bef
 
 ### Chained transforms
 
-ImageKit chains transforms with `:`: `tr:w-400,h-200,cm-extract:w-200`. Each stage is applied to the result of the one before, so that URL extracts a 400×200 region and then scales it to 200×100. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Ops.Stage`, and orders the ops of each stage on their own. The output settings (`f-`, `q-`, `lo-`, `pr-`, `cs-`, `dpr-`) belong to the whole delivery, whichever stage carries them. The results were checked against the live CDN for chained extracts, resizes, pads and rotations.
+ImageKit chains transforms with `:`: `tr:w-400,h-200,cm-extract:w-200`. Each stage is applied to the result of the one before, so that URL extracts a 400×200 region and then scales it to 200×100. The pipeline keeps the stages apart, separated by `Image.Plug.Pipeline.Operations.Stage`, and orders the operations of each stage on their own. The output settings (`f-`, `q-`, `lo-`, `pr-`, `cs-`, `dpr-`) belong to the whole delivery, whichever stage carries them. The results were checked against the live CDN for chained extracts, resizes, pads and rotations.
 
 ### Repeated parameters
 

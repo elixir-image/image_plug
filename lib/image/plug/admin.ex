@@ -257,22 +257,22 @@ defmodule Image.Plug.Admin do
       "never_require_signed_urls" => variant.never_require_signed_urls?,
       "inserted_at" => datetime_to_iso(variant.inserted_at),
       "updated_at" => datetime_to_iso(variant.updated_at),
-      "ops" => Enum.map(variant.pipeline.ops, &op_to_json/1),
+      "operations" => Enum.map(variant.pipeline.operations, &operation_to_json/1),
       "output" => format_to_json(variant.pipeline.output)
     }
   end
 
-  defp op_to_json(%struct{} = op) do
+  defp operation_to_json(%struct{} = operation) do
     %{
       "kind" => struct |> Module.split() |> List.last(),
       "fields" =>
-        op
+        operation
         |> Map.from_struct()
         |> Enum.into(%{}, fn {k, v} -> {Atom.to_string(k), inspect_value(v)} end)
     }
   end
 
-  defp format_to_json(%Pipeline.Ops.Format{} = format) do
+  defp format_to_json(%Pipeline.Operations.Format{} = format) do
     %{
       "type" => Atom.to_string(format.type),
       "quality" => format.quality,

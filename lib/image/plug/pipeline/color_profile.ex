@@ -4,12 +4,12 @@ defmodule Image.Plug.Pipeline.ColorProfile do
 
   A photo from a recent phone is usually in Display P3 and one from a camera
   may be in Adobe RGB. The CDNs differ in how they serve one, and
-  `:color_profile` of `Image.Plug.Pipeline.Ops.Format` says which way a
+  `:color_profile` of `Image.Plug.Pipeline.Operations.Format` says which way a
   pipeline takes:
 
   * **`:srgb`** — the image is converted to sRGB, so the response needs no
     profile, and has none unless `:metadata` is `:keep`. This is the default.
-    An overlay is converted too, before its own ops and background.
+    An overlay is converted too, before its own operations and background.
 
   * **`:keep`** — an RGB image stays in its own colours. `Image` writes its
     profile with it whatever the metadata setting is, as the image would be

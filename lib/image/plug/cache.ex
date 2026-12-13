@@ -190,14 +190,14 @@ defmodule Image.Plug.Cache do
 
   ### Returns
 
-  * A 32-byte SHA-256 digest of the pipeline's ops and output format.
-    Pipelines with the same ops and output have the same fingerprint.
+  * A 32-byte SHA-256 digest of the pipeline's operations and output format.
+    Pipelines with the same operations and output have the same fingerprint.
 
   ### Example
 
       iex> alias Image.Plug.Pipeline
-      iex> a = Pipeline.append(Pipeline.new(), %Pipeline.Ops.Resize{width: 100})
-      iex> b = Pipeline.append(Pipeline.new(), %Pipeline.Ops.Resize{width: 200})
+      iex> a = Pipeline.append(Pipeline.new(), %Pipeline.Operations.Resize{width: 100})
+      iex> b = Pipeline.append(Pipeline.new(), %Pipeline.Operations.Resize{width: 200})
       iex> byte_size(Image.Plug.Cache.fingerprint(a))
       32
       iex> Image.Plug.Cache.fingerprint(a) == Image.Plug.Cache.fingerprint(b)
@@ -205,19 +205,19 @@ defmodule Image.Plug.Cache do
 
   """
   @spec fingerprint(Pipeline.t()) :: binary()
-  def fingerprint(%Pipeline{ops: ops, output: output}) do
+  def fingerprint(%Pipeline{operations: operations, output: output}) do
     payload = [
-      Enum.map(ops, &op_fingerprint/1),
+      Enum.map(operations, &operation_fingerprint/1),
       "|",
-      op_fingerprint(output)
+      operation_fingerprint(output)
     ]
 
     :crypto.hash(:sha256, IO.iodata_to_binary(payload))
   end
 
-  defp op_fingerprint(%struct{} = op) do
+  defp operation_fingerprint(%struct{} = operation) do
     fields =
-      op
+      operation
       |> Map.from_struct()
       |> Enum.sort_by(fn {k, _} -> Atom.to_string(k) end)
       |> Enum.map(fn {k, v} -> [Atom.to_string(k), "=", inspect(v, @inspect_options)] end)

@@ -2,7 +2,7 @@ defmodule Image.Plug.Pipeline.HslAdjustTest do
   use ExUnit.Case, async: true
 
   alias Image.Plug.Pipeline.HslAdjust
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   doctest HslAdjust
 
@@ -34,7 +34,7 @@ defmodule Image.Plug.Pipeline.HslAdjustTest do
   end
 
   defp adjust(image, strengths) do
-    HslAdjust.apply(image, struct!(%Ops.Adjust{method: :hsl}, strengths))
+    HslAdjust.apply(image, struct!(%Operations.Adjust{method: :hsl}, strengths))
   end
 
   defp assert_close(actual, expected, tolerance) do

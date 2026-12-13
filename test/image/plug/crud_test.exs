@@ -4,7 +4,7 @@ defmodule Image.Plug.CRUDTest do
   use ExUnit.Case, async: false
 
   alias Image.Plug.{Pipeline, Variant}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   setup do
     table = :"crud_test_#{System.unique_integer([:positive])}"
@@ -22,7 +22,7 @@ defmodule Image.Plug.CRUDTest do
              Image.Plug.put_variant("thumb", "width=100,fit=cover", store_options)
 
     assert {:ok, fetched} = Image.Plug.get_variant("thumb", store_options)
-    assert [%Ops.Resize{width: 100, fit: :cover}] = fetched.pipeline.ops
+    assert [%Operations.Resize{width: 100, fit: :cover}] = fetched.pipeline.operations
   end
 
   test "put_variant/2 with a {provider, string} tuple", %{store_options: store_options} do

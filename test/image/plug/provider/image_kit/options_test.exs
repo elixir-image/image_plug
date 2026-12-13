@@ -3,12 +3,12 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   doctest Image.Plug.Provider.ImageKit.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.{Normaliser, Ops}
+  alias Image.Plug.Pipeline.{Normaliser, Operations}
   alias Image.Plug.Provider.ImageKit.Options
 
   describe "sizing" do
     test "w + h" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200, height: 100}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200, height: 100}]}} =
                Options.parse("w-200,h-100")
     end
 
@@ -22,7 +22,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       ]
 
       for {wire, atom} <- mapping do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{fit: ^atom}]}} =
                  Options.parse("w-100,c-#{wire}")
       end
     end
@@ -35,22 +35,22 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       ]
 
       for {wire, atom} <- mapping do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{fit: ^atom}]}} =
                  Options.parse("w-100,cm-#{wire}")
       end
     end
 
     test "b- drops the padding" do
       for {mode, fit} <- [{"pad_resize", :contain}, {"pad_extract", :extract}] do
-        assert {:ok, %Pipeline{ops: ops}} =
+        assert {:ok, %Pipeline{operations: operations}} =
                  Options.parse("w-200,h-100,cm-#{mode},b-5_FF0000")
 
-        assert [%Ops.Resize{fit: ^fit}, %Ops.Border{}] = ops
+        assert [%Operations.Resize{fit: ^fit}, %Operations.Border{}] = operations
       end
     end
 
     test "fo- places the image in the padding of cm-pad_resize, and x-/y- do not" do
-      for {focus, pad_x, pad_y} <- [
+      for {focus, x_position, y_position} <- [
             {"", :center, :center},
             {",fo-center", :center, :center},
             {",fo-custom", :center, :center},
@@ -61,10 +61,11 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {",fo-left,x-10,y-10", :start, :center},
             {",xc-10", :center, :center}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{} = resize]}} =
                  Options.parse("w-200,h-100,cm-pad_resize" <> focus)
 
-        assert {focus, resize.pad_x, resize.pad_y} == {focus, {pad_x, 0}, {pad_y, 0}}
+        assert {focus, resize.x_position, resize.y_position} ==
+                 {focus, {x_position, 0}, {y_position, 0}}
       end
     end
 
@@ -76,7 +77,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"xc-200", {:crop_center, 200, 0}},
             {"yc-120", {:crop_center, 0, 120}}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: ^gravity}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: ^gravity}]}} =
                  Options.parse("w-300,h-200,#{mode},#{options}")
       end
     end
@@ -92,41 +93,46 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "fo-custom + decimal x-/y- place the crop by the slack fraction (an extension)" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
                Options.parse("w-100,cm-extract,fo-custom,x-0.25,y-0.75")
     end
 
     test "fo-custom + integer x-/y- are the crop's top-left corner in resized pixels" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_offset, 300, 0}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:crop_offset, 300, 0}}]}} =
                Options.parse("w-100,cm-extract,fo-custom,x-300,y-0")
     end
 
     test "fo-custom + xc-/yc- are the crop's centre in resized pixels" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_center, 30, 150}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:crop_center, 30, 150}}]}} =
                Options.parse("w-60,h-300,fo-custom,xc-30,yc-150")
     end
 
     test "x-/y- and xc-/yc- place the crop without fo-custom" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: :cover, gravity: {:crop_offset, 0, 100}}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Resize{fit: :cover, gravity: {:crop_offset, 0, 100}}]
+              }} =
                Options.parse("w-300,h-200,x-0,y-100")
 
       assert {:ok,
-              %Pipeline{ops: [%Ops.Resize{fit: :extract, gravity: {:crop_center, 300, 400}}]}} =
+              %Pipeline{
+                operations: [%Operations.Resize{fit: :extract, gravity: {:crop_center, 300, 400}}]
+              }} =
                Options.parse("w-200,h-200,cm-extract,xc-300,yc-400")
     end
 
     test "x-/y- override a compass focus" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_offset, 5, 6}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:crop_offset, 5, 6}}]}} =
                Options.parse("w-300,h-200,fo-left,x-5,y-6")
     end
 
     test "a compass focus without x-/y- is kept" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :west}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :west}]}} =
                Options.parse("w-300,h-200,fo-left")
     end
 
     test "fo-custom alone centres the crop, having no stored focus area" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :center}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :center}]}} =
                Options.parse("w-60,h-300,fo-custom")
     end
 
@@ -161,22 +167,23 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "fo-top maps to gravity :north" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :north}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :north}]}} =
                Options.parse("w-100,cm-extract,fo-top")
     end
 
     test "fo-face maps to :face" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :face}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :face}]}} =
                Options.parse("w-100,cm-extract,fo-face")
     end
 
     test "dpr is capped at 3" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: 3}]}} = Options.parse("w-100,dpr-5")
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 3}]}} =
+               Options.parse("w-100,dpr-5")
     end
 
     test "dpr may be a decimal" do
       for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.75", 0.75}, {"4.5", 3}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: ^dpr}]}} =
                  Options.parse("w-100,dpr-" <> value)
       end
 
@@ -192,8 +199,11 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"1.0", 1},
             {"100.5", 100.5}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{width: ^side}]}} = Options.parse("w-" <> value)
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{height: ^side}]}} = Options.parse("h-" <> value)
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{width: ^side}]}} =
+                 Options.parse("w-" <> value)
+
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{height: ^side}]}} =
+                 Options.parse("h-" <> value)
       end
 
       for value <- ["", "0", "0.0", "-0.5", "abc", "1e2"] do
@@ -207,16 +217,17 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}]
 
       for {wire, atom} <- mapping do
-        assert {:ok, %Pipeline{output: %Ops.Format{type: ^atom}}} = Options.parse("f-#{wire}")
+        assert {:ok, %Pipeline{output: %Operations.Format{type: ^atom}}} =
+                 Options.parse("f-#{wire}")
       end
     end
 
     test "f-auto sets type :auto" do
-      assert {:ok, %Pipeline{output: %Ops.Format{type: :auto}}} = Options.parse("f-auto")
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} = Options.parse("f-auto")
     end
 
     test "q-<int> in 1..100" do
-      assert {:ok, %Pipeline{output: %Ops.Format{quality: 85}}} = Options.parse("q-85")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 85}}} = Options.parse("q-85")
     end
 
     test "q out of range errors :invalid_option" do
@@ -237,7 +248,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {101, 100.0},
             {500, 100.0}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: ^sigma}]}} = Options.parse("bl-#{value}")
+        assert {:ok, %Pipeline{operations: [%Operations.Blur{sigma: ^sigma}]}} =
+                 Options.parse("bl-#{value}")
       end
     end
 
@@ -253,20 +265,31 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
     test "e-sharpen-N is a whole sigma of N, up to 10" do
       for {value, sigma} <- [{"0", 0.0}, {"0.5", 0.0}, {"1.5", 1.0}, {"5", 5.0}, {"10", 10.0}] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("e-sharpen-#{value}")
-        assert op == %Ops.Sharpen{sigma: sigma, flat_amount: 1.0, jagged_amount: 2.0}
+        assert {:ok, %Pipeline{operations: [operation]}} = Options.parse("e-sharpen-#{value}")
+
+        assert operation == %Operations.Sharpen{
+                 sigma: sigma,
+                 flat_amount: 1.0,
+                 jagged_amount: 2.0
+               }
       end
     end
 
     test "e-sharpen without a level, or with one over 10, is mild" do
       for value <- ["e-sharpen", "e-sharpen-11", "e-sharpen-100"] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse(value)
-        assert op == %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: 0.375}
+        assert {:ok, %Pipeline{operations: [operation]}} = Options.parse(value)
+
+        assert operation == %Operations.Sharpen{
+                 method: :unsharp_mask,
+                 average: :box,
+                 amount: 0.375
+               }
       end
     end
 
     test "e-grayscale sets adjust.saturation to 0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{method: :encoded, saturation: +0.0}]}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Adjust{method: :encoded, saturation: +0.0}]}} =
                Options.parse("e-grayscale")
     end
 
@@ -280,16 +303,20 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"0000FF", "#121212FF"},
             {"8040C0", "#565656FF"}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^grey}, %Ops.Adjust{}]}} =
+        assert {:ok,
+                %Pipeline{operations: [%Operations.Border{color: ^grey}, %Operations.Adjust{}]}} =
                  Options.parse("b-5_#{color},e-grayscale")
 
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{background: ^grey} | _]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{background: ^grey} | _]}} =
                  Options.parse("w-9,h-9,cm-pad_resize,bg-#{color},e-grayscale")
       end
     end
 
     test "e-grayscale makes a translucent padding grey, but not a translucent fill" do
-      assert {:ok, %Pipeline{ops: [%Ops.Border{color: "#36363680"}, %Ops.Adjust{}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Border{color: "#36363680"}, %Operations.Adjust{}]
+              }} =
                Options.parse("b-5_FF000050,e-grayscale")
 
       for {options, color} <- [
@@ -297,24 +324,35 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"rt-20,bg-FF000050,e-grayscale", "#36363680"},
             {"w-9,bg-FF000050,e-grayscale", "#FF000080"}
           ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert %Ops.Background{color: ^color} = List.last(ops)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
+        assert %Operations.Background{color: ^color} = List.last(operations)
       end
     end
 
     test "e-grayscale leaves the colours that it is drawn over to the picture" do
-      assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#FF0000"}, %Ops.Adjust{}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Background{color: "#FF0000"}, %Operations.Adjust{}]
+              }} =
                Options.parse("bg-FF0000,e-grayscale")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Border{color: "#FF0000"}, %Ops.Stage{}, %Ops.Adjust{}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [
+                  %Operations.Border{color: "#FF0000"},
+                  %Operations.Stage{},
+                  %Operations.Adjust{}
+                ]
+              }} =
                Options.parse("b-5_FF0000:e-grayscale")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Border{color: "#FF0000"}]}} = Options.parse("b-5_FF0000")
+      assert {:ok, %Pipeline{operations: [%Operations.Border{color: "#FF0000"}]}} =
+               Options.parse("b-5_FF0000")
     end
 
     test "e-contrast stretches the lightness, and a value makes no difference" do
       for options <- ["e-contrast", "e-contrast-5", "e-contrast-abc"] do
-        assert {^options, {:ok, %Pipeline{ops: [%Ops.Equalize{}]}}} =
+        assert {^options, {:ok, %Pipeline{operations: [%Operations.Equalize{}]}}} =
                  {options, Options.parse(options)}
       end
     end
@@ -330,16 +368,19 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"e-usm-0.5-2-1-0", 1, 2, 1, 0},
             {"e-usm-9999-9999-9999-9", 4000, 1000, 1000, 1}
           ] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse(value)
-        assert %Ops.Sharpen{method: :unsharp_mask, radius: ^radius} = op
+        assert {:ok, %Pipeline{operations: [operation]}} = Options.parse(value)
+        assert %Operations.Sharpen{method: :unsharp_mask, radius: ^radius} = operation
 
-        assert {op.sigma, op.amount, op.threshold} |> Tuple.to_list() |> Enum.map(&(&1 / 1)) ==
+        assert {operation.sigma, operation.amount, operation.threshold}
+               |> Tuple.to_list()
+               |> Enum.map(&(&1 / 1)) ==
                  Enum.map([sigma, amount, threshold], &(&1 / 1))
       end
     end
 
     test "e-usm with a sigma of 0 does nothing, and anything but numbers is an error" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{method: :unsharp_mask, amount: +0.0}]}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Sharpen{method: :unsharp_mask, amount: +0.0}]}} =
                Options.parse("e-usm-2-0-1-0")
 
       for value <- ["e-usm-a", "e-usm-2--2-1", "e-usm-2-", "e-usm-1-1-1-0-5", "e-usm-1e999-1"] do
@@ -347,13 +388,13 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
-    test "bg adds # if missing and emits Background op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#ff0000"}]}} =
+    test "bg adds # if missing and emits Background operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Background{color: "#ff0000"}]}} =
                Options.parse("bg-ff0000")
 
       # The last two of eight digits are the opacity as a percentage.
       for {value, color} <- [{"FF000050", "#FF000080"}, {"FF000099", "#FF0000FC"}, {"red", "red"}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Background{color: ^color}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Background{color: ^color}]}} =
                  Options.parse("bg-" <> value)
       end
 
@@ -373,19 +414,21 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"N90", 270},
             {"45.5", 45.5}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle}]}} = Options.parse("rt-" <> value)
+        assert {:ok, %Pipeline{operations: [%Operations.Rotate{angle: ^angle}]}} =
+                 Options.parse("rt-" <> value)
       end
     end
 
     test "transparency is black in a JPEG, and the corners rt- exposes are white" do
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{jpeg_corners: "white"}], output: output}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Rotate{jpeg_corners: "white"}], output: output}} =
                Options.parse("rt-45")
 
       assert output.matte == "black"
     end
 
     test "rt- with a minus sign or a value that is not a number errors" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("rt-auto")
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("rt-auto")
 
       for value <- ["-45", "", "N", "abc"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("rt-" <> value)
@@ -393,50 +436,70 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "rt- in the same stage as the resize rotates first; in a later stage, after" do
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{before_resize: true}, %Ops.Resize{}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Rotate{before_resize: true}, %Operations.Resize{}]
+              }} =
                Options.parse("w-300,rt-45")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{}, %Ops.Stage{}, %Ops.Resize{width: 300}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [
+                  %Operations.Rotate{},
+                  %Operations.Stage{},
+                  %Operations.Resize{width: 300}
+                ]
+              }} =
                Options.parse("rt-45:w-300")
 
       assert {:ok,
-              %Pipeline{ops: [%Ops.Resize{width: 300}, %Ops.Stage{}, %Ops.Rotate{angle: 45}]}} =
+              %Pipeline{
+                operations: [
+                  %Operations.Resize{width: 300},
+                  %Operations.Stage{},
+                  %Operations.Rotate{angle: 45}
+                ]
+              }} =
                Options.parse("w-300:rt-45")
     end
 
-    test "each : stage keeps its own ops, in order, carrying only the output settings" do
-      assert {:ok, %Pipeline{ops: ops, output: output}} =
+    test "each : stage keeps its own operations, in order, carrying only the output settings" do
+      assert {:ok, %Pipeline{operations: operations, output: output}} =
                Options.parse("w-400,h-200,cm-extract,f-png:e-sharpen:w-200,q-60")
 
       assert [
-               %Ops.Resize{fit: :extract, width: 400, height: 200},
-               %Ops.Stage{},
-               %Ops.Sharpen{},
-               %Ops.Stage{},
-               %Ops.Resize{width: 200}
-             ] = ops
+               %Operations.Resize{fit: :extract, width: 400, height: 200},
+               %Operations.Stage{},
+               %Operations.Sharpen{},
+               %Operations.Stage{},
+               %Operations.Resize{width: 200}
+             ] = operations
 
-      assert %Ops.Format{type: :png, quality: 60} = output
+      assert %Operations.Format{type: :png, quality: 60} = output
     end
 
     test "b-<W>_<color> emits a uniform Border" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}]
+                operations: [
+                  %Operations.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}
+                ]
               }} = Options.parse("b-5_000000")
     end
 
     test "b- takes a name, or hex digits with the opacity as a percentage" do
       for {value, color} <- [{"red", "red"}, {"ff000050", "#ff000080"}],
           separator <- ["_", "-"] do
-        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^color}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Border{color: ^color}]}} =
                  Options.parse("b-5" <> separator <> value)
       end
     end
 
     test "b- is not scaled by dpr-, as on ImageKit" do
-      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w-100,dpr-2,b-10_red")
-      assert %Ops.Border{top: 10} = Enum.find(ops, &is_struct(&1, Ops.Border))
+      assert {:ok, %Pipeline{operations: operations}} = Options.parse("w-100,dpr-2,b-10_red")
+
+      assert %Operations.Border{top: 10} =
+               Enum.find(operations, &is_struct(&1, Operations.Border))
     end
 
     test "a colour that is not one is an invalid option, under its own key" do
@@ -448,8 +511,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   end
 
   describe "overlays" do
-    test "oi-<path> emits a single-Layer Draw op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}} =
+    test "oi-<path> emits a single-Layer Draw operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Draw{layers: [layer]}]}} =
                Options.parse("oi-watermarks/logo.png")
 
       assert layer.source.kind == :path
@@ -458,13 +521,13 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   end
 
   describe "encoder flags + drop shadow" do
-    test "e-shadow with no params emits a default DropShadow op" do
-      assert {:ok, %Pipeline{ops: [%Ops.DropShadow{}]}} = Options.parse("e-shadow")
+    test "e-shadow with no params emits a default DropShadow operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.DropShadow{}]}} = Options.parse("e-shadow")
     end
 
     test "e-shadow offsets run from -100 to 100, and N is a minus sign" do
       for {value, offset} <- [{"100", 100}, {"-100", -100}, {"N5", -5}] do
-        assert {:ok, %Pipeline{ops: [%Ops.DropShadow{dx: ^offset, dy: ^offset}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.DropShadow{dx: ^offset, dy: ^offset}]}} =
                  Options.parse("e-shadow-x-#{value}_y-#{value}")
       end
 
@@ -477,8 +540,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     test "e-shadow with bl-/st-/x-/y-/c- params populates the DropShadow fields" do
       assert {:ok,
               %Pipeline{
-                ops: [
-                  %Ops.DropShadow{
+                operations: [
+                  %Operations.DropShadow{
                     sigma: 4.0,
                     opacity: 0.4,
                     dx: 5,
@@ -503,7 +566,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
     test "cp-true and cp-false are accepted, and the response is in sRGB" do
       for value <- ["cp-true", "cp-false"] do
-        assert {:ok, %Pipeline{ops: [], output: %{color_profile: :srgb}}} = Options.parse(value)
+        assert {:ok, %Pipeline{operations: [], output: %{color_profile: :srgb}}} =
+                 Options.parse(value)
       end
 
       assert {:error, _reason} = Options.parse("cp-yes")
@@ -542,10 +606,14 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "different effects all apply, and so do stages" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: +0.0}, %Ops.Equalize{}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Adjust{saturation: +0.0}, %Operations.Equalize{}]
+              }} =
                Options.parse("e-grayscale,e-contrast")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{}, %Ops.Stage{}, %Ops.Blur{}]}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Blur{}, %Operations.Stage{}, %Operations.Blur{}]}} =
                Options.parse("bl-5:bl-20")
     end
   end
@@ -567,7 +635,11 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     test "each stage keeps its own" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Resize{fit: :extract}, %Ops.Stage{}, %Ops.Resize{fit: :squeeze}]
+                operations: [
+                  %Operations.Resize{fit: :extract},
+                  %Operations.Stage{},
+                  %Operations.Resize{fit: :squeeze}
+                ]
               }} = Options.parse("w-300,h-100,cm-extract:w-200,h-50,c-force")
     end
 
@@ -595,10 +667,10 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       for options <- ["e-sharpen-5,e-usm-6-6-3-0.1", "e-usm-6-6-3-0.1,e-sharpen-5"] do
         assert {:ok,
                 %Pipeline{
-                  ops: [
-                    %Ops.Sharpen{method: :lightness, sigma: 5.0},
-                    %Ops.Stage{},
-                    %Ops.Sharpen{method: :unsharp_mask, sigma: 6.0}
+                  operations: [
+                    %Operations.Sharpen{method: :lightness, sigma: 5.0},
+                    %Operations.Stage{},
+                    %Operations.Sharpen{method: :unsharp_mask, sigma: 6.0}
                   ]
                 }} = Options.parse(options)
       end
@@ -617,29 +689,29 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       for order <- permutations(effects) do
         options = Enum.join(order, ",")
         assert {:ok, pipeline} = Options.parse(options)
-        assert {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(pipeline)
+        assert {:ok, %Pipeline{operations: operations}} = Normaliser.normalise(pipeline)
 
         assert {^options,
                 [
-                  %Ops.Adjust{saturation: +0.0},
-                  %Ops.Blur{},
-                  %Ops.Sharpen{method: :lightness},
-                  %Ops.Draw{},
-                  %Ops.Stage{},
-                  %Ops.Equalize{},
-                  %Ops.Sharpen{method: :unsharp_mask}
-                ]} = {options, ops}
+                  %Operations.Adjust{saturation: +0.0},
+                  %Operations.Blur{},
+                  %Operations.Sharpen{method: :lightness},
+                  %Operations.Draw{},
+                  %Operations.Stage{},
+                  %Operations.Equalize{},
+                  %Operations.Sharpen{method: :unsharp_mask}
+                ]} = {options, operations}
       end
     end
 
     test "nothing is split when there is nothing to follow" do
       for {options, kinds} <- [
-            {"e-contrast,e-grayscale", [Ops.Adjust, Ops.Equalize]},
-            {"e-usm-2-2-0.8-0.024,e-contrast", [Ops.Equalize, Ops.Sharpen]},
-            {"e-sharpen-5,bl-3", [Ops.Blur, Ops.Sharpen]}
+            {"e-contrast,e-grayscale", [Operations.Adjust, Operations.Equalize]},
+            {"e-usm-2-2-0.8-0.024,e-contrast", [Operations.Equalize, Operations.Sharpen]},
+            {"e-sharpen-5,bl-3", [Operations.Blur, Operations.Sharpen]}
           ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert {options, Enum.map(ops, & &1.__struct__)} == {options, kinds}
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
+        assert {options, Enum.map(operations, & &1.__struct__)} == {options, kinds}
       end
     end
   end
@@ -648,45 +720,50 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     defp layer(options) do
       {:ok, pipeline} = Options.parse(options)
 
-      pipeline.ops
-      |> Enum.find(&is_struct(&1, Ops.Draw))
+      pipeline.operations
+      |> Enum.find(&is_struct(&1, Operations.Draw))
       |> Map.fetch!(:layers)
       |> hd()
     end
 
-    test "a layer has its source, its position and the ops of its transforms" do
+    test "a layer has its source, its position and the operations of its transforms" do
       layer = layer("w-400,l-image,i-logos@@a.png,w-100,h-50,c-force,bl-3,lx-10,ly-N20,l-end")
 
       assert layer.source.ref == "/logos/a.png"
       assert layer.position == {:inside, {0.0, 0.0, 10}, {1.0, 1.0, -20}}
 
       assert [
-               %Ops.Trim{threshold: 10},
-               %Ops.Resize{width: 100, height: 50, fit: :squeeze},
-               %Ops.Blur{sigma: 3.0}
-             ] = layer.ops
+               %Operations.Trim{threshold: 10},
+               %Operations.Resize{width: 100, height: 50, fit: :squeeze},
+               %Operations.Blur{sigma: 3.0}
+             ] = layer.operations
     end
 
     test "the transforms of the image and of the layer are kept apart" do
       {:ok, pipeline} = Options.parse("l-image,i-a.png,w-100,rt-90,l-end,w-400,f-png")
 
-      assert [%Ops.Resize{width: 400}, %Ops.Draw{}] = pipeline.ops
+      assert [%Operations.Resize{width: 400}, %Operations.Draw{}] = pipeline.operations
       assert pipeline.output.type == :png
     end
 
     test "a layer is trimmed unless it has t-false" do
-      assert [%Ops.Trim{}] = layer("l-image,i-a.png,l-end").ops
-      assert [%Ops.Trim{threshold: 50}] = layer("l-image,i-a.png,t-50,l-end").ops
-      assert [] = layer("l-image,i-a.png,t-false,l-end").ops
+      assert [%Operations.Trim{}] = layer("l-image,i-a.png,l-end").operations
+      assert [%Operations.Trim{threshold: 50}] = layer("l-image,i-a.png,t-50,l-end").operations
+      assert [] = layer("l-image,i-a.png,t-false,l-end").operations
     end
 
     test "a layer may have stages and layers of its own" do
       outer = layer("l-image,i-a.png,t-false,w-200:w-50,l-image,i-b.png,lfo-top,l-end,l-end")
 
-      assert [%Ops.Resize{width: 200}, %Ops.Stage{}, %Ops.Resize{width: 50}, %Ops.Draw{} = draw] =
-               outer.ops
+      assert [
+               %Operations.Resize{width: 200},
+               %Operations.Stage{},
+               %Operations.Resize{width: 50},
+               %Operations.Draw{} = draw
+             ] =
+               outer.operations
 
-      assert [%Ops.Draw.Layer{source: %{ref: "/b.png"}}] = draw.layers
+      assert [%Operations.Draw.Layer{source: %{ref: "/b.png"}}] = draw.layers
     end
 
     test "of several in a stage the last is drawn; those in stages of their own all are" do
@@ -695,7 +772,8 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
 
       assert Options.parse("#{first},#{second}") == Options.parse(second)
 
-      assert {:ok, %Pipeline{ops: [%Ops.Draw{}, %Ops.Stage{}, %Ops.Draw{}]}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Draw{}, %Operations.Stage{}, %Operations.Draw{}]}} =
                Options.parse("#{first}:#{second}")
     end
 
@@ -722,19 +800,25 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   describe "fl-, r- and o-" do
     test "a flip comes before the rotation and the resize" do
       for {value, direction} <- [{"h", :horizontal}, {"v", :vertical}, {"h_v", :both}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Flip{direction: ^direction, before_resize: true}]}} =
+        assert {:ok,
+                %Pipeline{
+                  operations: [%Operations.Flip{direction: ^direction, before_resize: true}]
+                }} =
                  Options.parse("fl-#{value}")
       end
     end
 
     test "a translucent bg- is filled in once, at the end" do
       for options <- ["bg-FF000050", "bg-FF000050,r-20", "rt-20,bg-FF000050,e-grayscale"] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert [%Ops.Background{jpeg: :blend}] = Enum.filter(ops, &is_struct(&1, Ops.Background))
-        assert %Ops.Background{} = List.last(ops)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
+
+        assert [%Operations.Background{jpeg: :blend}] =
+                 Enum.filter(operations, &is_struct(&1, Operations.Background))
+
+        assert %Operations.Background{} = List.last(operations)
       end
 
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{background: :transparent} | _]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{background: :transparent} | _]}} =
                Options.parse("w-9,h-9,cm-pad_resize,bg-FF000050")
     end
 
@@ -746,29 +830,32 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
             {"rt-20,w-9,bg-FF0000,e-grayscale", nil, "#FF0000"},
             {"rt-20,bg-FF0000,e-grayscale", nil, "#363636FF"}
           ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
 
-        assert %Ops.Rotate{jpeg_corners: ^white, opaque_corners: ^color} =
-                 Enum.find(ops, &is_struct(&1, Ops.Rotate))
+        assert %Operations.Rotate{jpeg_corners: ^white, opaque_corners: ^color} =
+                 Enum.find(operations, &is_struct(&1, Operations.Rotate))
       end
     end
 
     test "corners are cut off last, and bg- colours them" do
       assert {:ok,
               %Pipeline{
-                ops: [
-                  %Ops.Background{},
-                  %Ops.Opacity{factor: 0.5},
-                  %Ops.Stage{},
-                  %Ops.Rounded{radius: 20, circle: true},
-                  %Ops.Stage{},
-                  %Ops.Background{color: color}
+                operations: [
+                  %Operations.Background{},
+                  %Operations.Opacity{factor: 0.5},
+                  %Operations.Stage{},
+                  %Operations.Rounded{radius: 20, circle: true},
+                  %Operations.Stage{},
+                  %Operations.Background{color: color}
                 ]
               }} = Options.parse("r-20,o-50,bg-00FF00")
 
       assert color == "#00FF00"
-      assert {:ok, %Pipeline{ops: [%Ops.Rounded{radius: :max}]}} = Options.parse("r-max")
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("r-0")
+
+      assert {:ok, %Pipeline{operations: [%Operations.Rounded{radius: :max}]}} =
+               Options.parse("r-max")
+
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("r-0")
     end
 
     test "other values are refused" do
@@ -780,7 +867,15 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
   end
 
   test "an image is trimmed after it is rotated" do
-    assert {:ok, %Pipeline{ops: [%Ops.Rotate{}, %Ops.Stage{}, %Ops.Trim{}, %Ops.Resize{}]}} =
+    assert {:ok,
+            %Pipeline{
+              operations: [
+                %Operations.Rotate{},
+                %Operations.Stage{},
+                %Operations.Trim{},
+                %Operations.Resize{}
+              ]
+            }} =
              Options.parse("t-10,rt-30,w-100")
   end
 
@@ -790,11 +885,14 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "t-true and t-<1..99> trim by the corner colour; t-false turns trimming off" do
-      assert {:ok, %Pipeline{ops: [%Ops.Trim{mode: :border, threshold: 10, color: nil}]}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Trim{mode: :border, threshold: 10, color: nil}]}} =
                Options.parse("t-true")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Trim{threshold: 25}]}} = Options.parse("t-25")
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("t-false")
+      assert {:ok, %Pipeline{operations: [%Operations.Trim{threshold: 25}]}} =
+               Options.parse("t-25")
+
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("t-false")
 
       for value <- ["0", "100", "-5", "abc", ""] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("t-" <> value)
@@ -806,7 +904,7 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
     end
 
     test "unknown key strict=false ignored" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("notarealkey-1", strict?: false)
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("notarealkey-1", strict?: false)
     end
   end
 
@@ -815,17 +913,17 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       {:ok, pipeline} =
         Options.parse("bl-2,e-sharpen-20,e-contrast,b-2_ffffff,bg-000000,w-200,cm-extract,rt-90")
 
-      kinds = Enum.map(pipeline.ops, & &1.__struct__)
+      kinds = Enum.map(pipeline.operations, & &1.__struct__)
 
       assert kinds == [
-               Ops.Rotate,
-               Ops.Resize,
-               Ops.Background,
-               Ops.Border,
-               Ops.Blur,
-               Ops.Sharpen,
-               Ops.Stage,
-               Ops.Equalize
+               Operations.Rotate,
+               Operations.Resize,
+               Operations.Background,
+               Operations.Border,
+               Operations.Blur,
+               Operations.Sharpen,
+               Operations.Stage,
+               Operations.Equalize
              ]
     end
   end

@@ -2,7 +2,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
   use ExUnit.Case, async: true
 
   alias Image.Plug.Pipeline.Encoder
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   doctest Encoder
 
@@ -21,7 +21,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
           {:webp, "image/webp", "RIFF"}
         ] do
       test "#{type} streams with the right content-type and magic bytes", %{image: image} do
-        format = %Ops.Format{type: unquote(type), quality: 80, metadata: :copyright}
+        format = %Operations.Format{type: unquote(type), quality: 80, metadata: :copyright}
 
         assert {:ok, {:stream, stream}, unquote(expected_content_type)} =
                  Encoder.encode(image, format)
@@ -35,7 +35,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
 
   describe "buffered output" do
     test "JPEG returns iodata with correct magic bytes", %{image: image} do
-      format = %Ops.Format{type: :jpeg, quality: 80, metadata: :copyright}
+      format = %Operations.Format{type: :jpeg, quality: 80, metadata: :copyright}
 
       assert {:ok, {:bytes, bytes}, "image/jpeg"} = Encoder.encode(image, format, buffer: :bytes)
 
@@ -49,7 +49,9 @@ defmodule Image.Plug.Pipeline.EncoderTest do
 
       for {matte, value} <- [{"white", 255}, {"black", 0}] do
         assert {:ok, {:bytes, bytes}, "image/jpeg"} =
-                 Encoder.encode(image, %Ops.Format{type: :jpeg, matte: matte}, buffer: :bytes)
+                 Encoder.encode(image, %Operations.Format{type: :jpeg, matte: matte},
+                   buffer: :bytes
+                 )
 
         assert [^value, ^value, ^value] = bytes |> Image.from_binary!() |> Image.get_pixel!(4, 4)
       end
@@ -59,7 +61,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       transparent = Image.new!(10, 10, color: [255, 0, 0, 0])
 
       for type <- [:jpeg, :baseline_jpeg] do
-        format = %Ops.Format{type: type, quality: 95}
+        format = %Operations.Format{type: type, quality: 95}
 
         assert {:ok, {:bytes, bytes}, "image/jpeg"} =
                  Encoder.encode(transparent, format, buffer: :bytes)
@@ -72,7 +74,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
 
     test "PNG keeps transparency" do
       transparent = Image.new!(10, 10, color: [255, 0, 0, 0])
-      format = %Ops.Format{type: :png}
+      format = %Operations.Format{type: :png}
 
       assert {:ok, {:bytes, bytes}, "image/png"} =
                Encoder.encode(transparent, format, buffer: :bytes)
@@ -86,7 +88,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
   describe "invalid write options" do
     for buffer <- [:stream, :bytes] do
       test "return a :pipeline_failed error, not a raise, with buffer: #{buffer}", %{image: image} do
-        format = %Ops.Format{type: :jpeg, quality: 1000}
+        format = %Operations.Format{type: :jpeg, quality: 1000}
 
         assert {:error, %Image.Plug.Error{tag: :pipeline_failed, details: %{reason: reason}}} =
                  Encoder.encode(image, format, buffer: unquote(buffer))
@@ -99,7 +101,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
   describe "json output" do
     test "returns the metadata shape with width/height/bands/has_alpha", %{image: image} do
       assert {:ok, {:bytes, iodata}, "application/json"} =
-               Encoder.encode(image, %Ops.Format{type: :json})
+               Encoder.encode(image, %Operations.Format{type: :json})
 
       decoded = :json.decode(IO.iodata_to_binary(iodata))
       assert decoded["width"] == Image.width(image)
@@ -112,7 +114,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
   describe "auto format" do
     test "picks AVIF when client accepts AVIF and libvips supports it", %{image: image} do
       result =
-        Encoder.encode(image, %Ops.Format{type: :auto},
+        Encoder.encode(image, %Operations.Format{type: :auto},
           accept: "image/avif,image/webp,image/*",
           source_content_type: "image/jpeg"
         )
@@ -173,7 +175,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
             {nil, "image/jpeg"}
           ] do
         assert {:ok, _body, ^expected} =
-                 Encoder.encode(image, %Ops.Format{type: :source},
+                 Encoder.encode(image, %Operations.Format{type: :source},
                    accept: "image/avif,image/webp,*/*",
                    source_content_type: source
                  )
@@ -182,7 +184,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
 
     test "picks WebP when AVIF is not in Accept", %{image: image} do
       assert {:ok, _body, "image/webp"} =
-               Encoder.encode(image, %Ops.Format{type: :auto},
+               Encoder.encode(image, %Operations.Format{type: :auto},
                  accept: "image/webp",
                  source_content_type: "image/jpeg"
                )
@@ -190,7 +192,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
 
     test "falls back to source content-type when no preferred type is acceptable", %{image: image} do
       assert {:ok, _body, "image/jpeg"} =
-               Encoder.encode(image, %Ops.Format{type: :auto},
+               Encoder.encode(image, %Operations.Format{type: :auto},
                  accept: "text/html",
                  source_content_type: "image/jpeg"
                )
@@ -206,10 +208,10 @@ defmodule Image.Plug.Pipeline.EncoderTest do
         {:ok, over} = Image.new(max(width, 2) + 1, max(height, 2) + 1, color: :red)
 
         assert {:ok, {:bytes, _}, _} =
-                 Encoder.encode(fits, %Ops.Format{type: type}, buffer: :bytes)
+                 Encoder.encode(fits, %Operations.Format{type: type}, buffer: :bytes)
 
         assert {:error, %Image.Plug.Error{tag: :output_too_large, details: details}} =
-                 Encoder.encode(over, %Ops.Format{type: type})
+                 Encoder.encode(over, %Operations.Format{type: type})
 
         assert %{type: ^type, max_side: ^side} = details
       end
@@ -219,7 +221,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       {:ok, image} = Image.new(200_000, 2, color: :red)
 
       assert {:ok, {:bytes, _}, _} =
-               Encoder.encode(image, %Ops.Format{type: :png}, buffer: :bytes)
+               Encoder.encode(image, %Operations.Format{type: :png}, buffer: :bytes)
     end
 
     test ":auto falls back to a format that takes the image" do
@@ -238,7 +240,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
         header = {"x-image-plug-format-fallback", "#{chosen}->#{type}"}
 
         assert {:ok, _body, ^content_type, [^header]} =
-                 Encoder.encode(long, %Ops.Format{type: :auto},
+                 Encoder.encode(long, %Operations.Format{type: :auto},
                    accept: accept,
                    source_content_type: source
                  )
@@ -249,7 +251,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       {:ok, long} = Image.new(2, 70_000, color: :red)
 
       assert {:error, %Image.Plug.Error{tag: :output_too_large}} =
-               Encoder.encode(long, %Ops.Format{type: :auto},
+               Encoder.encode(long, %Operations.Format{type: :auto},
                  accept: "image/webp",
                  source_content_type: "image/jpeg"
                )
@@ -260,7 +262,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     test "encodes WebP and adds the fallback header when libvips lacks AVIF", %{image: image} do
       unless Image.Plug.Capabilities.avif_write?() do
         assert {:ok, _body, "image/webp", headers} =
-                 Encoder.encode(image, %Ops.Format{type: :avif, quality: 60})
+                 Encoder.encode(image, %Operations.Format{type: :avif, quality: 60})
 
         assert {"x-image-plug-format-fallback", "avif->webp"} in headers
       end
@@ -269,7 +271,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     test "encodes AVIF directly when libvips supports it", %{image: image} do
       if Image.Plug.Capabilities.avif_write?() do
         assert {:ok, _body, "image/avif"} =
-                 Encoder.encode(image, %Ops.Format{type: :avif, quality: 60})
+                 Encoder.encode(image, %Operations.Format{type: :avif, quality: 60})
       end
     end
   end
@@ -280,7 +282,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     @gps_fixture Path.expand("../../../fixtures/images/gps.jpg", __DIR__)
 
     defp encode_bytes(image, type, metadata) do
-      format = %Ops.Format{type: type, quality: 80, metadata: metadata}
+      format = %Operations.Format{type: type, quality: 80, metadata: metadata}
       assert {:ok, {:bytes, bytes}, _content_type} = Encoder.encode(image, format, buffer: :bytes)
       Image.from_binary!(bytes)
     end

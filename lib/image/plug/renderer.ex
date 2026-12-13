@@ -474,7 +474,7 @@ defmodule Image.Plug.Renderer do
     raise exception
   end
 
-  # Kills the task (a no-op when it has already exited) and drops any
+  # Kills the task (a no-operation when it has already exited) and drops any
   # messages it left behind. A task blocked inside a libvips call dies
   # when the call returns, and only then does the limiter free its slot.
   defp stop(%{pid: pid, monitor: monitor, tag: tag}) do

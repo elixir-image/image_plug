@@ -451,11 +451,11 @@ defmodule Image.PlugTest do
 
     test ":fallback_to_source streams the source when interpreter fails after load" do
       # Construct a request that successfully loads the source but
-      # fails during interpretation. The Segment op is implemented
-      # as a no-op, so we need a different op. Use Resize with
+      # fails during interpretation. The Segment operation is implemented
+      # as a no-operation, so we need a different operation. Use Resize with
       # zero-size to force a libvips failure (target=0 is rejected).
       # In practice the parser blocks width=0; use a Pipeline with
-      # a Draw op that has no resolver.
+      # a Draw operation that has no resolver.
       options =
         build_options(
           on_error: :fallback_to_source,
@@ -465,7 +465,7 @@ defmodule Image.PlugTest do
           source_resolver: {Image.Plug.SourceResolver.File, root: @fixtures}
         )
 
-      # Build a URL that loads sample.jpg then runs a Draw op (no
+      # Build a URL that loads sample.jpg then runs a Draw operation (no
       # resolver -> :invalid_option mid-pipeline).
       inner =
         URI.encode("url(https://example.com/wm.png)", &URI.char_unreserved?/1)

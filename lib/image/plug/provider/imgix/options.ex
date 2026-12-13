@@ -31,14 +31,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   Custom-ICC colourspaces (`cs=adobergb1998`, `cs=appleRGB`, etc.)
   return `:unsupported_option` — the parser does not synthesise
-  those from URL strings. Construct an `Ops.IccTransform{profile,
-  intent}` op directly, or wire an application-level alias map.
+  those from URL strings. Construct an `Operations.IccTransform{profile,
+  intent}` operation directly, or wire an application-level alias map.
   See `guides/imgix_conformance.md` for the per-option matrix.
 
   """
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.Imgix.Watermark
   alias Image.Plug.Provider.Number
 
@@ -175,7 +175,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
       iex> alias Image.Plug.Provider.Imgix.Options
       iex> {:ok, pipeline} = Options.parse("w=200&fit=crop&fm=webp&q=80")
-      iex> [resize] = pipeline.ops
+      iex> [resize] = pipeline.operations
       iex> {resize.width, resize.fit}
       {200, :cover}
       iex> pipeline.output.type
@@ -193,7 +193,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
       |> rename_aliases()
 
     with {:ok, layers, others} <- Watermark.layers(params) do
-      reduce_entries(others, draw_op(layers), strict?)
+      reduce_entries(others, draw_operation(layers), strict?)
     end
   end
 
@@ -222,22 +222,22 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  defp draw_op([]) do
+  defp draw_operation([]) do
     nil
   end
 
-  defp draw_op([_ | _] = layers) do
-    %Ops.Draw{layers: layers}
+  defp draw_operation([_ | _] = layers) do
+    %Operations.Draw{layers: layers}
   end
 
-  defp reduce_entries(params, draw_op, strict?) do
+  defp reduce_entries(params, draw_operation, strict?) do
     initial =
       {:ok,
        %{
          resize: nil,
          adjust: nil,
-         output: %Ops.Format{type: :source, color_profile: :keep},
-         draw_layer: draw_op,
+         output: %Operations.Format{type: :source, color_profile: :keep},
+         draw_layer: draw_operation,
          appended: [],
          focal_point: %{x: nil, y: nil},
          trim_by_color?: false,
@@ -270,13 +270,13 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # imgix centres a `crop=focalpoint` crop on `fp-x`/`fp-y`, clamped to
   # the image, which is `{:focal, x, y}`.
   defp apply_focal_point(
-         %{resize: %Ops.Resize{gravity: :focalpoint} = resize, focal_point: fp} = acc
+         %{resize: %Operations.Resize{gravity: :focalpoint} = resize, focal_point: fp} = acc
        )
        when not is_nil(fp.x) and not is_nil(fp.y) do
     %{acc | resize: %{resize | gravity: {:focal, fp.x, fp.y}}}
   end
 
-  defp apply_focal_point(%{resize: %Ops.Resize{gravity: :focalpoint} = resize} = acc) do
+  defp apply_focal_point(%{resize: %Operations.Resize{gravity: :focalpoint} = resize} = acc) do
     # focalpoint crop without fp-x/fp-y → centre
     %{acc | resize: %{resize | gravity: :center}}
   end
@@ -287,27 +287,27 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # in turn mirrors Sharp); the normaliser will re-sort as needed.
   defp append_in_canonical_order(pipeline, acc) do
     [
-      find_one(acc.appended, Ops.Orientation),
-      find_one(acc.appended, Ops.Rotate),
-      find_one(acc.appended, Ops.Trim),
-      find_one(acc.appended, Ops.Flip),
+      find_one(acc.appended, Operations.Orientation),
+      find_one(acc.appended, Operations.Rotate),
+      find_one(acc.appended, Operations.Trim),
+      find_one(acc.appended, Operations.Flip),
       acc.resize,
-      find_one(acc.appended, Ops.Background),
+      find_one(acc.appended, Operations.Background),
       scaled_border(acc),
       acc.adjust,
-      find_one(acc.appended, Ops.Enhance),
-      find_one(acc.appended, Ops.Colorspace),
-      find_one(acc.appended, Ops.Sepia),
-      find_one(acc.appended, Ops.Tint),
-      find_one(acc.appended, Ops.Posterize),
+      find_one(acc.appended, Operations.Enhance),
+      find_one(acc.appended, Operations.Colorspace),
+      find_one(acc.appended, Operations.Sepia),
+      find_one(acc.appended, Operations.Tint),
+      find_one(acc.appended, Operations.Posterize),
       scaled_pixelate(acc),
-      find_one(acc.appended, Ops.Sharpen),
-      find_one(acc.appended, Ops.Blur),
-      find_one(acc.appended, Ops.Vignette),
-      find_one(acc.appended, Ops.Fade),
-      find_one(acc.appended, Ops.Rounded),
-      find_one(acc.appended, Ops.DropShadow),
-      find_one(acc.appended, Ops.Opacity),
+      find_one(acc.appended, Operations.Sharpen),
+      find_one(acc.appended, Operations.Blur),
+      find_one(acc.appended, Operations.Vignette),
+      find_one(acc.appended, Operations.Fade),
+      find_one(acc.appended, Operations.Rounded),
+      find_one(acc.appended, Operations.DropShadow),
+      find_one(acc.appended, Operations.Opacity),
       acc.draw_layer
     ]
     |> Enum.reject(&is_nil/1)
@@ -316,16 +316,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   # `dpr` scales a border with the image.
   defp scaled_border(acc) do
-    case find_one(acc.appended, Ops.Border) do
-      %Ops.Border{} = border -> Ops.Border.scale(border, acc.output.dpr)
+    case find_one(acc.appended, Operations.Border) do
+      %Operations.Border{} = border -> Operations.Border.scale(border, acc.output.dpr)
       nil -> nil
     end
   end
 
   # `dpr` enlarges the blocks with the image.
   defp scaled_pixelate(acc) do
-    case find_one(acc.appended, Ops.Pixelate) do
-      %Ops.Pixelate{scale: scale} = pixelate -> %{pixelate | scale: scale / acc.output.dpr}
+    case find_one(acc.appended, Operations.Pixelate) do
+      %Operations.Pixelate{scale: scale} = pixelate -> %{pixelate | scale: scale / acc.output.dpr}
       nil -> nil
     end
   end
@@ -342,14 +342,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp find_one(appended, module) do
-    Enum.find(appended, fn op -> op.__struct__ == module end)
+    Enum.find(appended, fn operation -> operation.__struct__ == module end)
   end
 
-  defp ensure_resize(nil), do: %Ops.Resize{}
-  defp ensure_resize(%Ops.Resize{} = resize), do: resize
+  defp ensure_resize(nil), do: %Operations.Resize{}
+  defp ensure_resize(%Operations.Resize{} = resize), do: resize
 
-  defp ensure_adjust(nil), do: %Ops.Adjust{method: :display_p3}
-  defp ensure_adjust(%Ops.Adjust{} = adjust), do: adjust
+  defp ensure_adjust(nil), do: %Operations.Adjust{method: :display_p3}
+  defp ensure_adjust(%Operations.Adjust{} = adjust), do: adjust
 
   # Degrees as an integer or a decimal, either sign.
   defp parse_degrees(key, value) when is_binary(value) do
@@ -382,10 +382,10 @@ defmodule Image.Plug.Provider.Imgix.Options do
     parse_int_in_range_value(value, 1..8)
   end
 
-  defp replace_or_append(appended, %module{} = op) do
+  defp replace_or_append(appended, %module{} = operation) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
-      nil -> appended ++ [op]
-      index -> List.replace_at(appended, index, op)
+      nil -> appended ++ [operation]
+      index -> List.replace_at(appended, index, operation)
     end
   end
 
@@ -423,7 +423,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # imgix pads `fit=fill` and `fit=fillmax` with `fill-color`, else `bg`,
   # else, with `fill=solid`, transparency. With none of them it does not
   # pad at all: `fill` is `clip` and `fillmax` is `max`.
-  defp pad_background(%{resize: %Ops.Resize{} = resize} = acc) do
+  defp pad_background(%{resize: %Operations.Resize{} = resize} = acc) do
     case pad_color(acc) do
       nil -> %{acc | resize: unpadded(resize)}
       color -> %{acc | resize: padded(resize, color)}
@@ -435,16 +435,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp padded(resize, color) do
-    resize = Ops.Resize.put_background(resize, color)
-    place_padding(%{resize | opaque_jpeg_padding?: Ops.Resize.pad?(resize)})
+    resize = Operations.Resize.put_background(resize, color)
+    place_padding(%{resize | opaque_jpeg_padding?: Operations.Resize.pad?(resize)})
   end
 
   # imgix rounds the free side of a padded image up, and puts a spare row of
   # padding above the image and a spare column right of it. `crop` does not
   # place the image (measured on the live CDN, 2026-12-12).
-  defp place_padding(%Ops.Resize{fit: fit, width: width, height: height} = resize)
+  defp place_padding(%Operations.Resize{fit: fit, width: width, height: height} = resize)
        when fit in [:pad, :pad_scale_down] and not is_nil(width) and not is_nil(height) do
-    %{resize | pad_y: {:center_up, 0}, rounding: :up}
+    %{resize | y_position: {:center_up, 0}, rounding: :up}
   end
 
   defp place_padding(resize) do
@@ -454,12 +454,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # `rot` turns the image in its own frame, which is then padded or extended to
   # the box. Every other fit gives the same image either way, and it is faster
   # to resize first (measured on the live CDN, 2026-12-12).
-  defp order_rotation(%{resize: %Ops.Resize{fit: fit}} = acc)
+  defp order_rotation(%{resize: %Operations.Resize{fit: fit}} = acc)
        when fit in [:pad, :pad_scale_down, :pad_extend] do
     appended =
       Enum.map(acc.appended, fn
-        %Ops.Rotate{} = rotate -> %{rotate | before_resize: true}
-        op -> op
+        %Operations.Rotate{} = rotate -> %{rotate | before_resize: true}
+        operation -> operation
       end)
 
     %{acc | appended: appended}
@@ -474,8 +474,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp pad_color(acc) do
-    case find_one(acc.appended, Ops.Background) do
-      %Ops.Background{color: color} -> color
+    case find_one(acc.appended, Operations.Background) do
+      %Operations.Background{color: color} -> color
       nil -> fill_default(acc.fill)
     end
   end
@@ -488,11 +488,11 @@ defmodule Image.Plug.Provider.Imgix.Options do
     nil
   end
 
-  defp unpadded(%Ops.Resize{fit: :pad} = resize) do
+  defp unpadded(%Operations.Resize{fit: :pad} = resize) do
     %{resize | fit: :contain}
   end
 
-  defp unpadded(%Ops.Resize{fit: :pad_scale_down} = resize) do
+  defp unpadded(%Operations.Resize{fit: :pad_scale_down} = resize) do
     %{resize | fit: :scale_down}
   end
 
@@ -559,7 +559,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # `Color.new/1` already handles `#abc`, `abc`, `#aabbcc`,
   # `aabbcc`, and rejects garbage; we just need to scale the
   # unit-range floats it returns into the 0..255 range stored on
-  # `%Ops.Tint{}` and friends.
+  # `%Operations.Tint{}` and friends.
   defp parse_hex_rgb(value) when is_binary(value) do
     case Color.new(value) do
       {:ok, %Color.SRGB{r: r, g: g, b: b}} ->
@@ -713,8 +713,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
     with {:ok, color} <- imgix_color("bg", value) do
-      op = %Ops.Background{color: color, jpeg: :drop_opacity}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Background{color: color, jpeg: :drop_opacity}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -738,14 +738,20 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp apply_entry("blur", value, acc, _strict?) do
     with {:ok, n} <- parse_non_neg_number("blur", value) do
-      op = %Ops.Blur{sigma: blur_sigma(n), mask: :full, light: :linear, edges: :mirror}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Blur{
+        sigma: blur_sigma(n),
+        mask: :full,
+        light: :linear,
+        edges: :mirror
+      }
+
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   defp apply_entry("sharp", value, acc, _strict?) do
     with {:ok, n} <- parse_non_neg_number("sharp", value) do
-      op = %Ops.Sharpen{
+      operation = %Operations.Sharpen{
         method: :unsharp_mask,
         sigma: 1.7,
         amount: min(n / 50, 1000.0),
@@ -753,7 +759,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
         alpha: :keep
       }
 
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -767,8 +773,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry("flip", value, acc, _strict?) do
     case Map.fetch(@flip_atoms, value) do
       {:ok, direction} ->
-        op = %Ops.Flip{direction: direction}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Flip{direction: direction}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error, invalid("flip", value)}
@@ -779,19 +785,23 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # rotated image fills the original frame with no corner exposed.
   defp apply_entry("rot", value, acc, _strict?) do
     with {:ok, degrees} <- parse_degrees("rot", value) do
-      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(-degrees), zoom: true}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Rotate{
+        angle: Operations.Rotate.normalise_angle(-degrees),
+        zoom: true
+      }
+
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   defp apply_entry("trim", "auto", acc, _strict?) do
-    op = %Ops.Trim{mode: :border}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Trim{mode: :border}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   defp apply_entry("trim", "color", acc, _strict?) do
-    op = %Ops.Trim{mode: :border}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op), trim_by_color?: true}}
+    operation = %Operations.Trim{mode: :border}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation), trim_by_color?: true}}
   end
 
   defp apply_entry("trim", value, _acc, _strict?), do: {:error, invalid("trim", value)}
@@ -804,8 +814,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
       {:ok, rgb} ->
         appended =
           Enum.map(acc.appended, fn
-            %Ops.Trim{} = trim -> %{trim | color: rgb}
-            op -> op
+            %Operations.Trim{} = trim -> %{trim | color: rgb}
+            operation -> operation
           end)
 
         {:ok, %{acc | appended: appended}}
@@ -824,7 +834,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
       [width_str, color] ->
         with {:ok, width} <- parse_non_neg_integer("border", width_str),
              {:ok, color} <- imgix_color("border", color) do
-          op = %Ops.Border{
+          operation = %Operations.Border{
             color: color,
             top: width,
             right: width,
@@ -834,7 +844,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
             order: :after_effects
           }
 
-          {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+          {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
         end
 
       _ ->
@@ -847,16 +857,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry("cs", value, acc, _strict?) do
     case Map.fetch(@cs_to_target, value) do
       {:ok, target} ->
-        op = %Ops.Colorspace{target: target}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Colorspace{target: target}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error,
          Error.new(
            :unsupported_option,
            "imgix `cs=#{value}` not implemented. " <>
-             "Custom-ICC profiles (Adobe RGB, ProPhoto, etc.) need an `Ops.IccTransform{}` " <>
-             "op constructed programmatically with `profile: \"path/to/profile.icc\"` — " <>
+             "Custom-ICC profiles (Adobe RGB, ProPhoto, etc.) need an `Operations.IccTransform{}` " <>
+             "operation constructed programmatically with `profile: \"path/to/profile.icc\"` — " <>
              "the parser does not synthesise these from URL strings.",
            details: %{key: "cs", value: value}
          )}
@@ -868,8 +878,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry("monochrome", value, acc, _strict?) do
     with {:ok, color} <- imgix_color("monochrome", value),
          {:ok, rgb, alpha} <- rgb_and_alpha("monochrome", color) do
-      op = %Ops.Tint{method: :display_p3, color: rgb, strength: alpha}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Tint{method: :display_p3, color: rgb, strength: alpha}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -878,8 +888,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # arrives as " 50", is 50 (measured on the live CDN, 2026-12-13).
   defp apply_entry("sepia", value, acc, _strict?) do
     with {:ok, percent} <- parse_number("sepia", String.trim_leading(value)) do
-      op = %Ops.Sepia{method: :display_p3, strength: max(percent, 0) / 100}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Sepia{method: :display_p3, strength: max(percent, 0) / 100}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -889,8 +899,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry("px", value, acc, _strict?) do
     case Number.parse_float(value) do
       {block, ""} ->
-        op = %Ops.Pixelate{scale: 1 / block_size(block)}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Pixelate{scale: 1 / block_size(block)}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _other ->
         {:error, invalid("px", value)}
@@ -903,8 +913,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry(key, value, acc, _strict?) when key in ["orient", "or"] do
     case orientation_value(value) do
       {:ok, n} ->
-        op = %Ops.Orientation{value: n}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Orientation{value: n}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error, invalid(key, value)}
@@ -936,12 +946,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_auto_part("compress", acc),
     do: {:ok, %{acc | output: %{acc.output | compression: :fast}}}
 
-  # `auto=enhance` adds an Enhance op (luminance equalisation +
+  # `auto=enhance` adds an Enhance operation (luminance equalisation +
   # mild saturation + sharpen). Approximation; imgix's hosted
   # version is ML-driven.
   defp apply_auto_part("enhance", acc) do
-    op = %Ops.Enhance{}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Enhance{}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   defp apply_auto_part(other, _acc) do

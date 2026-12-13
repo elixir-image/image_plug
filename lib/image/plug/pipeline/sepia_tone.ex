@@ -1,6 +1,6 @@
 defmodule Image.Plug.Pipeline.SepiaTone do
   @moduledoc """
-  Applies an `Image.Plug.Pipeline.Ops.Sepia` whose `:method` is `:threshold`,
+  Applies an `Image.Plug.Pipeline.Operations.Sepia` whose `:method` is `:threshold`,
   the way Cloudinary does.
 
   It is the `-sepia-tone` of ImageMagick, which works on the values of the

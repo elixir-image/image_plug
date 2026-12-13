@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Breaking changes
 
+* `Image.Plug.Pipeline.Ops` is `Image.Plug.Pipeline.Operations`, the `:ops` of `Image.Plug.Pipeline` and `Draw.Layer` is `:operations`, and its `op` type is `operation`. `Resize`'s `:pad_x`, `:pad_y` and `place_padding/2` are `:x_position`, `:y_position` and `place/2`.
+
 * Cloudinary `e_` is one parameter, as on the live CDN, so of several in a component only the last applies. Write `e_sepia/e_blur:400`, not `e_sepia,e_blur:400`, for both.
 
 * imgix, ImageKit and Cloudinary signatures are those of the vendors, so URLs signed by their SDKs verify and URLs signed by earlier versions of image_plug or image_components do not. Upgrade both together and sign stored URLs again.
@@ -16,17 +18,17 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
-* `Image.Plug.Pipeline.Ops.Pixelate` and `PixelateFaces` take `scale: {:auto, ratio}`, which sizes the blocks from the image or the face.
+* `Image.Plug.Pipeline.Operations.Pixelate` and `PixelateFaces` take `scale: {:auto, ratio}`, which sizes the blocks from the image or the face.
 
 * `Image.Plug.Renderer.load/2` runs a source load in a task, within a deadline and without a render slot.
 
 * `Image.Plug.SourceFormat.ensure_readable/1` checks that an opened image can be decoded, and `SourceResolver.File` and `HTTP` take `:fail_on` to set how damaged a source may be.
 
-* `Image.Plug.Pipeline.Ops.Resize` takes sides relative to the image (`{:relative, fraction, :nearest | :down}`), a side as a ratio of the other, and a decimal `:dpr`.
+* `Image.Plug.Pipeline.Operations.Resize` takes sides relative to the image (`{:relative, fraction, :nearest | :down}`), a side as a ratio of the other, and a decimal `:dpr`.
 
-* `Ops.Format` gains the `:source` type, `Image.Plug.Pipeline.Encoder` gains `source_format/1`, and `Image.Plug.Capabilities` gains `gif_write?/0`.
+* `Operations.Format` gains the `:source` type, `Image.Plug.Pipeline.Encoder` gains `source_format/1`, and `Image.Plug.Capabilities` gains `gif_write?/0`.
 
-* `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:margin`, `:anchor`, `:min_base`, `repeat: :grid`, any-angle `:rotate`, and fractional sizes and offsets resolved against the base.
+* `Image.Plug.Pipeline.Operations.Draw.Layer` gains `:margin`, `:anchor`, `:min_base`, `repeat: :grid`, any-angle `:rotate`, and fractional sizes and offsets resolved against the base.
 
 * `:scale_up`, `:pad_scale_down` and `:pad_unscaled` fits serve Cloudflare `scale-up`, Cloudinary `c_mfit`, `c_lpad` and `c_mpad`, and imgix `fillmax`, at the sizes the live CDNs produce.
 
@@ -38,15 +40,15 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * ImageKit image layers: `l-image,i-<path>,…,l-end`, with transforms, a position and nested layers, as on the live CDN. Also `r-` (rounded corners), `o-` (opacity) and `fl-` (flip).
 
-* `Image.Plug.Pipeline.Ops.Draw.Layer` gains `:ops`, a pipeline run on the layer, and `{:inside, across, down}` positions. `Ops.Rounded` gains `:circle`, and `Ops.Resize` gains `:clear_padding?`.
+* `Image.Plug.Pipeline.Operations.Draw.Layer` gains `:ops`, a pipeline run on the layer, and `{:inside, across, down}` positions. `Operations.Rounded` gains `:circle`, and `Operations.Resize` gains `:clear_padding?`.
 
-* `Image.Plug.Pipeline.Ops.Equalize` stretches the lightness of an image to the full range.
+* `Image.Plug.Pipeline.Operations.Equalize` stretches the lightness of an image to the full range.
 
-* `Image.Plug.Pipeline.Ops.Adjust` gains `:method`. `:encoded`, `:display_p3` and `:hsl` apply the strengths as Cloudflare, imgix and Cloudinary do.
+* `Image.Plug.Pipeline.Operations.Adjust` gains `:method`. `:encoded`, `:display_p3` and `:hsl` apply the strengths as Cloudflare, imgix and Cloudinary do.
 
-* `Image.Plug.Pipeline.Ops.ReplaceColor` gains `:method`. `:shift` keeps the shading of the colour it replaces, and `:paint`, the default, does not.
+* `Image.Plug.Pipeline.Operations.ReplaceColor` gains `:method`. `:shift` keeps the shading of the colour it replaces, and `:paint`, the default, does not.
 
-* `Image.Plug.Pipeline.Ops.Format` gains `:color_profile`, `:srgb` or `:keep`. Cloudinary `fl_strip_profile` and ImageKit `cp-true` and `cp-false` are accepted.
+* `Image.Plug.Pipeline.Operations.Format` gains `:color_profile`, `:srgb` or `:keep`. Cloudinary `fl_strip_profile` and ImageKit `cp-true` and `cp-false` are accepted.
 
 ### Changed
 
@@ -172,17 +174,17 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * A colour that is not one is an `:invalid_option` error (400) in every provider; borders, backgrounds and replaced colours gave a 500, as did every named border colour on Cloudinary, imgix and ImageKit.
 
-* Borders match the live CDNs: imgix draws inside the image, `dpr` scales those of imgix and Cloudinary, and translucent colours keep their opacity and blend as light on imgix. `Image.Plug.Pipeline.Ops.Border` gains `:placement`, `:order` and `:radius`.
+* Borders match the live CDNs: imgix draws inside the image, `dpr` scales those of imgix and Cloudinary, and translucent colours keep their opacity and blend as light on imgix. `Image.Plug.Pipeline.Operations.Border` gains `:placement`, `:order` and `:radius`.
 
-* Cloudinary `b_` shows behind rounded corners, opacity and translucent borders, and `dpr_` scales `r_` and the stages Cloudinary scales, not only its own. `Image.Plug.Pipeline.Ops.Background` gains `:order`.
+* Cloudinary `b_` shows behind rounded corners, opacity and translucent borders, and `dpr_` scales `r_` and the stages Cloudinary scales, not only its own. `Image.Plug.Pipeline.Operations.Background` gains `:order`.
 
 * Cloudinary `e_vignette` fades to transparency as the live CDN does, with its default of 20; it darkened the corners. `r_max` cuts an ellipse, not a pill, and `r_` borders have the live radius.
 
-* ImageKit JPEGs are black behind transparency, with white rotation corners, as on the live CDN; both were white. `Ops.Format` gains `:matte`, and `Ops.Rotate` `:jpeg_corners`.
+* ImageKit JPEGs are black behind transparency, with white rotation corners, as on the live CDN; both were white. `Operations.Format` gains `:matte`, and `Operations.Rotate` `:jpeg_corners`.
 
-* Sizes round as the live CDNs' do: a side worked out with `dpr` is rounded once, not doubled, and Cloudflare's are rounded down, with a new `:rounding` field on `Ops.Resize`.
+* Sizes round as the live CDNs' do: a side worked out with `dpr` is rounded once, not doubled, and Cloudflare's are rounded down, with a new `:rounding` field on `Operations.Resize`.
 
-* Padded images sit where the live CDNs put them: Cloudinary `g_`, `x_` and `y_` and ImageKit `fo-` place them, and the spare pixel is on the right side. `Ops.Resize` gains `:pad_x`, `:pad_y` and `place_padding/2`.
+* Padded images sit where the live CDNs put them: Cloudinary `g_`, `x_` and `y_` and ImageKit `fo-` place them, and the spare pixel is on the right side. `Operations.Resize` gains `:x_position`, `:y_position` and `place_padding/2`.
 
 * imgix `rot` turns a padded image and not its padding, and the image is rounded up to whole pixels.
 
@@ -196,15 +198,15 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Rounded corners on a 16-bit image left it almost transparent.
 
-* `Ops.ReplaceColor` puts a colour into a greyscale image; it wrote the matching grey. A coloured `:from` no longer matches its grey there.
+* `Operations.ReplaceColor` puts a colour into a greyscale image; it wrote the matching grey. A coloured `:from` no longer matches its grey there.
 
 * A colour border or background on a greyscale image is in colour; it was grey.
 
-* Cloudflare `sharpen`, Cloudinary `e_sharpen`, imgix `sharp` and ImageKit `e-sharpen` render at the live CDN's strength, and ImageKit `e-usm` uses all four of its values. `Image.Plug.Pipeline.Ops.Sharpen` gains `:method` and the fields of an unsharp mask.
+* Cloudflare `sharpen`, Cloudinary `e_sharpen`, imgix `sharp` and ImageKit `e-sharpen` render at the live CDN's strength, and ImageKit `e-usm` uses all four of its values. `Image.Plug.Pipeline.Operations.Sharpen` gains `:method` and the fields of an unsharp mask.
 
 * Blurring or sharpening a transparent image no longer shows the colour hidden by transparent pixels at its edges, as on the live CDNs. The fix is in `Image.blur/2` and `Image.sharpen/2`.
 
-* imgix `blur` and Cloudinary `e_blur` render at the live CDN's strength: imgix was ten times too weak. `Image.Plug.Pipeline.Ops.Blur` gains `:mask`, `:light` and `:edges` for how each CDN blurs.
+* imgix `blur` and Cloudinary `e_blur` render at the live CDN's strength: imgix was ten times too weak. `Image.Plug.Pipeline.Operations.Blur` gains `:mask`, `:light` and `:edges` for how each CDN blurs.
 
 * **Security**: `Image.Plug.SourceResolver.HTTP` checks `:allowed_hosts` on every redirect, not only the first URL, so an allowed host can no longer send it to an internal one. List every host your sources redirect to.
 
@@ -218,7 +220,7 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * imgix watermarks honour every `mark-*` parameter (size, fit, alignment, padding, position, anchor, opacity, rotation, tiling, gates), up to four `mark[N]` layers and `mark-base`, as measured on the live CDN; only `mark` was read before.
 
-* Cloudinary (`/`) and ImageKit (`:`) chained transformations apply each stage to the result of the one before; the stages collapsed into one, last write winning. Stages are separated by the new `Image.Plug.Pipeline.Ops.Stage`.
+* Cloudinary (`/`) and ImageKit (`:`) chained transformations apply each stage to the result of the one before; the stages collapsed into one, last write winning. Stages are separated by the new `Image.Plug.Pipeline.Operations.Stage`.
 
 * Padding takes the background colour (`background`, `b_`, `bg-`, `bg`, imgix `fill-color`) and each CDN's default; it was always white. imgix `fill` pads only with a colour, as imgix does.
 

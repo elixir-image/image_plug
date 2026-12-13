@@ -4,33 +4,34 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Interpreter
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.Cloudflare.Options
 
   describe "core resize keys" do
     test "width as integer" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200, height: nil}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200, height: nil}]}} =
                Options.parse("width=200")
     end
 
     test "a decimal side loses its fraction" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 100, height: 50}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 100, height: 50}]}} =
                Options.parse("width=100.9,height=50.5")
 
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("width=0.5")
     end
 
     test "width=auto" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: :auto}]}} = Options.parse("width=auto")
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: :auto}]}} =
+               Options.parse("width=auto")
     end
 
     test "height as integer" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: nil, height: 300}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: nil, height: 300}]}} =
                Options.parse("height=300")
     end
 
-    test "width and height combine into one Resize op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200, height: 300}]}} =
+    test "width and height combine into one Resize operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200, height: 300}]}} =
                Options.parse("width=200,height=300")
     end
 
@@ -45,13 +46,13 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"scale-up", :scale_up},
             {"squeeze", :squeeze}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^expected}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{fit: ^expected}]}} =
                  Options.parse("width=200,fit=#{input}")
       end
     end
 
     test "a size with no fit is scale-down, Cloudflare's default" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: :scale_down}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{fit: :scale_down}]}} =
                Options.parse("width=1000,height=1000")
     end
 
@@ -84,7 +85,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"png", :png},
             {"json", :json}
           ] do
-        assert {:ok, %Pipeline{output: %Ops.Format{type: ^expected}}} =
+        assert {:ok, %Pipeline{output: %Operations.Format{type: ^expected}}} =
                  Options.parse("format=#{input}")
       end
     end
@@ -97,7 +98,8 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
   describe "quality" do
     test "integer in range" do
-      assert {:ok, %Pipeline{output: %Ops.Format{quality: 70}}} = Options.parse("quality=70")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 70}}} =
+               Options.parse("quality=70")
     end
 
     test "named values" do
@@ -107,7 +109,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"medium-low", 65},
             {"low", 50}
           ] do
-        assert {:ok, %Pipeline{output: %Ops.Format{quality: ^expected}}} =
+        assert {:ok, %Pipeline{output: %Operations.Format{quality: ^expected}}} =
                  Options.parse("quality=#{input}")
       end
     end
@@ -122,8 +124,8 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     test "single-letter aliases normalise to the canonical key" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Resize{width: 100, height: 200, fit: :cover}],
-                output: %Ops.Format{type: :webp, quality: 70}
+                operations: [%Operations.Resize{width: 100, height: 200, fit: :cover}],
+                output: %Operations.Format{type: :webp, quality: 70}
               }} =
                Options.parse("w=100,h=200,fit=cover,q=70,f=webp")
     end
@@ -136,7 +138,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     end
 
     test "strict?: false ignores unknown keys" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200}]}} =
                Options.parse("wat=1,width=200", strict?: false)
     end
   end
@@ -163,7 +165,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
   describe "empty input" do
     test "empty string yields an empty pipeline" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("")
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("")
     end
   end
 
@@ -181,13 +183,13 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"north", :north},
             {"northeast", :north_east}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: ^expected}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: ^expected}]}} =
                  Options.parse("width=100,gravity=#{input}")
       end
     end
 
     test "XxY normalised coordinates" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
                Options.parse("width=100,gravity=0.25x0.75")
     end
 
@@ -199,7 +201,11 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
   describe "dpr" do
     test "sets resize.dpr and output.dpr" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: 2}], output: %Ops.Format{dpr: 2}}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Resize{dpr: 2}],
+                output: %Operations.Format{dpr: 2}
+              }} =
                Options.parse("width=100,dpr=2")
     end
 
@@ -216,7 +222,11 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {".5", 1},
             {"", 1}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}], output: %Ops.Format{dpr: ^dpr}}} =
+        assert {:ok,
+                %Pipeline{
+                  operations: [%Operations.Resize{dpr: ^dpr}],
+                  output: %Operations.Format{dpr: ^dpr}
+                }} =
                  Options.parse("width=100,dpr=" <> value)
       end
 
@@ -229,7 +239,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
   describe "rotate" do
     test "accepts multiples of 90" do
       for angle <- [90, 180, 270, 360] do
-        assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Rotate{angle: ^angle}]}} =
                  Options.parse("rotate=#{angle}")
       end
     end
@@ -243,10 +253,10 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
       assert {:ok,
               %Pipeline{
-                ops: [
-                  %Ops.Flip{before_resize: true},
-                  %Ops.Rotate{before_resize: true},
-                  %Ops.Resize{}
+                operations: [
+                  %Operations.Flip{before_resize: true},
+                  %Operations.Rotate{before_resize: true},
+                  %Operations.Resize{}
                 ]
               }} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
     end
@@ -259,7 +269,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"v", :vertical},
             {"hv", :both}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Flip{direction: ^expected}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Flip{direction: ^expected}]}} =
                  Options.parse("flip=#{input}")
       end
     end
@@ -267,13 +277,16 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
   describe "trim" do
     test "trim=border" do
-      assert {:ok, %Pipeline{ops: [%Ops.Trim{mode: :border}]}} = Options.parse("trim=border")
+      assert {:ok, %Pipeline{operations: [%Operations.Trim{mode: :border}]}} =
+               Options.parse("trim=border")
     end
 
     test "trim=top;right;bottom;left" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Trim{mode: :explicit, top: 5, right: 6, bottom: 7, left: 8}]
+                operations: [
+                  %Operations.Trim{mode: :explicit, top: 5, right: 6, bottom: 7, left: 8}
+                ]
               }} = Options.parse("trim=5;6;7;8")
     end
 
@@ -329,14 +342,18 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     test "uniform width form" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Border{color: "#ff0000", top: 4, right: 4, bottom: 4, left: 4}]
+                operations: [
+                  %Operations.Border{color: "#ff0000", top: 4, right: 4, bottom: 4, left: 4}
+                ]
               }} = Options.parse("border=color=#ff0000;width=4")
     end
 
     test "per-side form" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Border{color: "#000000", top: 1, right: 2, bottom: 3, left: 4}]
+                operations: [
+                  %Operations.Border{color: "#000000", top: 1, right: 2, bottom: 3, left: 4}
+                ]
               }} = Options.parse("border=top=1;right=2;bottom=3;left=4")
     end
 
@@ -373,22 +390,28 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             "background=#{color},width=200",
             "width=200,background=#{color},height=100"
           ] do
-        assert {^options, {:ok, %Pipeline{ops: ops}}} = {options, Options.parse(options)}
-        assert %Ops.Background{color: ^color} = Enum.find(ops, &is_struct(&1, Ops.Background))
+        assert {^options, {:ok, %Pipeline{operations: operations}}} =
+                 {options, Options.parse(options)}
+
+        assert %Operations.Background{color: ^color} =
+                 Enum.find(operations, &is_struct(&1, Operations.Background))
       end
     end
 
     test "border and draw take them" do
       for color <- @colors do
-        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^color, top: 2}, %Ops.Sharpen{}]}} =
+        assert {:ok,
+                %Pipeline{
+                  operations: [%Operations.Border{color: ^color, top: 2}, %Operations.Sharpen{}]
+                }} =
                  Options.parse("border=color=#{color};width=2,sharpen=1")
 
-        assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Draw{layers: [layer]}]}} =
                  Options.parse(
                    "draw=url(https://example.com/a,b.png);background=#{color};width=9"
                  )
 
-        assert %Ops.Draw.Layer{background: ^color, width: 9} = layer
+        assert %Operations.Draw.Layer{background: ^color, width: 9} = layer
         assert layer.source.ref == "https://example.com/a,b.png"
       end
     end
@@ -411,17 +434,20 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
   end
 
   describe "effects" do
-    test "background appends a Background op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#fff"}]}} =
+    test "background appends a Background operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Background{color: "#fff"}]}} =
                Options.parse("background=#fff")
     end
 
     test "a translucent background is opaque in a JPEG, and so is the padding" do
-      assert {:ok, %Pipeline{ops: ops}} =
+      assert {:ok, %Pipeline{operations: operations}} =
                Options.parse("width=9,height=9,fit=pad,background=rgba(255,0,0,0.5)")
 
-      assert %Ops.Background{jpeg: :opaque} = Enum.find(ops, &is_struct(&1, Ops.Background))
-      assert %Ops.Resize{opaque_jpeg_padding?: true} = Enum.find(ops, &is_struct(&1, Ops.Resize))
+      assert %Operations.Background{jpeg: :opaque} =
+               Enum.find(operations, &is_struct(&1, Operations.Background))
+
+      assert %Operations.Resize{opaque_jpeg_padding?: true} =
+               Enum.find(operations, &is_struct(&1, Operations.Resize))
     end
 
     # Measured on developers.cloudflare.com, 2026-12-12: N is rounded to
@@ -439,23 +465,31 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {300, 250}
           ] do
         expected = :math.sqrt(radius * (radius + 2)) / 2
-        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: sigma}]}} = Options.parse("blur=#{value}")
+
+        assert {:ok, %Pipeline{operations: [%Operations.Blur{sigma: sigma}]}} =
+                 Options.parse("blur=#{value}")
+
         assert_in_delta sigma, expected, 1.0e-9
       end
     end
 
     test "sharpen N adds N times the difference from a 3x3 average, up to 10" do
       for {value, amount} <- [{"2", 2.0}, {"0.5", 0.5}, {"10", 10.0}, {"50", 10.0}] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("sharpen=#{value}")
-        assert op == %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: amount}
+        assert {:ok, %Pipeline{operations: [operation]}} = Options.parse("sharpen=#{value}")
+
+        assert operation == %Operations.Sharpen{
+                 method: :unsharp_mask,
+                 average: :box,
+                 amount: amount
+               }
       end
     end
 
-    test "brightness/contrast/gamma/saturation fold into one Adjust op" do
+    test "brightness/contrast/gamma/saturation fold into one Adjust operation" do
       assert {:ok,
               %Pipeline{
-                ops: [
-                  %Ops.Adjust{
+                operations: [
+                  %Operations.Adjust{
                     method: :encoded,
                     brightness: +1.2,
                     contrast: +0.9,
@@ -470,26 +504,27 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     # Measured on developers.cloudflare.com, 2026-12-12.
     test "a brightness, contrast or gamma of 0 changes nothing" do
       for option <- ["brightness", "contrast", "gamma"], value <- ["0", "0.0", "", "NaN", "1"] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("#{option}=#{value}")
-        assert op == %Ops.Adjust{method: :encoded}
+        assert {:ok, %Pipeline{operations: [operation]}} = Options.parse("#{option}=#{value}")
+        assert operation == %Operations.Adjust{method: :encoded}
       end
     end
 
     test "a saturation of 0 is the grey image" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: saturation}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Adjust{saturation: saturation}]}} =
                Options.parse("saturation=0")
 
       assert saturation == 0.0
 
       for value <- ["", "NaN", "1"] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("saturation=" <> value)
-        assert op == %Ops.Adjust{method: :encoded}
+        assert {:ok, %Pipeline{operations: [operation]}} = Options.parse("saturation=" <> value)
+        assert operation == %Operations.Adjust{method: :encoded}
       end
     end
 
     test "brightness, contrast, gamma and saturation go up to 255" do
       for option <- ["brightness", "contrast", "gamma", "saturation"] do
-        assert {:ok, %Pipeline{ops: [%Ops.Adjust{}]}} = Options.parse("#{option}=255")
+        assert {:ok, %Pipeline{operations: [%Operations.Adjust{}]}} =
+                 Options.parse("#{option}=255")
 
         for value <- ["255.1", "1000", "1e300", "Infinity"] do
           assert {:error, %Error{tag: :invalid_option}} = Options.parse("#{option}=#{value}")
@@ -505,10 +540,10 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {" 1.5", 1.5},
             {"1.5 ", 1.5}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Adjust{brightness: ^number}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Adjust{brightness: ^number}]}} =
                  Options.parse("brightness=" <> value)
 
-        assert {:ok, %Pipeline{ops: [%Ops.Sharpen{amount: ^number}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Sharpen{amount: ^number}]}} =
                  Options.parse("sharpen=" <> value)
       end
 
@@ -525,17 +560,18 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             {"keep", :keep},
             {"none", :none}
           ] do
-        assert {:ok, %Pipeline{output: %Ops.Format{metadata: ^expected}}} =
+        assert {:ok, %Pipeline{output: %Operations.Format{metadata: ^expected}}} =
                  Options.parse("metadata=#{input}")
       end
     end
 
     test "anim=false sets output.anim?" do
-      assert {:ok, %Pipeline{output: %Ops.Format{anim?: false}}} = Options.parse("anim=false")
+      assert {:ok, %Pipeline{output: %Operations.Format{anim?: false}}} =
+               Options.parse("anim=false")
     end
 
     test "compression=fast sets output.compression" do
-      assert {:ok, %Pipeline{output: %Ops.Format{compression: :fast}}} =
+      assert {:ok, %Pipeline{output: %Operations.Format{compression: :fast}}} =
                Options.parse("compression=fast")
     end
   end
@@ -548,7 +584,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
 
   describe "draw= sub-grammar" do
     test "single layer with url() only" do
-      assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Draw{layers: [layer]}]}} =
                Options.parse("draw=url(https://example.com/wm.png)")
 
       assert layer.source.kind == :url
@@ -561,10 +597,10 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     test "with size and position fields" do
       assert {:ok,
               %Pipeline{
-                ops: [
-                  %Ops.Draw{
+                operations: [
+                  %Operations.Draw{
                     layers: [
-                      %Ops.Draw.Layer{
+                      %Operations.Draw.Layer{
                         width: 100,
                         height: 100,
                         opacity: +0.5,
@@ -580,7 +616,7 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
     end
 
     test "multiple draw= entries become multiple layers in order" do
-      {:ok, %Pipeline{ops: [%Ops.Draw{layers: layers}]}} =
+      {:ok, %Pipeline{operations: [%Operations.Draw{layers: layers}]}} =
         Options.parse(
           "draw=url(https://example.com/a.png);width=50," <>
             "draw=url(https://example.com/b.png);width=75"
@@ -634,18 +670,18 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
             "background=#000,width=200,fit=cover,flip=h,trim=border,rotate=90"
         )
 
-      kinds = Enum.map(pipeline.ops, & &1.__struct__)
+      kinds = Enum.map(pipeline.operations, & &1.__struct__)
 
       assert kinds == [
-               Ops.Rotate,
-               Ops.Trim,
-               Ops.Flip,
-               Ops.Resize,
-               Ops.Background,
-               Ops.Border,
-               Ops.Adjust,
-               Ops.Sharpen,
-               Ops.Blur
+               Operations.Rotate,
+               Operations.Trim,
+               Operations.Flip,
+               Operations.Resize,
+               Operations.Background,
+               Operations.Border,
+               Operations.Adjust,
+               Operations.Sharpen,
+               Operations.Blur
              ]
     end
   end

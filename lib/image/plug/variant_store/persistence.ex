@@ -44,7 +44,7 @@ defmodule Image.Plug.VariantStore.Persistence do
   Persisted variants store the original options string, not the
   parsed pipeline. At load time the string is re-parsed via the
   `:provider` option (defaulting to `Image.Plug.Provider.Cloudflare`).
-  This dodges the JSON-serialisation problem for pipeline ops,
+  This dodges the JSON-serialisation problem for pipeline operations,
   which embed atoms and struct types that don't survive a
   round-trip cleanly.
 

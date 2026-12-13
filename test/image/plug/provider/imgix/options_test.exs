@@ -3,12 +3,12 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   doctest Image.Plug.Provider.Imgix.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.{Normaliser, Ops}
+  alias Image.Plug.Pipeline.{Normaliser, Operations}
   alias Image.Plug.Provider.Imgix.Options
 
   describe "sizing" do
     test "w + h" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200, height: 100}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200, height: 100}]}} =
                Options.parse("w=200&h=100")
     end
 
@@ -28,51 +28,52 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       # `fill=solid` makes fill and fillmax pad; without it, or a colour,
       # imgix does not pad them at all.
       for {wire, atom} <- mapping do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{fit: ^atom}]}} =
                  Options.parse("w=100&fit=#{wire}&fill=solid")
       end
     end
 
     test "a padded image is rounded up, with a spare row of padding first" do
       for fit <- ["fill", "fillmax"] do
-        assert {:ok, %Pipeline{ops: [resize]}} =
+        assert {:ok, %Pipeline{operations: [resize]}} =
                  Options.parse("w=100&h=90&crop=top&fill=solid&fit=" <> fit)
 
-        assert %Ops.Resize{gravity: :north, rounding: :up} = resize
-        assert {resize.pad_x, resize.pad_y} == {{:center, 0}, {:center_up, 0}}
+        assert %Operations.Resize{gravity: :north, rounding: :up} = resize
+        assert {resize.x_position, resize.y_position} == {{:center, 0}, {:center_up, 0}}
 
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{rounding: :nearest}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{rounding: :nearest}]}} =
                  Options.parse("w=100&fill=solid&fit=" <> fit)
       end
     end
 
     test "rot turns the image before a fit that fills the rest of the box" do
       for {fit, before?} <- [{"fill", true}, {"fillmax", true}, {"clamp", true}, {"max", false}] do
-        assert {:ok, %Pipeline{ops: ops}} =
+        assert {:ok, %Pipeline{operations: operations}} =
                  Options.parse("w=100&h=90&rot=90&fill=solid&fit=" <> fit)
 
-        assert %Ops.Rotate{zoom: true, before_resize: ^before?} =
-                 Enum.find(ops, &is_struct(&1, Ops.Rotate))
+        assert %Operations.Rotate{zoom: true, before_resize: ^before?} =
+                 Enum.find(operations, &is_struct(&1, Operations.Rotate))
       end
     end
 
     test "crop=focalpoint with fp-x/fp-y centres the crop on the point" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
                Options.parse("w=100&fit=crop&crop=focalpoint&fp-x=0.25&fp-y=0.75")
     end
 
     test "crop=top maps to gravity :north" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :north}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :north}]}} =
                Options.parse("w=100&fit=crop&crop=top")
     end
 
     test "dpr is capped at 3" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: 3}]}} = Options.parse("w=100&dpr=5")
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 3}]}} =
+               Options.parse("w=100&dpr=5")
     end
 
     test "dpr may be a decimal" do
       for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.75", 0.75}, {"4.5", 3}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: ^dpr}]}} =
                  Options.parse("w=100&dpr=" <> value)
       end
 
@@ -88,8 +89,11 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
             {"1.0", {:relative, 1, :nearest}},
             {"100.5", 100.5}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{width: ^side}]}} = Options.parse("w=" <> value)
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{height: ^side}]}} = Options.parse("h=" <> value)
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{width: ^side}]}} =
+                 Options.parse("w=" <> value)
+
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{height: ^side}]}} =
+                 Options.parse("h=" <> value)
       end
 
       for value <- ["", "0", "0.0", "-0.5", "abc", "1e2"] do
@@ -103,25 +107,27 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}]
 
       for {wire, atom} <- mapping do
-        assert {:ok, %Pipeline{output: %Ops.Format{type: ^atom}}} = Options.parse("fm=#{wire}")
+        assert {:ok, %Pipeline{output: %Operations.Format{type: ^atom}}} =
+                 Options.parse("fm=#{wire}")
       end
     end
 
     test "auto=format sets type to :auto" do
-      assert {:ok, %Pipeline{output: %Ops.Format{type: :auto}}} = Options.parse("auto=format")
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} =
+               Options.parse("auto=format")
     end
 
     test "auto=format,compress sets type and compression" do
-      assert {:ok, %Pipeline{output: %Ops.Format{type: :auto, compression: :fast}}} =
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto, compression: :fast}}} =
                Options.parse("auto=format,compress")
     end
 
-    test "auto=enhance emits an Enhance op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Enhance{}]}} = Options.parse("auto=enhance")
+    test "auto=enhance emits an Enhance operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Enhance{}]}} = Options.parse("auto=enhance")
     end
 
     test "q in 1..100" do
-      assert {:ok, %Pipeline{output: %Ops.Format{quality: 85}}} = Options.parse("q=85")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 85}}} = Options.parse("q=85")
     end
 
     test "q out of range errors :invalid_option" do
@@ -142,8 +148,11 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
             {"px=80&dpr=2&w=300", 160.0},
             {"w=300&dpr=2&px=0.6", 1.2}
           ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(query)
-        assert %Ops.Pixelate{scale: scale} = Enum.find(ops, &is_struct(&1, Ops.Pixelate))
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(query)
+
+        assert %Operations.Pixelate{scale: scale} =
+                 Enum.find(operations, &is_struct(&1, Operations.Pixelate))
+
         assert_in_delta 1 / scale, block, 0.0001
       end
     end
@@ -151,8 +160,11 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     test "px of 1 or less does nothing, and text is refused" do
       for query <- ["px=1", "px=0.7", "px=0", "px=-5", "w=300&dpr=5&px=0"] do
         {:ok, pipeline} = Options.parse(query)
-        {:ok, %Pipeline{ops: ops}} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
-        refute Enum.any?(ops, &is_struct(&1, Ops.Pixelate))
+
+        {:ok, %Pipeline{operations: operations}} =
+          Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+
+        refute Enum.any?(operations, &is_struct(&1, Operations.Pixelate))
       end
 
       for value <- ["abc", "5px", ""] do
@@ -164,15 +176,16 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     # over linear light, with the image mirrored at its edges.
     test "blur=<n> is a full gaussian of sigma n / 10 in linear light" do
       for {value, sigma} <- [{"10", 1.0}, {"10.5", 1.05}, {"500", 50.0}, {"1000", 100.0}] do
-        assert {:ok, %Pipeline{ops: [blur]}} = Options.parse("blur=#{value}")
-        assert %Ops.Blur{mask: :full, light: :linear, edges: :mirror} = blur
+        assert {:ok, %Pipeline{operations: [blur]}} = Options.parse("blur=#{value}")
+        assert %Operations.Blur{mask: :full, light: :linear, edges: :mirror} = blur
         assert_in_delta blur.sigma, sigma, 0.1
       end
     end
 
     test "blur does nothing up to 6" do
       for value <- ["0", "1", "6"] do
-        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: +0.0}]}} = Options.parse("blur=#{value}")
+        assert {:ok, %Pipeline{operations: [%Operations.Blur{sigma: +0.0}]}} =
+                 Options.parse("blur=#{value}")
       end
     end
 
@@ -180,7 +193,9 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     # much as a full gaussian of 176.
     test "blur over about 1250 allows for the limited reach, and stops at 2000" do
       for value <- ["2000", "5000", "1e300"] do
-        assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: sigma}]}} = Options.parse("blur=#{value}")
+        assert {:ok, %Pipeline{operations: [%Operations.Blur{sigma: sigma}]}} =
+                 Options.parse("blur=#{value}")
+
         assert_in_delta sigma, 175.9, 0.1
       end
     end
@@ -193,10 +208,16 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
 
     test "sharp=N adds N / 50 times the difference, in linear light, keeping the opacity" do
       for {value, amount} <- [{"50", 1.0}, {"20.5", 0.41}, {"200", 4.0}, {"9999999", 1000.0}] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("sharp=#{value}")
+        assert {:ok, %Pipeline{operations: [operation]}} = Options.parse("sharp=#{value}")
 
-        assert %Ops.Sharpen{method: :unsharp_mask, sigma: 1.7, light: :linear, alpha: :keep} = op
-        assert_in_delta op.amount, amount, 1.0e-9
+        assert %Operations.Sharpen{
+                 method: :unsharp_mask,
+                 sigma: 1.7,
+                 light: :linear,
+                 alpha: :keep
+               } = operation
+
+        assert_in_delta operation.amount, amount, 1.0e-9
       end
 
       assert {:error, _} = Options.parse("sharp=abc")
@@ -205,8 +226,8 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     test "bri/con/sat/gam map to 1.0 + N/100 multipliers" do
       assert {:ok,
               %Pipeline{
-                ops: [
-                  %Ops.Adjust{
+                operations: [
+                  %Operations.Adjust{
                     method: :display_p3,
                     brightness: +1.2,
                     contrast: +1.1,
@@ -224,7 +245,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
             {"sat=-150", :saturation, -0.5},
             {"gam=1e300", :gamma, 1 + 999_999_999 / 100}
           ] do
-        assert {:ok, %Pipeline{ops: [adjust]}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: [adjust]}} = Options.parse(options)
         assert Map.fetch!(adjust, field) == strength
       end
 
@@ -233,11 +254,12 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
-    test "bg adds # if missing and emits Background op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#ff0000"}]}} =
+    test "bg adds # if missing and emits Background operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Background{color: "#ff0000"}]}} =
                Options.parse("bg=ff0000")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#fff"}]}} = Options.parse("bg=%23fff")
+      assert {:ok, %Pipeline{operations: [%Operations.Background{color: "#fff"}]}} =
+               Options.parse("bg=%23fff")
     end
 
     test "bg reads imgix colours: alpha first in ARGB hex, and keywords" do
@@ -248,20 +270,20 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
             {"80FF0000", "#FF000080"},
             {"red", "red"}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Background{color: ^color}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Background{color: ^color}]}} =
                  Options.parse("bg=" <> value)
       end
     end
 
     test "a translucent bg loses its opacity in a JPEG, and so does the padding" do
       for options <- ["bg=80FF0000&w=9&h=9&fit=fill", "bg=0F00&fill-color=8F00&w=9&h=9&fit=fill"] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
 
-        assert %Ops.Background{jpeg: :drop_opacity} =
-                 Enum.find(ops, &is_struct(&1, Ops.Background))
+        assert %Operations.Background{jpeg: :drop_opacity} =
+                 Enum.find(operations, &is_struct(&1, Operations.Background))
 
-        assert %Ops.Resize{opaque_jpeg_padding?: true} =
-                 Enum.find(ops, &is_struct(&1, Ops.Resize))
+        assert %Operations.Resize{opaque_jpeg_padding?: true} =
+                 Enum.find(operations, &is_struct(&1, Operations.Resize))
       end
     end
 
@@ -277,13 +299,16 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
 
   describe "geometry" do
     test "flip" do
-      assert {:ok, %Pipeline{ops: [%Ops.Flip{direction: :horizontal}]}} = Options.parse("flip=h")
-      assert {:ok, %Pipeline{ops: [%Ops.Flip{direction: :both}]}} = Options.parse("flip=hv")
+      assert {:ok, %Pipeline{operations: [%Operations.Flip{direction: :horizontal}]}} =
+               Options.parse("flip=h")
+
+      assert {:ok, %Pipeline{operations: [%Operations.Flip{direction: :both}]}} =
+               Options.parse("flip=hv")
     end
 
     test "rot rotates counter-clockwise by any angle and zooms to the frame" do
       for {value, angle} <- [{"90", 270}, {"45", 315}, {"-45", 45}, {"45.5", 314.5}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle, zoom: true}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Rotate{angle: ^angle, zoom: true}]}} =
                  Options.parse("rot=" <> value)
       end
 
@@ -298,7 +323,8 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
             {"orient=180", 3},
             {"or=270", 8}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Orientation{value: ^value}]}} = Options.parse(query)
+        assert {:ok, %Pipeline{operations: [%Operations.Orientation{value: ^value}]}} =
+                 Options.parse(query)
       end
 
       for query <- ["orient=0", "orient=9", "or=45", "orient=x"] do
@@ -307,23 +333,26 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     end
 
     test "trimcolor sets the colour trim=color trims, and is ignored with trim=auto" do
-      assert {:ok, %Pipeline{ops: [%Ops.Trim{color: [255, 255, 0]}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Trim{color: [255, 255, 0]}]}} =
                Options.parse("trim=color&trimcolor=ff0")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Trim{color: nil}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Trim{color: nil}]}} =
                Options.parse("trim=auto&trimcolor=ff0")
 
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("trim=color&trimcolor=zz")
     end
 
     test "trim=auto" do
-      assert {:ok, %Pipeline{ops: [%Ops.Trim{mode: :border}]}} = Options.parse("trim=auto")
+      assert {:ok, %Pipeline{operations: [%Operations.Trim{mode: :border}]}} =
+               Options.parse("trim=auto")
     end
 
     test "border=W,#hex" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}]
+                operations: [
+                  %Operations.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}
+                ]
               }} = Options.parse("border=5,000000")
     end
 
@@ -331,14 +360,18 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       for {value, color} <- [{"red", "red"}, {"8f00", "#ff000088"}, {"80ff0000", "#ff000080"}] do
         assert {:ok,
                 %Pipeline{
-                  ops: [%Ops.Border{color: ^color, placement: :inside, order: :after_effects}]
+                  operations: [
+                    %Operations.Border{color: ^color, placement: :inside, order: :after_effects}
+                  ]
                 }} = Options.parse("border=5," <> value)
       end
     end
 
     test "dpr scales a border" do
-      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w=100&dpr=2&border=10,red")
-      assert %Ops.Border{top: 20, left: 20} = Enum.find(ops, &is_struct(&1, Ops.Border))
+      assert {:ok, %Pipeline{operations: operations}} = Options.parse("w=100&dpr=2&border=10,red")
+
+      assert %Operations.Border{top: 20, left: 20} =
+               Enum.find(operations, &is_struct(&1, Operations.Border))
     end
 
     test "a colour that is not one is an invalid option" do
@@ -349,8 +382,8 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "overlays" do
-    test "mark=<url> emits a Draw op with one Layer" do
-      assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}} =
+    test "mark=<url> emits a Draw operation with one Layer" do
+      assert {:ok, %Pipeline{operations: [%Operations.Draw{layers: [layer]}]}} =
                Options.parse("mark=https%3A%2F%2Fexample.com%2Fwm.png")
 
       assert layer.source.kind == :url
@@ -359,22 +392,22 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "colorspace" do
-    test "cs=srgb emits a Colorspace op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Colorspace{target: :srgb}]}} =
+    test "cs=srgb emits a Colorspace operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :srgb}]}} =
                Options.parse("cs=srgb")
     end
 
-    test "cs=cmyk emits a Colorspace op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Colorspace{target: :cmyk}]}} =
+    test "cs=cmyk emits a Colorspace operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :cmyk}]}} =
                Options.parse("cs=cmyk")
     end
 
     test "cs=strip is treated as a sRGB conversion (drops embedded ICC profiles)" do
-      assert {:ok, %Pipeline{ops: [%Ops.Colorspace{target: :srgb}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :srgb}]}} =
                Options.parse("cs=strip")
     end
 
-    test "monochrome=<color> emits a Tint op with its alpha as the strength" do
+    test "monochrome=<color> emits a Tint operation with its alpha as the strength" do
       for {value, color, strength} <- [
             {"ff0000", [255, 0, 0], 1.0},
             {"f00", [255, 0, 0], 1.0},
@@ -382,7 +415,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
             {"8f00", [255, 0, 0], 0x88 / 255},
             {"80336699", [51, 102, 153], 0x80 / 255}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Tint{} = tint]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Tint{} = tint]}} =
                  Options.parse("monochrome=" <> value)
 
         assert tint.method == :display_p3
@@ -391,41 +424,44 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
-    test "monochrome with no alpha is dropped as a no-op" do
+    test "monochrome with no alpha is dropped as a no-operation" do
       assert {:ok, pipeline} = Options.parse("monochrome=00ff0000")
-      assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "monochrome=<bad hex> returns :invalid_option" do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("monochrome=zzz")
     end
 
-    test "sepia=<percent> emits a Sepia op, to a decimal and past 100" do
+    test "sepia=<percent> emits a Sepia operation, to a decimal and past 100" do
       for {value, strength} <- [{"80", 0.8}, {"50.5", 0.505}, {"150", 1.5}, {" 50", 0.5}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Sepia{method: :display_p3} = sepia]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Sepia{method: :display_p3} = sepia]}} =
                  Options.parse("sepia=" <> value)
 
         assert_in_delta sepia.strength, strength, 0.0001
       end
     end
 
-    test "sepia of 0 or below is dropped as a no-op" do
+    test "sepia of 0 or below is dropped as a no-operation" do
       for value <- ["0", "-50"] do
         assert {:ok, pipeline} = Options.parse("sepia=" <> value)
-        assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+        assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
       end
     end
 
-    test "monochrome, sepia and the adjustments become one op" do
+    test "monochrome, sepia and the adjustments become one operation" do
       assert {:ok, pipeline} = Options.parse("sepia=100&con=30&monochrome=336699")
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{} = adjust]}} = Normaliser.normalise(pipeline)
 
-      assert %Ops.Tint{color: [51, 102, 153]} = adjust.tint
-      assert %Ops.Sepia{strength: 1.0} = adjust.sepia
+      assert {:ok, %Pipeline{operations: [%Operations.Adjust{} = adjust]}} =
+               Normaliser.normalise(pipeline)
+
+      assert %Operations.Tint{color: [51, 102, 153]} = adjust.tint
+      assert %Operations.Sepia{strength: 1.0} = adjust.sepia
     end
 
-    test "or=<n> emits an Orientation op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Orientation{value: 6}]}} = Options.parse("or=6")
+    test "or=<n> emits an Orientation operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Orientation{value: 6}]}} =
+               Options.parse("or=6")
     end
 
     test "or out-of-range returns :invalid_option" do
@@ -487,7 +523,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
         assert {:error, %Error{tag: :unsupported_option, details: %{key: ^name}}} =
                  Options.parse(query)
 
-        assert {:ok, %Pipeline{ops: []}} = Options.parse(query, strict?: false)
+        assert {:ok, %Pipeline{operations: []}} = Options.parse(query, strict?: false)
       end
     end
 
@@ -522,7 +558,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
     end
 
     test "ixlib / ixid client identification keys are silently ignored" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("ixlib=elixir-1.0&ixid=abc")
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("ixlib=elixir-1.0&ixid=abc")
     end
   end
 
@@ -533,18 +569,18 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
           "blur=200&sharp=20&bri=10&border=2,fff&bg=000&w=200&fit=crop&flip=h&trim=auto&rot=90"
         )
 
-      kinds = Enum.map(pipeline.ops, & &1.__struct__)
+      kinds = Enum.map(pipeline.operations, & &1.__struct__)
 
       assert kinds == [
-               Ops.Rotate,
-               Ops.Trim,
-               Ops.Flip,
-               Ops.Resize,
-               Ops.Background,
-               Ops.Border,
-               Ops.Adjust,
-               Ops.Sharpen,
-               Ops.Blur
+               Operations.Rotate,
+               Operations.Trim,
+               Operations.Flip,
+               Operations.Resize,
+               Operations.Background,
+               Operations.Border,
+               Operations.Adjust,
+               Operations.Sharpen,
+               Operations.Blur
              ]
     end
   end

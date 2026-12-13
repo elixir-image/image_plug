@@ -1,10 +1,10 @@
 defmodule Image.Plug.Pipeline.HslAdjust do
   @moduledoc """
-  Applies an `Image.Plug.Pipeline.Ops.Adjust` whose `:method` is `:hsl` or
+  Applies an `Image.Plug.Pipeline.Operations.Adjust` whose `:method` is `:hsl` or
   `:luma`, the way Cloudinary does.
 
   All four work on the pixel values as they are stored. Cloudinary applies
-  one of them to a component; an op that has several applies them in this
+  one of them to a component; an operation that has several applies them in this
   order:
 
   * brightness multiplies the lightness `L` of the colour in HSL, and
@@ -27,7 +27,7 @@ defmodule Image.Plug.Pipeline.HslAdjust do
 
   """
 
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Vix.Vips.Image, as: Vimage
   alias Vix.Vips.Operation
 
@@ -50,7 +50,7 @@ defmodule Image.Plug.Pipeline.HslAdjust do
 
   * `image` is a `t:Vix.Vips.Image.t/0`.
 
-  * `adjust` is an `Image.Plug.Pipeline.Ops.Adjust`. A field of `1.0`
+  * `adjust` is an `Image.Plug.Pipeline.Operations.Adjust`. A field of `1.0`
     changes nothing.
 
   ### Returns
@@ -62,14 +62,14 @@ defmodule Image.Plug.Pipeline.HslAdjust do
   ### Example
 
       iex> image = Image.new!(1, 1, color: [40, 100, 200])
-      iex> adjust = %Image.Plug.Pipeline.Ops.Adjust{method: :hsl, contrast: 1.5}
+      iex> adjust = %Image.Plug.Pipeline.Operations.Adjust{method: :hsl, contrast: 1.5}
       iex> {:ok, adjusted} = Image.Plug.Pipeline.HslAdjust.apply(image, adjust)
       iex> Image.get_pixel(adjusted, 0, 0)
       {:ok, [23, 88, 219]}
 
   """
-  @spec apply(Vimage.t(), Ops.Adjust.t()) :: {:ok, Vimage.t()} | {:error, term()}
-  def apply(%Vimage{} = image, %Ops.Adjust{} = adjust) do
+  @spec apply(Vimage.t(), Operations.Adjust.t()) :: {:ok, Vimage.t()} | {:error, term()}
+  def apply(%Vimage{} = image, %Operations.Adjust{} = adjust) do
     Image.without_alpha_band(image, fn colour ->
       Image.with_colorspace(colour, :srgb, &adjust_bands(&1, adjust))
     end)

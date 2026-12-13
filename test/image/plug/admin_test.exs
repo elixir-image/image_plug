@@ -54,7 +54,7 @@ defmodule Image.Plug.AdminTest do
     decoded = decode(conn)
     assert decoded["name"] == "thumb"
     assert decoded["options"] == "width=100,fit=cover"
-    assert is_list(decoded["ops"])
+    assert is_list(decoded["operations"])
   end
 
   test "a variant is shown with all of its overlays", %{plug_options: plug_options} do
@@ -63,7 +63,8 @@ defmodule Image.Plug.AdminTest do
     conn = call(:post, "/", body, plug_options)
     assert conn.status == 201
 
-    assert %{"ops" => [%{"kind" => "Draw", "fields" => %{"layers" => layers}}]} = decode(conn)
+    assert %{"operations" => [%{"kind" => "Draw", "fields" => %{"layers" => layers}}]} =
+             decode(conn)
 
     for n <- 1..12 do
       assert layers =~ "https://example.com/#{n}.png"

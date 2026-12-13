@@ -95,7 +95,7 @@ A `saturation` over `1` turns the Okhsl saturation `s` of a pixel into `1 - (1 -
 
 | Key | Status | Notes |
 | --- | --- | --- |
-| `segment` | ⚠️ | `foreground` is parsed and stored on the IR. The interpreter is currently a no-op; subject segmentation lands in a future milestone. |
+| `segment` | ⚠️ | `foreground` is parsed and stored on the IR. The interpreter is currently a no-operation; subject segmentation lands in a future milestone. |
 | `onerror` | ⚠️ | `redirect` is parsed and maps to `pipeline.on_error = :fallback_to_source`. We do not yet honour the URL-level value over the plug-level `:on_error` config — the plug config wins. |
 
 ## Behavioural differences
@@ -148,7 +148,7 @@ Cloudflare's documented URL grammar is consumed by client markup the developer w
 | Drawing/overlays (`draw=`) | Partial | URL grammar invented (Cloudflare doesn't define one); size, fit, gravity, rotation, position, opacity, background and `repeat=true|x|y` implemented. |
 | Metadata (`metadata=copyright`) | Partial | Treats `:copyright` as `:none` for now. |
 | Animation (`anim=false`) | Stub | Parsed; encoder doesn't yet collapse animated inputs. |
-| Subject segmentation (`segment=foreground`) | Stub | Parsed; interpreter is a no-op. |
+| Subject segmentation (`segment=foreground`) | Stub | Parsed; interpreter is a no-operation. |
 | URL-level `onerror=redirect` | Partial | Parsed; plug-level `:on_error` config wins until the request-level override lands. |
 | Signed URLs | Full | Same parameter names (`sig`, `exp`), algorithm (HMAC-SHA256), and canonical string as Cloudflare's hosted Images. URL format interchangeable; HMAC value differs because secrets do. |
 

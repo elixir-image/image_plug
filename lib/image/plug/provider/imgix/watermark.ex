@@ -1,7 +1,7 @@
 defmodule Image.Plug.Provider.Imgix.Watermark do
   @moduledoc """
   Parses imgix's watermark parameters into
-  `Image.Plug.Pipeline.Ops.Draw.Layer` structs.
+  `Image.Plug.Pipeline.Operations.Draw.Layer` structs.
 
   `mark` is the watermark's URL. Up to three more layers are
   `mark[1]` to `mark[3]`, each styled by its own indexed parameters
@@ -47,7 +47,7 @@ defmodule Image.Plug.Provider.Imgix.Watermark do
   """
 
   alias Image.Plug.Error
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.Number
 
   # A watermark key: `mark`, `mark-<name>` or `mark<name>`, then an
@@ -72,7 +72,7 @@ defmodule Image.Plug.Provider.Imgix.Watermark do
   ### Returns
 
   * `{:ok, layers, other_params}` where `layers` is a list of
-    `Image.Plug.Pipeline.Ops.Draw.Layer`, in drawing order, and
+    `Image.Plug.Pipeline.Operations.Draw.Layer`, in drawing order, and
     `other_params` are the parameters that are not watermark
     parameters, or
 
@@ -93,7 +93,7 @@ defmodule Image.Plug.Provider.Imgix.Watermark do
 
   """
   @spec layers(%{optional(String.t()) => String.t()}) ::
-          {:ok, [Ops.Draw.Layer.t()], %{optional(String.t()) => String.t()}}
+          {:ok, [Operations.Draw.Layer.t()], %{optional(String.t()) => String.t()}}
           | {:error, Error.t()}
   def layers(params) do
     {marks, others} =
@@ -168,7 +168,7 @@ defmodule Image.Plug.Provider.Imgix.Watermark do
          {:ok, min_width} <- gate(params, shared, "if-min-width"),
          {:ok, min_height} <- gate(params, shared, "if-min-height") do
       {:ok,
-       %Ops.Draw.Layer{
+       %Operations.Draw.Layer{
          source: source,
          width: width || scaled_width(scale, height),
          height: height,

@@ -2,7 +2,7 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
   use ExUnit.Case, async: true
 
   alias Image.Plug.Pipeline.DisplayP3Adjust
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   doctest DisplayP3Adjust
 
@@ -51,7 +51,7 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
 
   defp adjust(image, strengths) do
     {tones, strengths} = Keyword.split(strengths, [:sepia, :tint, :tint_strength])
-    adjust = struct!(%Ops.Adjust{method: :display_p3}, strengths)
+    adjust = struct!(%Operations.Adjust{method: :display_p3}, strengths)
     DisplayP3Adjust.apply(image, with_tones(adjust, tones))
   end
 
@@ -62,8 +62,8 @@ defmodule Image.Plug.Pipeline.DisplayP3AdjustTest do
 
     %{
       adjust
-      | tint: tint && %Ops.Tint{method: :display_p3, color: tint, strength: strength},
-        sepia: sepia && %Ops.Sepia{method: :display_p3, strength: sepia}
+      | tint: tint && %Operations.Tint{method: :display_p3, color: tint, strength: strength},
+        sepia: sepia && %Operations.Sepia{method: :display_p3, strength: sepia}
     }
   end
 

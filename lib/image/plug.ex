@@ -385,17 +385,17 @@ defmodule Image.Plug do
     end
   end
 
-  defp layer_sources(%Pipeline{ops: ops}) do
-    ops
+  defp layer_sources(%Pipeline{operations: operations}) do
+    operations
     |> drawn_sources()
     |> Enum.uniq()
   end
 
-  # A layer's own ops may draw more layers.
-  defp drawn_sources(ops) do
-    for %Pipeline.Ops.Draw{layers: layers} <- ops,
-        %Pipeline.Ops.Draw.Layer{source: source, ops: layer_ops} <- layers,
-        drawn <- [source | drawn_sources(layer_ops)] do
+  # A layer's own operations may draw more layers.
+  defp drawn_sources(operations) do
+    for %Pipeline.Operations.Draw{layers: layers} <- operations,
+        %Pipeline.Operations.Draw.Layer{source: source, operations: layer_operations} <- layers,
+        drawn <- [source | drawn_sources(layer_operations)] do
       drawn
     end
   end
@@ -636,7 +636,7 @@ defmodule Image.Plug do
   end
 
   # A JSON document is made from the header, so the pixels are not read.
-  defp ensure_readable(_image, %Pipeline.Ops.Format{type: :json}) do
+  defp ensure_readable(_image, %Pipeline.Operations.Format{type: :json}) do
     :ok
   end
 
@@ -729,10 +729,10 @@ defmodule Image.Plug do
   end
 
   defp resolve({:passthrough, source}, _options) do
-    # Passthrough still runs through the interpreter (a no-op pass) and
+    # Passthrough still runs through the interpreter (a no-operation pass) and
     # the encoder, so an image is turned upright, limited in size and
     # rid of its metadata whether or not the URL asks for a transform.
-    pipeline = Pipeline.new(output: %Pipeline.Ops.Format{type: :source})
+    pipeline = Pipeline.new(output: %Pipeline.Operations.Format{type: :source})
 
     {:ok, pipeline, source}
   end
@@ -750,14 +750,14 @@ defmodule Image.Plug do
 
   # Per-request overrides arrive as a keyword list of
   # `Image.Plug.Pipeline` field replacements. The override shape
-  # we currently honour is `{:output, %Ops.Format{}}` to swap the
+  # we currently honour is `{:output, %Operations.Format{}}` to swap the
   # output format. More override shapes land alongside the providers
   # that emit them.
   defp apply_variant_overrides(pipeline, []), do: pipeline
 
   defp apply_variant_overrides(pipeline, overrides) when is_list(overrides) do
     Enum.reduce(overrides, pipeline, fn
-      {:output, %Image.Plug.Pipeline.Ops.Format{} = format}, acc ->
+      {:output, %Image.Plug.Pipeline.Operations.Format{} = format}, acc ->
         Image.Plug.Pipeline.put_output(acc, format)
 
       {:on_error, value}, acc ->
@@ -956,7 +956,7 @@ defmodule Image.Plug do
   # response would be, so a failed transform cannot ship GPS or other
   # tags that a successful one would have stripped.
   defp send_fallback_source(conn, error, image, meta, metadata, options) do
-    format = %Pipeline.Ops.Format{
+    format = %Pipeline.Operations.Format{
       type: Pipeline.Encoder.source_format(Map.get(meta, :content_type)),
       metadata: metadata
     }

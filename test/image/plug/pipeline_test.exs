@@ -3,19 +3,19 @@ defmodule Image.Plug.PipelineTest do
   doctest Image.Plug.Pipeline
 
   alias Image.Plug.Pipeline
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   test "new/0 returns an empty pipeline with default Format" do
     pipeline = Pipeline.new()
 
-    assert pipeline.ops == []
+    assert pipeline.operations == []
     assert pipeline.on_error == :auto
     assert pipeline.provider == nil
-    assert %Ops.Format{type: :auto, quality: 85, metadata: :copyright} = pipeline.output
+    assert %Operations.Format{type: :auto, quality: 85, metadata: :copyright} = pipeline.output
   end
 
   test "new/1 accepts overrides" do
-    output = %Ops.Format{type: :webp, quality: 70}
+    output = %Operations.Format{type: :webp, quality: 70}
     pipeline = Pipeline.new(output: output, on_error: :raise, provider: SomeProvider)
 
     assert pipeline.output == output
@@ -23,49 +23,50 @@ defmodule Image.Plug.PipelineTest do
     assert pipeline.provider == SomeProvider
   end
 
-  test "append/2 adds an op to the end" do
+  test "append/2 adds an operation to the end" do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Rotate{angle: 90})
-      |> Pipeline.append(%Ops.Flip{direction: :horizontal})
+      |> Pipeline.append(%Operations.Rotate{angle: 90})
+      |> Pipeline.append(%Operations.Flip{direction: :horizontal})
 
-    assert [%Ops.Rotate{angle: 90}, %Ops.Flip{direction: :horizontal}] = pipeline.ops
+    assert [%Operations.Rotate{angle: 90}, %Operations.Flip{direction: :horizontal}] =
+             pipeline.operations
   end
 
   test "put_output/2 replaces the format" do
     pipeline =
       Pipeline.new()
-      |> Pipeline.put_output(%Ops.Format{type: :png, quality: 100, metadata: :none})
+      |> Pipeline.put_output(%Operations.Format{type: :png, quality: 100, metadata: :none})
 
-    assert %Ops.Format{type: :png} = pipeline.output
+    assert %Operations.Format{type: :png} = pipeline.output
   end
 
-  test "every op struct module is loadable and has a struct" do
-    for op_module <- [
-          Ops.Rotate,
-          Ops.Trim,
-          Ops.Flip,
-          Ops.Resize,
-          Ops.Background,
-          Ops.Adjust,
-          Ops.Sharpen,
-          Ops.Blur,
-          Ops.Border,
-          Ops.Draw,
-          Ops.Draw.Layer,
-          Ops.Format,
-          Ops.Segment
+  test "every operation struct module is loadable and has a struct" do
+    for operation_module <- [
+          Operations.Rotate,
+          Operations.Trim,
+          Operations.Flip,
+          Operations.Resize,
+          Operations.Background,
+          Operations.Adjust,
+          Operations.Sharpen,
+          Operations.Blur,
+          Operations.Border,
+          Operations.Draw,
+          Operations.Draw.Layer,
+          Operations.Format,
+          Operations.Segment
         ] do
-      assert Code.ensure_loaded?(op_module),
-             "#{inspect(op_module)} could not be loaded"
+      assert Code.ensure_loaded?(operation_module),
+             "#{inspect(operation_module)} could not be loaded"
 
-      assert function_exported?(op_module, :__struct__, 0),
-             "#{inspect(op_module)} does not define a struct"
+      assert function_exported?(operation_module, :__struct__, 0),
+             "#{inspect(operation_module)} does not define a struct"
     end
   end
 
   test "Resize defaults match the documented contract" do
-    assert %Ops.Resize{
+    assert %Operations.Resize{
              width: nil,
              height: nil,
              fit: :contain,
@@ -73,23 +74,23 @@ defmodule Image.Plug.PipelineTest do
              upscale?: true,
              dpr: 1,
              face_zoom: +0.0
-           } = %Ops.Resize{}
+           } = %Operations.Resize{}
   end
 
-  test "Adjust defaults are all 1.0 (no-op)" do
-    assert %Ops.Adjust{brightness: +1.0, contrast: +1.0, gamma: +1.0, saturation: +1.0} =
-             %Ops.Adjust{}
+  test "Adjust defaults are all 1.0 (no-operation)" do
+    assert %Operations.Adjust{brightness: +1.0, contrast: +1.0, gamma: +1.0, saturation: +1.0} =
+             %Operations.Adjust{}
   end
 
   test "Flip requires an explicit direction" do
     assert_raise ArgumentError, fn ->
-      struct!(Ops.Flip, [])
+      struct!(Operations.Flip, [])
     end
   end
 
   test "Border requires an explicit color" do
     assert_raise ArgumentError, fn ->
-      struct!(Ops.Border, [])
+      struct!(Operations.Border, [])
     end
   end
 end

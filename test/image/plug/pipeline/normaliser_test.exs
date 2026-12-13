@@ -4,31 +4,32 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Normaliser
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
-  test "drops a Resize op with no dimensions" do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Resize{})
+  test "drops a Resize operation with no dimensions" do
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Resize{})
 
-    assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+    assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
   end
 
-  test "keeps a Resize op with width set" do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Resize{width: 200})
+  test "keeps a Resize operation with width set" do
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 200})
 
-    assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200}]}} = Normaliser.normalise(pipeline)
+    assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200}]}} =
+             Normaliser.normalise(pipeline)
   end
 
   test "drops Rotate{angle: 0}" do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Rotate{angle: 0})
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Rotate{angle: 0})
 
-    assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+    assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
   end
 
-  test "rejects more than one Resize op" do
+  test "rejects more than one Resize operation" do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Resize{width: 100})
-      |> Pipeline.append(%Ops.Resize{width: 200})
+      |> Pipeline.append(%Operations.Resize{width: 100})
+      |> Pipeline.append(%Operations.Resize{width: 200})
 
     assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(pipeline)
   end
@@ -36,8 +37,8 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
   test "is idempotent" do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Rotate{angle: 0})
-      |> Pipeline.append(%Ops.Resize{width: 100})
+      |> Pipeline.append(%Operations.Rotate{angle: 0})
+      |> Pipeline.append(%Operations.Resize{width: 100})
 
     {:ok, once} = Normaliser.normalise(pipeline)
     {:ok, twice} = Normaliser.normalise(once)
@@ -46,93 +47,104 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
   end
 
   describe "canonical ordering (Sharp-style)" do
-    test "reorders ops into canonical position regardless of input order" do
+    test "reorders operations into canonical position regardless of input order" do
       # Construct in *reverse* canonical order. Normaliser must
       # reorder to: Trim -> Background -> Resize -> Rotate -> Flip
       # -> Border -> Adjust -> Colorspace -> ReplaceColor -> Blur ->
       # Sharpen -> Draw.
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Sharpen{sigma: 1.0})
-        |> Pipeline.append(%Ops.Blur{sigma: 1.0})
-        |> Pipeline.append(%Ops.ReplaceColor{to: "#000000", from: "#ffffff", threshold: 30})
-        |> Pipeline.append(%Ops.Colorspace{target: :srgb})
-        |> Pipeline.append(%Ops.Adjust{brightness: 1.1})
-        |> Pipeline.append(%Ops.Border{color: "#fff", top: 1, right: 1, bottom: 1, left: 1})
-        |> Pipeline.append(%Ops.Flip{direction: :horizontal})
-        |> Pipeline.append(%Ops.Rotate{angle: 90})
-        |> Pipeline.append(%Ops.Resize{width: 200})
-        |> Pipeline.append(%Ops.Background{color: "#000"})
-        |> Pipeline.append(%Ops.Trim{mode: :border})
+        |> Pipeline.append(%Operations.Sharpen{sigma: 1.0})
+        |> Pipeline.append(%Operations.Blur{sigma: 1.0})
+        |> Pipeline.append(%Operations.ReplaceColor{
+          to: "#000000",
+          from: "#ffffff",
+          threshold: 30
+        })
+        |> Pipeline.append(%Operations.Colorspace{target: :srgb})
+        |> Pipeline.append(%Operations.Adjust{brightness: 1.1})
+        |> Pipeline.append(%Operations.Border{
+          color: "#fff",
+          top: 1,
+          right: 1,
+          bottom: 1,
+          left: 1
+        })
+        |> Pipeline.append(%Operations.Flip{direction: :horizontal})
+        |> Pipeline.append(%Operations.Rotate{angle: 90})
+        |> Pipeline.append(%Operations.Resize{width: 200})
+        |> Pipeline.append(%Operations.Background{color: "#000"})
+        |> Pipeline.append(%Operations.Trim{mode: :border})
 
       {:ok, normalised} = Normaliser.normalise(pipeline)
 
-      assert Enum.map(normalised.ops, & &1.__struct__) == [
-               Ops.Trim,
-               Ops.Background,
-               Ops.Resize,
-               Ops.Rotate,
-               Ops.Flip,
-               Ops.Border,
-               Ops.Adjust,
-               Ops.Colorspace,
-               Ops.ReplaceColor,
-               Ops.Blur,
-               Ops.Sharpen
+      assert Enum.map(normalised.operations, & &1.__struct__) == [
+               Operations.Trim,
+               Operations.Background,
+               Operations.Resize,
+               Operations.Rotate,
+               Operations.Flip,
+               Operations.Border,
+               Operations.Adjust,
+               Operations.Colorspace,
+               Operations.ReplaceColor,
+               Operations.Blur,
+               Operations.Sharpen
              ]
     end
 
     test "Colorspace lands between Adjust and ReplaceColor" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.ReplaceColor{to: "#000", from: "#fff"})
-        |> Pipeline.append(%Ops.Colorspace{target: :bw})
-        |> Pipeline.append(%Ops.Adjust{brightness: 1.1})
+        |> Pipeline.append(%Operations.ReplaceColor{to: "#000", from: "#fff"})
+        |> Pipeline.append(%Operations.Colorspace{target: :bw})
+        |> Pipeline.append(%Operations.Adjust{brightness: 1.1})
 
-      {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(pipeline)
+      {:ok, %Pipeline{operations: operations}} = Normaliser.normalise(pipeline)
 
-      assert [%Ops.Adjust{}, %Ops.Colorspace{}, %Ops.ReplaceColor{}] = ops
+      assert [%Operations.Adjust{}, %Operations.Colorspace{}, %Operations.ReplaceColor{}] =
+               operations
     end
 
     test "ReplaceColor lands between Adjust and Blur" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Blur{sigma: 1.0})
-        |> Pipeline.append(%Ops.ReplaceColor{to: "#000000", from: "#ffffff"})
-        |> Pipeline.append(%Ops.Adjust{brightness: 1.1})
+        |> Pipeline.append(%Operations.Blur{sigma: 1.0})
+        |> Pipeline.append(%Operations.ReplaceColor{to: "#000000", from: "#ffffff"})
+        |> Pipeline.append(%Operations.Adjust{brightness: 1.1})
 
-      {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(pipeline)
+      {:ok, %Pipeline{operations: operations}} = Normaliser.normalise(pipeline)
 
-      assert [%Ops.Adjust{}, %Ops.ReplaceColor{}, %Ops.Blur{}] = ops
+      assert [%Operations.Adjust{}, %Operations.ReplaceColor{}, %Operations.Blur{}] = operations
     end
 
     test "blur runs before sharpen (Sharp's rule)" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Sharpen{sigma: 1.0})
-        |> Pipeline.append(%Ops.Blur{sigma: 1.0})
+        |> Pipeline.append(%Operations.Sharpen{sigma: 1.0})
+        |> Pipeline.append(%Operations.Blur{sigma: 1.0})
 
       {:ok, normalised} = Normaliser.normalise(pipeline)
 
-      assert [%Ops.Blur{}, %Ops.Sharpen{}] = normalised.ops
+      assert [%Operations.Blur{}, %Operations.Sharpen{}] = normalised.operations
     end
 
-    test "thumbnail-style Resize lands before any post-resize op" do
+    test "thumbnail-style Resize lands before any post-resize operation" do
       # Regression: the TODO calls out that Image.thumbnail/3 must
       # run before other transforms to benefit from libvips'
       # shrink-on-load. The normaliser must guarantee this even when
       # the user appends Resize last.
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Adjust{brightness: 1.2})
-        |> Pipeline.append(%Ops.Sharpen{sigma: 1.0})
-        |> Pipeline.append(%Ops.Resize{width: 200})
+        |> Pipeline.append(%Operations.Adjust{brightness: 1.2})
+        |> Pipeline.append(%Operations.Sharpen{sigma: 1.0})
+        |> Pipeline.append(%Operations.Resize{width: 200})
 
-      {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(pipeline)
+      {:ok, %Pipeline{operations: operations}} = Normaliser.normalise(pipeline)
 
-      resize_index = Enum.find_index(ops, &match?(%Ops.Resize{}, &1))
-      adjust_index = Enum.find_index(ops, &match?(%Ops.Adjust{}, &1))
-      sharpen_index = Enum.find_index(ops, &match?(%Ops.Sharpen{}, &1))
+      resize_index = Enum.find_index(operations, &match?(%Operations.Resize{}, &1))
+      adjust_index = Enum.find_index(operations, &match?(%Operations.Adjust{}, &1))
+      sharpen_index = Enum.find_index(operations, &match?(%Operations.Sharpen{}, &1))
 
       assert resize_index < adjust_index
       assert resize_index < sharpen_index
@@ -140,176 +152,206 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
 
     test "a Border runs before the effects, after them, or last" do
       for {order, expected} <- [
-            before_effects: [Ops.Border, Ops.Blur, Ops.Draw, Ops.Rounded],
-            after_effects: [Ops.Blur, Ops.Border, Ops.Draw, Ops.Rounded],
-            last: [Ops.Blur, Ops.Draw, Ops.Rounded, Ops.Border]
+            before_effects: [
+              Operations.Border,
+              Operations.Blur,
+              Operations.Draw,
+              Operations.Rounded
+            ],
+            after_effects: [
+              Operations.Blur,
+              Operations.Border,
+              Operations.Draw,
+              Operations.Rounded
+            ],
+            last: [Operations.Blur, Operations.Draw, Operations.Rounded, Operations.Border]
           ] do
         pipeline =
           pipeline_of([
-            %Ops.Rounded{radius: 5},
-            %Ops.Draw{layers: [%Ops.Draw.Layer{source: nil}]},
-            %Ops.Border{color: "red", top: 1, order: order},
-            %Ops.Blur{sigma: 2.0}
+            %Operations.Rounded{radius: 5},
+            %Operations.Draw{layers: [%Operations.Draw.Layer{source: nil}]},
+            %Operations.Border{color: "red", top: 1, order: order},
+            %Operations.Blur{sigma: 2.0}
           ])
 
         assert {:ok, normalised} = Normaliser.normalise(pipeline)
-        assert Enum.map(normalised.ops, & &1.__struct__) == expected
+        assert Enum.map(normalised.operations, & &1.__struct__) == expected
       end
     end
 
     test "a Background with order: :last runs after everything, the border included" do
       pipeline =
         pipeline_of([
-          %Ops.Background{color: "red", order: :last},
-          %Ops.Border{color: "red", top: 1, order: :last},
-          %Ops.Opacity{factor: 0.5}
+          %Operations.Background{color: "red", order: :last},
+          %Operations.Border{color: "red", top: 1, order: :last},
+          %Operations.Opacity{factor: 0.5}
         ])
 
       assert {:ok, normalised} = Normaliser.normalise(pipeline)
 
-      assert [%Ops.Opacity{}, %Ops.Border{}, %Ops.Background{}] = normalised.ops
+      assert [%Operations.Opacity{}, %Operations.Border{}, %Operations.Background{}] =
+               normalised.operations
     end
 
     test "trim runs before resize so the resize sees only meaningful pixels" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Resize{width: 200})
-        |> Pipeline.append(%Ops.Trim{mode: :border})
+        |> Pipeline.append(%Operations.Resize{width: 200})
+        |> Pipeline.append(%Operations.Trim{mode: :border})
 
-      {:ok, %Pipeline{ops: [%Ops.Trim{}, %Ops.Resize{}]}} = Normaliser.normalise(pipeline)
+      {:ok, %Pipeline{operations: [%Operations.Trim{}, %Operations.Resize{}]}} =
+        Normaliser.normalise(pipeline)
     end
   end
 
   describe "the tones of imgix" do
     test "become one Adjust, whatever their order, once and for all" do
-      tint = %Ops.Tint{method: :display_p3, color: [51, 102, 153]}
-      sepia = %Ops.Sepia{method: :display_p3, strength: 0.5}
-      adjust = %Ops.Adjust{method: :display_p3, contrast: 1.2}
+      tint = %Operations.Tint{method: :display_p3, color: [51, 102, 153]}
+      sepia = %Operations.Sepia{method: :display_p3, strength: 0.5}
+      adjust = %Operations.Adjust{method: :display_p3, contrast: 1.2}
 
-      for ops <- [[tint, sepia, adjust], [sepia, adjust, tint], [adjust, tint, sepia]] do
-        assert {:ok, once} = Normaliser.normalise(%Pipeline{ops: ops})
-        assert once.ops == [%{adjust | tint: tint, sepia: sepia}]
+      for operations <- [[tint, sepia, adjust], [sepia, adjust, tint], [adjust, tint, sepia]] do
+        assert {:ok, once} = Normaliser.normalise(%Pipeline{operations: operations})
+        assert once.operations == [%{adjust | tint: tint, sepia: sepia}]
         assert {:ok, ^once} = Normaliser.normalise(once)
       end
     end
 
     test "leave a single tone and the tones of other CDNs as they are" do
-      tint = %Ops.Tint{method: :display_p3, color: [51, 102, 153]}
-      others = [%Ops.Sepia{strength: 0.5}, %Ops.Adjust{contrast: 1.2}]
+      tint = %Operations.Tint{method: :display_p3, color: [51, 102, 153]}
+      others = [%Operations.Sepia{strength: 0.5}, %Operations.Adjust{contrast: 1.2}]
 
-      assert {:ok, %Pipeline{ops: [^tint]}} = Normaliser.normalise(%Pipeline{ops: [tint]})
-      assert {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(%Pipeline{ops: [tint | others]})
-      assert length(ops) == 3
+      assert {:ok, %Pipeline{operations: [^tint]}} =
+               Normaliser.normalise(%Pipeline{operations: [tint]})
+
+      assert {:ok, %Pipeline{operations: operations}} =
+               Normaliser.normalise(%Pipeline{operations: [tint | others]})
+
+      assert length(operations) == 3
     end
 
     test "come after an enhancement, as on imgix" do
-      ops = [%Ops.Adjust{method: :display_p3, contrast: 1.2}, %Ops.Enhance{}]
+      operations = [%Operations.Adjust{method: :display_p3, contrast: 1.2}, %Operations.Enhance{}]
 
-      assert {:ok, %Pipeline{ops: [%Ops.Enhance{}, %Ops.Adjust{}]}} =
-               Normaliser.normalise(%Pipeline{ops: ops})
+      assert {:ok, %Pipeline{operations: [%Operations.Enhance{}, %Operations.Adjust{}]}} =
+               Normaliser.normalise(%Pipeline{operations: operations})
     end
   end
 
-  describe "no-op folding" do
+  describe "no-operation folding" do
     test "drops a sharpen that does nothing, by the field its method uses" do
-      nothing = [%Ops.Sharpen{}, %Ops.Sharpen{method: :unsharp_mask, sigma: 1.0, amount: 0.0}]
-      something = %Ops.Sharpen{method: :unsharp_mask, average: :box}
+      nothing = [
+        %Operations.Sharpen{},
+        %Operations.Sharpen{method: :unsharp_mask, sigma: 1.0, amount: 0.0}
+      ]
 
-      for op <- nothing do
-        assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(%Pipeline{ops: [op]})
+      something = %Operations.Sharpen{method: :unsharp_mask, average: :box}
+
+      for operation <- nothing do
+        assert {:ok, %Pipeline{operations: []}} =
+                 Normaliser.normalise(%Pipeline{operations: [operation]})
       end
 
-      assert {:ok, %Pipeline{ops: [^something]}} =
-               Normaliser.normalise(%Pipeline{ops: [something]})
+      assert {:ok, %Pipeline{operations: [^something]}} =
+               Normaliser.normalise(%Pipeline{operations: [something]})
     end
 
     test "drops a pixelation into blocks of a pixel, and keeps one sized from the image" do
-      for module <- [Ops.Pixelate, Ops.PixelateFaces] do
+      for module <- [Operations.Pixelate, Operations.PixelateFaces] do
         for scale <- [1, 1.0, 100.0] do
-          op = struct!(module, scale: scale)
-          assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(%Pipeline{ops: [op]})
+          operation = struct!(module, scale: scale)
+
+          assert {:ok, %Pipeline{operations: []}} =
+                   Normaliser.normalise(%Pipeline{operations: [operation]})
         end
 
-        op = struct!(module, scale: {:auto, 1})
-        assert {:ok, %Pipeline{ops: [^op]}} = Normaliser.normalise(%Pipeline{ops: [op]})
+        operation = struct!(module, scale: {:auto, 1})
+
+        assert {:ok, %Pipeline{operations: [^operation]}} =
+                 Normaliser.normalise(%Pipeline{operations: [operation]})
       end
     end
 
     test "drops Sharpen{sigma: 0}" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Sharpen{sigma: 0})
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Sharpen{sigma: 0})
 
-      assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "drops Blur{sigma: 0}" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Blur{sigma: 0})
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Blur{sigma: 0})
 
-      assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "drops Adjust with all multipliers 1.0" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Adjust{})
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{})
 
-      assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "keeps Adjust when any multiplier differs from 1.0" do
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Adjust{brightness: 1.2})
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{brightness: 1.2})
 
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{}]}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: [%Operations.Adjust{}]}} = Normaliser.normalise(pipeline)
     end
 
     test "drops a sepia or tint of no strength, but not the sepia of Cloudinary" do
-      for op <- [
-            %Ops.Sepia{strength: 0.0},
-            %Ops.Sepia{method: :display_p3, strength: 0.0},
-            %Ops.Tint{method: :display_p3, color: [255, 0, 0], strength: 0.0}
+      for operation <- [
+            %Operations.Sepia{strength: 0.0},
+            %Operations.Sepia{method: :display_p3, strength: 0.0},
+            %Operations.Tint{method: :display_p3, color: [255, 0, 0], strength: 0.0}
           ] do
-        assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(%Pipeline{ops: [op]})
+        assert {:ok, %Pipeline{operations: []}} =
+                 Normaliser.normalise(%Pipeline{operations: [operation]})
       end
 
-      threshold = %Ops.Sepia{method: :threshold, strength: 0.0}
+      threshold = %Operations.Sepia{method: :threshold, strength: 0.0}
 
-      assert {:ok, %Pipeline{ops: [^threshold]}} =
-               Normaliser.normalise(%Pipeline{ops: [threshold]})
+      assert {:ok, %Pipeline{operations: [^threshold]}} =
+               Normaliser.normalise(%Pipeline{operations: [threshold]})
     end
 
     test "keeps an Adjust that only tints" do
-      adjust = %Ops.Adjust{method: :display_p3, sepia: %Ops.Sepia{method: :display_p3}}
+      adjust = %Operations.Adjust{
+        method: :display_p3,
+        sepia: %Operations.Sepia{method: :display_p3}
+      }
 
-      assert {:ok, %Pipeline{ops: [^adjust]}} = Normaliser.normalise(%Pipeline{ops: [adjust]})
+      assert {:ok, %Pipeline{operations: [^adjust]}} =
+               Normaliser.normalise(%Pipeline{operations: [adjust]})
     end
 
     test "drops Border with all-zero sides" do
       pipeline =
-        Pipeline.new() |> Pipeline.append(%Ops.Border{color: "#fff"})
+        Pipeline.new() |> Pipeline.append(%Operations.Border{color: "#fff"})
 
-      assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
 
     test "drops explicit Trim with all-zero sides" do
       pipeline =
-        Pipeline.new() |> Pipeline.append(%Ops.Trim{mode: :explicit})
+        Pipeline.new() |> Pipeline.append(%Operations.Trim{mode: :explicit})
 
-      assert {:ok, %Pipeline{ops: []}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: []}} = Normaliser.normalise(pipeline)
     end
   end
 
   describe "extended cardinality enforcement" do
-    test "rejects more than one Trim op" do
+    test "rejects more than one Trim operation" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Trim{mode: :border})
-        |> Pipeline.append(%Ops.Trim{mode: :border})
+        |> Pipeline.append(%Operations.Trim{mode: :border})
+        |> Pipeline.append(%Operations.Trim{mode: :border})
 
       assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(pipeline)
     end
 
-    test "rejects more than one Adjust op" do
+    test "rejects more than one Adjust operation" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Adjust{brightness: 1.1})
-        |> Pipeline.append(%Ops.Adjust{contrast: 1.1})
+        |> Pipeline.append(%Operations.Adjust{brightness: 1.1})
+        |> Pipeline.append(%Operations.Adjust{contrast: 1.1})
 
       assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(pipeline)
     end
@@ -318,9 +360,9 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
   test "is idempotent across reordering and folding" do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Sharpen{sigma: 1.0})
-      |> Pipeline.append(%Ops.Resize{width: 100})
-      |> Pipeline.append(%Ops.Adjust{brightness: 1.1})
+      |> Pipeline.append(%Operations.Sharpen{sigma: 1.0})
+      |> Pipeline.append(%Operations.Resize{width: 100})
+      |> Pipeline.append(%Operations.Adjust{brightness: 1.1})
 
     {:ok, once} = Normaliser.normalise(pipeline)
     {:ok, twice} = Normaliser.normalise(once)
@@ -331,82 +373,109 @@ defmodule Image.Plug.Pipeline.NormaliserTest do
   end
 
   describe "stages" do
-    defp pipeline_of(ops) do
-      Enum.reduce(ops, Pipeline.new(), &Pipeline.append(&2, &1))
+    defp pipeline_of(operations) do
+      Enum.reduce(operations, Pipeline.new(), &Pipeline.append(&2, &1))
     end
 
-    test "orders each stage on its own and never moves an op across a boundary" do
+    test "orders each stage on its own and never moves an operation across a boundary" do
       pipeline =
         pipeline_of([
-          %Ops.Sharpen{sigma: 1.0},
-          %Ops.Resize{width: 400},
-          %Ops.Stage{},
-          %Ops.Sharpen{sigma: 2.0},
-          %Ops.Resize{width: 200}
+          %Operations.Sharpen{sigma: 1.0},
+          %Operations.Resize{width: 400},
+          %Operations.Stage{},
+          %Operations.Sharpen{sigma: 2.0},
+          %Operations.Resize{width: 200}
         ])
 
-      assert {:ok, %Pipeline{ops: ops}} = Normaliser.normalise(pipeline)
+      assert {:ok, %Pipeline{operations: operations}} = Normaliser.normalise(pipeline)
 
       assert [
-               %Ops.Resize{width: 400},
-               %Ops.Sharpen{sigma: 1.0},
-               %Ops.Stage{},
-               %Ops.Resize{width: 200},
-               %Ops.Sharpen{sigma: 2.0}
-             ] = ops
+               %Operations.Resize{width: 400},
+               %Operations.Sharpen{sigma: 1.0},
+               %Operations.Stage{},
+               %Operations.Resize{width: 200},
+               %Operations.Sharpen{sigma: 2.0}
+             ] = operations
     end
 
     test "limits cardinality per stage" do
-      ok = pipeline_of([%Ops.Resize{width: 400}, %Ops.Stage{}, %Ops.Resize{width: 200}])
+      ok =
+        pipeline_of([
+          %Operations.Resize{width: 400},
+          %Operations.Stage{},
+          %Operations.Resize{width: 200}
+        ])
+
       assert {:ok, _pipeline} = Normaliser.normalise(ok)
 
-      twice = pipeline_of([%Ops.Resize{width: 400}, %Ops.Resize{width: 200}, %Ops.Stage{}])
+      twice =
+        pipeline_of([
+          %Operations.Resize{width: 400},
+          %Operations.Resize{width: 200},
+          %Operations.Stage{}
+        ])
+
       assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(twice)
     end
 
     test "drops empty stages and their boundaries, and is idempotent" do
       pipeline =
         pipeline_of([
-          %Ops.Stage{},
-          %Ops.Resize{width: 400},
-          %Ops.Stage{},
-          %Ops.Rotate{angle: 0},
-          %Ops.Stage{},
-          %Ops.Stage{},
-          %Ops.Blur{sigma: 2.0},
-          %Ops.Stage{}
+          %Operations.Stage{},
+          %Operations.Resize{width: 400},
+          %Operations.Stage{},
+          %Operations.Rotate{angle: 0},
+          %Operations.Stage{},
+          %Operations.Stage{},
+          %Operations.Blur{sigma: 2.0},
+          %Operations.Stage{}
         ])
 
       assert {:ok, once} = Normaliser.normalise(pipeline)
-      assert [%Ops.Resize{width: 400}, %Ops.Stage{}, %Ops.Blur{sigma: 2.0}] = once.ops
+
+      assert [%Operations.Resize{width: 400}, %Operations.Stage{}, %Operations.Blur{sigma: 2.0}] =
+               once.operations
+
       assert {:ok, ^once} = Normaliser.normalise(once)
     end
   end
 
-  describe "the ops of a layer" do
-    defp drawing(ops, nested \\ []) do
+  describe "the operations of a layer" do
+    defp drawing(operations, nested \\ []) do
       {:ok, source} = Image.Plug.Source.path("/a.png")
 
       inner =
-        for ops <- nested, do: %Ops.Draw{layers: [%Ops.Draw.Layer{source: source, ops: ops}]}
+        for operations <- nested,
+            do: %Operations.Draw{
+              layers: [%Operations.Draw.Layer{source: source, operations: operations}]
+            }
 
-      layer = %Ops.Draw.Layer{source: source, ops: ops ++ inner}
+      layer = %Operations.Draw.Layer{source: source, operations: operations ++ inner}
 
-      Pipeline.append(Pipeline.new(), %Ops.Draw{layers: [layer]})
+      Pipeline.append(Pipeline.new(), %Operations.Draw{layers: [layer]})
     end
 
     test "are put in order and folded, in nested layers too" do
-      ops = [%Ops.Blur{sigma: 2.0}, %Ops.Rotate{angle: 0}, %Ops.Resize{width: 50}]
+      operations = [
+        %Operations.Blur{sigma: 2.0},
+        %Operations.Rotate{angle: 0},
+        %Operations.Resize{width: 50}
+      ]
 
-      assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [outer]}]}} =
-               Normaliser.normalise(drawing(ops, [ops]))
+      assert {:ok, %Pipeline{operations: [%Operations.Draw{layers: [outer]}]}} =
+               Normaliser.normalise(drawing(operations, [operations]))
 
-      assert [%Ops.Resize{width: 50}, %Ops.Blur{}, %Ops.Draw{layers: [inner]}] = outer.ops
-      assert [%Ops.Resize{width: 50}, %Ops.Blur{}] = inner.ops
+      assert [
+               %Operations.Resize{width: 50},
+               %Operations.Blur{},
+               %Operations.Draw{layers: [inner]}
+             ] = outer.operations
+
+      assert [%Operations.Resize{width: 50}, %Operations.Blur{}] = inner.operations
     end
 
     test "are held to the same limits" do
-      twice = [%Ops.Resize{width: 50}, %Ops.Resize{width: 60}]
+      twice = [%Operations.Resize{width: 50}, %Operations.Resize{width: 60}]
 
       assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(drawing(twice))
       assert {:error, %Error{tag: :invalid_option}} = Normaliser.normalise(drawing([], [twice]))

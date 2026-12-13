@@ -142,7 +142,7 @@ The signature is the lowercase hex MD5 digest of `<token><path>?<query>`, with t
 
 ### `crop=` requires `fit=crop` to take effect
 
-imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`) is set. The provider doesn't enforce this — `crop=top` without `fit=` parses cleanly and the gravity is recorded on the Resize op. If no resize happens (no `w`/`h`), the gravity is moot. Behaviour matches imgix's: silently ignored.
+imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`) is set. The provider doesn't enforce this — `crop=top` without `fit=` parses cleanly and the gravity is recorded on the Resize operation. If no resize happens (no `w`/`h`), the gravity is moot. Behaviour matches imgix's: silently ignored.
 
 ## Conformance summary
 

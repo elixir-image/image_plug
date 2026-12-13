@@ -128,7 +128,7 @@ defmodule Image.Plug.MixProject do
           Image.Plug.Capabilities,
           Image.Plug.Error
         ],
-        "Pipeline operations": ~r/^Image\.Plug\.Pipeline\.Ops/,
+        "Pipeline operations": ~r/^Image\.Plug\.Pipeline\.Operations/,
         "Cloudflare provider": ~r/^Image\.Plug\.Provider\.Cloudflare/,
         "Default source resolvers": ~r/^Image\.Plug\.SourceResolver\.[A-Z]/,
         "Default variant stores": ~r/^Image\.Plug\.VariantStore\.[A-Z]/,

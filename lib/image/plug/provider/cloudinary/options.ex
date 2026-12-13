@@ -27,7 +27,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   Chained transform stages (`c_crop,w_400,h_400/c_scale,w_200`) arrive
   separated by `/`. Each stage is applied to the result of the one
   before: the pipeline holds the stages in order, separated by
-  `Image.Plug.Pipeline.Ops.Stage`. Within a stage a rotation runs
+  `Image.Plug.Pipeline.Operations.Stage`. Within a stage a rotation runs
   before the resize, as Cloudinary's does. When a stage repeats a
   parameter the last one applies, as on Cloudinary, and the others are
   ignored. All effects are one parameter, `e_`, so `e_sepia,e_blur:400`
@@ -43,7 +43,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   """
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.Number
 
   require Logger
@@ -196,7 +196,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
       iex> alias Image.Plug.Provider.Cloudinary.Options
       iex> {:ok, pipeline} = Options.parse("w_200,c_fill,f_webp,q_80")
-      iex> [resize] = pipeline.ops
+      iex> [resize] = pipeline.operations
       iex> {resize.width, resize.fit}
       {200, :cover}
       iex> pipeline.output.type
@@ -266,7 +266,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp reduce_entries(entries, strict?) do
     entries
     |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
-    |> reduce_stages(%Ops.Format{type: :source, color_profile: :keep}, [], strict?)
+    |> reduce_stages(%Operations.Format{type: :source, color_profile: :keep}, [], strict?)
   end
 
   defp reduce_stages([], output, stages, _strict?) do
@@ -307,7 +307,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # Cloudinary refuses a size with a gravity that its crop mode cannot use. An
   # overlay has no such rule, as its gravity says where it goes.
-  defp check_gravity(%{draw_layer: nil, resize: %Ops.Resize{gravity: gravity}} = acc) do
+  defp check_gravity(%{draw_layer: nil, resize: %Operations.Resize{gravity: gravity}} = acc) do
     cond do
       not sized?(acc) ->
         :ok
@@ -332,7 +332,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # A relative side under 0.01 is a pixel in `c_crop` and `c_scale`, and the
   # other modes refuse it (measured on the live CDN, 2026-12-13).
-  defp check_sides(%{resize: %Ops.Resize{width: width, height: height}} = acc) do
+  defp check_sides(%{resize: %Operations.Resize{width: width, height: height}} = acc) do
     if acc.crop in [nil, "scale", "crop"] or not (zero_side?(width) or zero_side?(height)) do
       :ok
     else
@@ -358,20 +358,24 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # When one side is relative to the image, the other is too: `w_0.5` is
   # half of both, and `w_0.5,h_1` half the width and the full height.
-  defp relate_sides(%{resize: %Ops.Resize{width: nil, height: {:relative, _, _} = side}} = acc) do
+  defp relate_sides(
+         %{resize: %Operations.Resize{width: nil, height: {:relative, _, _} = side}} = acc
+       ) do
     put_in(acc.resize.width, side)
   end
 
-  defp relate_sides(%{resize: %Ops.Resize{width: {:relative, _, _} = side, height: nil}} = acc) do
+  defp relate_sides(
+         %{resize: %Operations.Resize{width: {:relative, _, _} = side, height: nil}} = acc
+       ) do
     put_in(acc.resize.height, side)
   end
 
-  defp relate_sides(%{resize: %Ops.Resize{width: width, height: {:relative, _, _}}} = acc)
+  defp relate_sides(%{resize: %Operations.Resize{width: width, height: {:relative, _, _}}} = acc)
        when is_integer(width) do
     put_in(acc.resize.width, {:relative, width, :down})
   end
 
-  defp relate_sides(%{resize: %Ops.Resize{width: {:relative, _, _}, height: height}} = acc)
+  defp relate_sides(%{resize: %Operations.Resize{width: {:relative, _, _}, height: height}} = acc)
        when is_integer(height) do
     put_in(acc.resize.height, {:relative, height, :down})
   end
@@ -386,14 +390,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp order_rotation(acc) do
     appended =
       Enum.map(acc.appended, fn
-        %Ops.Rotate{} = rotate -> %{rotate | before_resize: true}
-        op -> op
+        %Operations.Rotate{} = rotate -> %{rotate | before_resize: true}
+        operation -> operation
       end)
 
     %{acc | appended: appended}
   end
 
-  # The stages run in order, separated by `Ops.Stage` boundaries.
+  # The stages run in order, separated by `Operations.Stage` boundaries.
   defp build_pipeline(output, stages) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Cloudinary)
@@ -407,10 +411,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         |> order_rotation()
         |> spread_background()
         |> finish_stage(scale)
-        |> stage_ops()
+        |> stage_operations()
       end)
       |> Enum.filter(&match?([_ | _], &1))
-      |> Enum.intersperse([%Ops.Stage{}])
+      |> Enum.intersperse([%Operations.Stage{}])
       |> Enum.concat()
       |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
 
@@ -444,7 +448,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     1
   end
 
-  defp sized?(%{resize: %Ops.Resize{width: width, height: height}}) do
+  defp sized?(%{resize: %Operations.Resize{width: width, height: height}}) do
     not (is_nil(width) and is_nil(height))
   end
 
@@ -455,17 +459,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # The density scales the resize, the corners and the border.
   defp finish_stage(acc, dpr) do
     radius = corner_radius(acc, dpr)
-    appended = Enum.map(acc.appended, &finish_op(&1, acc.resize, radius, dpr))
+    appended = Enum.map(acc.appended, &finish_operation(&1, acc.resize, radius, dpr))
 
     %{acc | appended: appended, resize: scale_resize(round_sides(acc, dpr), dpr)}
   end
 
-  defp finish_op(%Ops.Rounded{} = rounded, _resize, radius, _dpr) do
+  defp finish_operation(%Operations.Rounded{} = rounded, _resize, radius, _dpr) do
     %{rounded | radius: radius}
   end
 
   # A border follows the corners that `r_` rounds.
-  defp finish_op(%Ops.Border{} = border, _resize, radius, dpr) do
+  defp finish_operation(%Operations.Border{} = border, _resize, radius, dpr) do
     %{scale_border(border, dpr) | radius: radius}
   end
 
@@ -473,22 +477,27 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # still transparent at the end of the stage. In a JPEG the first is laid over
   # white, and the second only loses its opacity (measured on the live CDN,
   # 2026-12-12).
-  defp finish_op(%Ops.Background{} = background, %Ops.Resize{background: padding}, _radius, _dpr)
+  defp finish_operation(
+         %Operations.Background{} = background,
+         %Operations.Resize{background: padding},
+         _radius,
+         _dpr
+       )
        when is_binary(padding) do
     background
   end
 
-  defp finish_op(%Ops.Background{} = background, _resize, _radius, _dpr) do
+  defp finish_operation(%Operations.Background{} = background, _resize, _radius, _dpr) do
     %{background | order: :last, jpeg: :drop_opacity}
   end
 
-  defp finish_op(%module{scale: scale} = op, _resize, _radius, dpr)
-       when module in [Ops.Pixelate, Ops.PixelateFaces] do
-    %{op | scale: scale_blocks(scale, dpr)}
+  defp finish_operation(%module{scale: scale} = operation, _resize, _radius, dpr)
+       when module in [Operations.Pixelate, Operations.PixelateFaces] do
+    %{operation | scale: scale_blocks(scale, dpr)}
   end
 
-  defp finish_op(op, _resize, _radius, _dpr) do
-    op
+  defp finish_operation(operation, _resize, _radius, _dpr) do
+    operation
   end
 
   # The density enlarges the blocks with the image, up to
@@ -507,7 +516,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # The two sides of an axis are scaled together, and an odd pixel goes to
   # the left or top.
-  defp scale_border(%Ops.Border{left: width} = border, dpr) do
+  defp scale_border(%Operations.Border{left: width} = border, dpr) do
     both = round(2 * width * dpr)
     far = div(both, 2)
     near = both - far
@@ -516,16 +525,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp corner_radius(acc, dpr) do
-    case find_one(acc.appended, Ops.Rounded) do
-      %Ops.Rounded{radius: radius} when is_integer(radius) -> round(radius * dpr)
-      %Ops.Rounded{radius: :max} -> :max
+    case find_one(acc.appended, Operations.Rounded) do
+      %Operations.Rounded{radius: radius} when is_integer(radius) -> round(radius * dpr)
+      %Operations.Rounded{radius: :max} -> :max
       nil -> nil
     end
   end
 
   # A relative side is rounded down, and to the nearest pixel when `dpr_`
   # scales it, even by 1 (measured on the live CDN, 2026-12-12).
-  defp round_sides(%{resize: %Ops.Resize{} = resize, dpr: given}, dpr)
+  defp round_sides(%{resize: %Operations.Resize{} = resize, dpr: given}, dpr)
        when is_number(given) or dpr != 1 do
     %{resize | width: nearest(resize.width), height: nearest(resize.height)}
   end
@@ -546,7 +555,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     nil
   end
 
-  defp scale_resize(%Ops.Resize{} = resize, dpr) do
+  defp scale_resize(%Operations.Resize{} = resize, dpr) do
     %{resize | dpr: dpr}
   end
 
@@ -559,22 +568,22 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
     %{
       acc
-      | resize: Ops.Resize.put_background(acc.resize, color),
-        appended: Enum.map(acc.appended, &colour_op(&1, color))
+      | resize: Operations.Resize.put_background(acc.resize, color),
+        appended: Enum.map(acc.appended, &colour_operation(&1, color))
     }
   end
 
-  defp colour_op(%Ops.Rotate{} = rotate, color) when is_binary(color) do
+  defp colour_operation(%Operations.Rotate{} = rotate, color) when is_binary(color) do
     %{rotate | opaque_corners: color}
   end
 
   # A translucent border is drawn over `b_`.
-  defp colour_op(%Ops.Border{} = border, color) when is_binary(color) do
+  defp colour_operation(%Operations.Border{} = border, color) when is_binary(color) do
     %{border | color: over(border.color, color)}
   end
 
-  defp colour_op(op, _color) do
-    op
+  defp colour_operation(operation, _color) do
+    operation
   end
 
   # The colour of a translucent `top` in front of `bottom`.
@@ -602,20 +611,20 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp background_color(acc) do
-    case find_one(acc.appended, Ops.Background) do
-      %Ops.Background{color: color} -> color
+    case find_one(acc.appended, Operations.Background) do
+      %Operations.Background{color: color} -> color
       nil -> :transparent
     end
   end
 
   # What `x` and `y` mean depends on the crop mode.
-  defp place_image(%{resize: %Ops.Resize{fit: :extract, gravity: gravity}} = acc)
+  defp place_image(%{resize: %Operations.Resize{fit: :extract, gravity: gravity}} = acc)
        when gravity != :focalpoint do
     place_crop(relative_crop(acc))
   end
 
   defp place_image(acc) do
-    if not is_nil(acc.resize) and Ops.Resize.pad?(acc.resize) do
+    if not is_nil(acc.resize) and Operations.Resize.pad?(acc.resize) do
       place_padding(acc)
     else
       with :ok <- check_coordinate("x", acc.focal_point.x),
@@ -687,7 +696,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, acc}
   end
 
-  defp place_crop(%{resize: %Ops.Resize{gravity: gravity}} = acc)
+  defp place_crop(%{resize: %Operations.Resize{gravity: gravity}} = acc)
        when gravity in [:auto, :face] do
     {:ok, acc}
   end
@@ -701,10 +710,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         {:ok, %{acc | resize: %{resize | gravity: {:crop_offset, x, y}}}}
 
       negative?(x) or negative?(y) ->
-        {:ok, %{acc | resize: %{resize | pad_x: {:start, x}, pad_y: {:start, y}}}}
+        {:ok, %{acc | resize: %{resize | x_position: {:start, x}, y_position: {:start, y}}}}
 
       true ->
-        {:ok, %{acc | resize: Ops.Resize.place_padding(resize, center: :center_up, x: x, y: y)}}
+        {:ok, %{acc | resize: Operations.Resize.place(resize, center: :center_up, x: x, y: y)}}
     end
   end
 
@@ -726,7 +735,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
     with {:ok, x} <- pad_offset("x", x, relative?),
          {:ok, y} <- pad_offset("y", y, relative?) do
-      placed = Ops.Resize.place_padding(resize, center: :center_up, x: x, y: y)
+      placed = Operations.Resize.place(resize, center: :center_up, x: x, y: y)
       {:ok, %{acc | resize: %{placed | gravity: pad_gravity(resize.gravity)}}}
     end
   end
@@ -776,7 +785,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # takes them) or, as an extension, relative to the image (decimals in
   # 0..1). Both must use the same form.
   defp apply_focal_point(
-         %{resize: %Ops.Resize{gravity: :focalpoint} = resize, focal_point: %{x: x, y: y}} = acc
+         %{resize: %Operations.Resize{gravity: :focalpoint} = resize, focal_point: %{x: x, y: y}} =
+           acc
        )
        when not is_nil(x) and not is_nil(y) do
     with {:ok, gravity} <- focal_gravity(x, y) do
@@ -784,7 +794,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  defp apply_focal_point(%{resize: %Ops.Resize{gravity: :focalpoint} = resize} = acc) do
+  defp apply_focal_point(%{resize: %Operations.Resize{gravity: :focalpoint} = resize} = acc) do
     {:ok, %{acc | resize: %{resize | gravity: :center}}}
   end
 
@@ -811,46 +821,46 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
      )}
   end
 
-  defp stage_ops(acc) do
+  defp stage_operations(acc) do
     [
-      find_one(acc.appended, Ops.Orientation),
-      find_one(acc.appended, Ops.Trim),
-      find_one(acc.appended, Ops.Rotate),
-      find_one(acc.appended, Ops.Flip),
+      find_one(acc.appended, Operations.Orientation),
+      find_one(acc.appended, Operations.Trim),
+      find_one(acc.appended, Operations.Rotate),
+      find_one(acc.appended, Operations.Flip),
       acc.resize,
-      find_one(acc.appended, Ops.Background),
-      find_one(acc.appended, Ops.Border),
+      find_one(acc.appended, Operations.Background),
+      find_one(acc.appended, Operations.Border),
       acc.adjust,
-      find_one(acc.appended, Ops.Enhance),
-      find_one(acc.appended, Ops.Colorspace),
-      find_one(acc.appended, Ops.Sepia),
-      find_one(acc.appended, Ops.Tint),
-      find_one(acc.appended, Ops.ReplaceColor),
-      find_one(acc.appended, Ops.Posterize),
-      find_one(acc.appended, Ops.Pixelate),
-      find_one(acc.appended, Ops.PixelateFaces),
-      find_one(acc.appended, Ops.Sharpen),
-      find_one(acc.appended, Ops.Blur),
-      find_one(acc.appended, Ops.Vignette),
-      find_one(acc.appended, Ops.Fade),
-      find_one(acc.appended, Ops.Rounded),
-      find_one(acc.appended, Ops.Opacity),
+      find_one(acc.appended, Operations.Enhance),
+      find_one(acc.appended, Operations.Colorspace),
+      find_one(acc.appended, Operations.Sepia),
+      find_one(acc.appended, Operations.Tint),
+      find_one(acc.appended, Operations.ReplaceColor),
+      find_one(acc.appended, Operations.Posterize),
+      find_one(acc.appended, Operations.Pixelate),
+      find_one(acc.appended, Operations.PixelateFaces),
+      find_one(acc.appended, Operations.Sharpen),
+      find_one(acc.appended, Operations.Blur),
+      find_one(acc.appended, Operations.Vignette),
+      find_one(acc.appended, Operations.Fade),
+      find_one(acc.appended, Operations.Rounded),
+      find_one(acc.appended, Operations.Opacity),
       acc.draw_layer
     ]
     |> Enum.reject(&is_nil/1)
   end
 
   defp find_one(appended, module) do
-    Enum.find(appended, fn op -> op.__struct__ == module end)
+    Enum.find(appended, fn operation -> operation.__struct__ == module end)
   end
 
   # Cloudinary's default crop mode is `c_scale`: both dimensions given
   # stretch to them; one keeps the aspect ratio.
   defp ensure_resize(nil) do
-    %Ops.Resize{fit: :squeeze}
+    %Operations.Resize{fit: :squeeze}
   end
 
-  defp ensure_resize(%Ops.Resize{} = resize), do: resize
+  defp ensure_resize(%Operations.Resize{} = resize), do: resize
 
   # Cloudinary takes whole degrees of either sign. A dot separates rotations
   # made one after another, so `a_22.5` turns by 22 and then 5 degrees.
@@ -869,10 +879,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  defp replace_or_append(appended, %module{} = op) do
+  defp replace_or_append(appended, %module{} = operation) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
-      nil -> appended ++ [op]
-      index -> List.replace_at(appended, index, op)
+      nil -> appended ++ [operation]
+      index -> List.replace_at(appended, index, operation)
     end
   end
 
@@ -944,13 +954,13 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # scaled to add up to one, as ImageMagick's `-sharpen` does (measured on the
   # live CDN, 2026-12-12).
   defp sharpen_by_level(0) do
-    %Ops.Sharpen{method: :unsharp_mask, amount: 0.0}
+    %Operations.Sharpen{method: :unsharp_mask, amount: 0.0}
   end
 
   defp sharpen_by_level(n) do
     sigma = n / 100
     amount = 1 / (1 + 1 / (2 * :math.pi() * sigma * sigma))
-    %Ops.Sharpen{method: :unsharp_mask, sigma: sigma, amount: amount}
+    %Operations.Sharpen{method: :unsharp_mask, sigma: sigma, amount: amount}
   end
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
@@ -1118,7 +1128,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp apply_entry("b", value, acc, _strict?) when is_binary(value) and value != "" do
     with {:ok, color} <- cloudinary_color("b", value) do
-      {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+      {:ok,
+       %{acc | appended: replace_or_append(acc.appended, %Operations.Background{color: color})}}
     end
   end
 
@@ -1134,16 +1145,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # `a_ignore` keeps the pixels as stored instead of turning the image
   # upright from its EXIF orientation, which Cloudinary does by default.
   defp apply_entry("a", "ignore", acc, _strict?) do
-    op = %Ops.Orientation{value: 1}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Orientation{value: 1}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   # Cloudinary rotates clockwise by any angle; the exposed corners are
   # transparent (white in a JPEG).
   defp apply_entry("a", value, acc, _strict?) do
     with {:ok, degrees} <- parse_degrees("a", value) do
-      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(degrees)}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Rotate{angle: Operations.Rotate.normalise_angle(degrees)}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1155,7 +1166,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
         with {:ok, width} <- parse_whole("bo", width_str),
              {:ok, color} <- cloudinary_color("bo", color) do
-          op = %Ops.Border{
+          operation = %Operations.Border{
             color: color,
             top: width,
             right: width,
@@ -1164,7 +1175,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
             order: :last
           }
 
-          {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+          {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
         end
 
       _ ->
@@ -1201,18 +1212,18 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # Cloudinary `r_<n>` — n is the corner radius in pixels.
   # `r_max` produces a fully circular / pill-shaped result.
   defp apply_entry("r", "max", acc, _strict?) do
-    op = %Ops.Rounded{radius: :max}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Rounded{radius: :max}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   defp apply_entry("r", value, acc, _strict?) do
     case parse_whole("r", value) do
       {:ok, 0} ->
-        {:ok, %{acc | appended: Enum.reject(acc.appended, &is_struct(&1, Ops.Rounded))}}
+        {:ok, %{acc | appended: Enum.reject(acc.appended, &is_struct(&1, Operations.Rounded))}}
 
       {:ok, radius} ->
-        op = %Ops.Rounded{radius: radius}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Rounded{radius: radius}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       {:error, _} = error ->
         error
@@ -1228,8 +1239,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         {:ok, acc}
 
       {:ok, percent} when percent < 100 ->
-        op = %Ops.Opacity{factor: percent / 100}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Opacity{factor: percent / 100}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _ ->
         {:error, invalid("o", value)}
@@ -1241,16 +1252,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_entry("cs", value, acc, _strict?) do
     case Map.fetch(@cs_to_target, value) do
       {:ok, target} ->
-        op = %Ops.Colorspace{target: target}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Colorspace{target: target}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error,
          Error.new(
            :unsupported_option,
            "cloudinary `cs_#{value}` not implemented. " <>
-             "Custom-ICC profiles (Adobe RGB, ProPhoto, etc.) need an `Ops.IccTransform{}` " <>
-             "op constructed programmatically with `profile: \"path/to/profile.icc\"` — " <>
+             "Custom-ICC profiles (Adobe RGB, ProPhoto, etc.) need an `Operations.IccTransform{}` " <>
+             "operation constructed programmatically with `profile: \"path/to/profile.icc\"` — " <>
              "the parser does not synthesise these from URL strings.",
            details: %{key: "cs", value: value}
          )}
@@ -1264,8 +1275,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     # against the source resolver.
     case Image.Plug.Source.path("/" <> value) do
       {:ok, source} ->
-        layer = %Ops.Draw.Layer{source: source}
-        {:ok, %{acc | draw_layer: %Ops.Draw{layers: [layer]}}}
+        layer = %Operations.Draw.Layer{source: source}
+        {:ok, %{acc | draw_layer: %Operations.Draw{layers: [layer]}}}
 
       {:error, _} = error ->
         error
@@ -1300,8 +1311,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # the live CDN, a tolerance `t` trims a per-channel difference of up to
   # `t × 2.55`.
   defp apply_effect("trim", value, acc) do
-    with {:ok, op} <- parse_trim(value) do
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    with {:ok, operation} <- parse_trim(value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1311,22 +1322,28 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # 0 and 1 (measured on the live CDN, 2026-12-12).
   defp apply_effect("blur", value, acc) do
     with {:ok, n} <- parse_non_neg_integer("e_blur", value) do
-      op = %Ops.Blur{sigma: cloudinary_blur_sigma(n), mask: :full}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Blur{sigma: cloudinary_blur_sigma(n), mask: :full}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   # Without a level the live CDN sharpens with a different mask, not with the
   # documented default of 100 (measured 2026-12-12).
   defp apply_effect("sharpen", "", acc) do
-    op = %Ops.Sharpen{method: :unsharp_mask, sigma: 1.5, amount: 1.0, threshold: 0.025}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Sharpen{
+      method: :unsharp_mask,
+      sigma: 1.5,
+      amount: 1.0,
+      threshold: 0.025
+    }
+
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   defp apply_effect("sharpen", value, acc) do
     with {:ok, n} <- parse_non_neg_integer("e_sharpen", value) do
-      op = sharpen_by_level(min(n, 2000))
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = sharpen_by_level(min(n, 2000))
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1369,7 +1386,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp apply_effect(grayscale, _, acc) when grayscale in ~w(grayscale greyscale) do
-    {:ok, %{acc | adjust: %Ops.Adjust{method: :luma, saturation: 0.0}}}
+    {:ok, %{acc | adjust: %Operations.Adjust{method: :luma, saturation: 0.0}}}
   end
 
   # Cloudinary `e_replace_color:<to>[:<tolerance>[:<from>]]`. `<from>` is a
@@ -1384,8 +1401,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     with {:ok, threshold} <- replace_threshold(tolerance, from),
          {:ok, to} <- cloudinary_color("e_replace_color", to),
          {:ok, from} <- replaced_color(from) do
-      op = %Ops.ReplaceColor{method: :shift, to: to, from: from, threshold: threshold}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.ReplaceColor{
+        method: :shift,
+        to: to,
+        from: from,
+        threshold: threshold
+      }
+
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1395,8 +1418,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # are ML-driven; we approximate.
   defp apply_effect(name, _value, acc)
        when name in ~w(improve auto_brightness auto_color auto_contrast) do
-    op = %Ops.Enhance{}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Enhance{}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   # `e_vignette[:N]` — N is 0..100, default 20. Cloudinary reads a number
@@ -1406,8 +1429,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_effect("vignette", value, acc) do
     case Number.parse_integer(value) do
       {n, ""} ->
-        op = %Ops.Vignette{strength: (n |> max(0) |> min(100)) / 100}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Vignette{strength: (n |> max(0) |> min(100)) / 100}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _other ->
         {:error, invalid("e_vignette", value)}
@@ -1426,8 +1449,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_effect("sepia", value, acc) do
     case Number.parse_integer(value) do
       {n, ""} ->
-        op = %Ops.Sepia{method: :threshold, strength: n / 100}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Sepia{method: :threshold, strength: n / 100}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _other ->
         {:error, invalid("e_sepia", value)}
@@ -1435,12 +1458,12 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # `e_pixelate[:N]` — N is the block size in pixels. Without a value
-  # the blocks are sized from the image. `finish_op/4` applies the
+  # the blocks are sized from the image. `finish_operation/4` applies the
   # density and the largest block.
   defp apply_effect("pixelate", value, acc) do
     with {:ok, scale} <- block_scale("e_pixelate", value) do
-      op = %Ops.Pixelate{scale: scale}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Pixelate{scale: scale}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1448,11 +1471,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # `e_pixelate`, but only the regions occupied by detected
   # faces are pixelated. Requires the optional `:image_vision`
   # dependency at runtime; without it the interpreter
-  # silently no-ops (returns the source image unchanged).
+  # silently no-operations (returns the source image unchanged).
   defp apply_effect("pixelate_faces", value, acc) do
     with {:ok, scale} <- block_scale("e_pixelate_faces", value) do
-      op = %Ops.PixelateFaces{scale: scale}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.PixelateFaces{scale: scale}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1465,8 +1488,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp apply_effect("cartoonify", value, acc) do
     case parse_int_in_range_value(value, 2..256) do
       {:ok, levels} ->
-        op = %Ops.Posterize{levels: levels}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Posterize{levels: levels}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error, invalid("e_cartoonify", value)}
@@ -1485,8 +1508,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         {:ok, acc}
 
       {:ok, percent} ->
-        op = %Ops.Fade{edges: [:bottom], length: percent / 100}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Fade{edges: [:bottom], length: percent / 100}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error, invalid("e_fade", value)}
@@ -1513,7 +1536,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp adjust_effect(field, level, acc) do
-    {:ok, %{acc | adjust: Map.put(%Ops.Adjust{method: :hsl}, field, 1 + level / 100)}}
+    {:ok, %{acc | adjust: Map.put(%Operations.Adjust{method: :hsl}, field, 1 + level / 100)}}
   end
 
   defp between(level, least, most) do
@@ -1527,20 +1550,20 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # is forwarded verbatim to libvips' colour parser via
   # `Image.flatten/2`.
   defp parse_trim("") do
-    {:ok, %Ops.Trim{mode: :border, threshold: trim_threshold(10)}}
+    {:ok, %Operations.Trim{mode: :border, threshold: trim_threshold(10)}}
   end
 
   defp parse_trim(value) do
     case String.split(value, ":", parts: 2) do
-      [tolerance] -> trim_op(tolerance, nil, value)
-      [tolerance, color] -> trim_op(tolerance, color, value)
+      [tolerance] -> trim_operation(tolerance, nil, value)
+      [tolerance, color] -> trim_operation(tolerance, color, value)
     end
   end
 
-  defp trim_op(tolerance, color, value) do
+  defp trim_operation(tolerance, color, value) do
     with {:ok, percent} <- trim_tolerance(tolerance, value),
          {:ok, rgb} <- trim_color(color, value) do
-      {:ok, %Ops.Trim{mode: :border, threshold: trim_threshold(percent), color: rgb}}
+      {:ok, %Operations.Trim{mode: :border, threshold: trim_threshold(percent), color: rgb}}
     end
   end
 

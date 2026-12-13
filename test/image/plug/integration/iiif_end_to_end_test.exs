@@ -8,7 +8,7 @@ defmodule Image.Plug.Integration.IIIFEndToEndTest do
 
   Complements the parser unit tests in
   `test/image/plug/provider/iiif/` — those check that the URL
-  segments map to the right IR ops; these check that the IR ops
+  segments map to the right IR operations; these check that the IR operations
   actually produce the right pixels at HTTP-response time.
   """
 

@@ -20,7 +20,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
   """
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.Number
 
   @doc """
@@ -46,8 +46,8 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
       iex> alias Image.Plug.Provider.IIIF.Options
       iex> {:ok, pipeline} = Options.parse({"full", "200,", "90", "default.png"})
-      iex> Enum.map(pipeline.ops, & &1.__struct__)
-      [Image.Plug.Pipeline.Ops.Resize, Image.Plug.Pipeline.Ops.Rotate]
+      iex> Enum.map(pipeline.operations, & &1.__struct__)
+      [Image.Plug.Pipeline.Operations.Resize, Image.Plug.Pipeline.Operations.Rotate]
       iex> pipeline.output.type
       :png
 
@@ -57,23 +57,26 @@ defmodule Image.Plug.Provider.IIIF.Options do
   def parse({region, size, rotation, quality_dot_format}, parser_options \\ [])
       when is_binary(region) and is_binary(size) and is_binary(rotation) and
              is_binary(quality_dot_format) and is_list(parser_options) do
-    with {:ok, region_op} <- parse_region(region),
-         {:ok, resize_op} <- parse_size(size),
-         {:ok, rotation_ops} <- parse_rotation(rotation),
+    with {:ok, region_operation} <- parse_region(region),
+         {:ok, resize_operation} <- parse_size(size),
+         {:ok, rotation_operations} <- parse_rotation(rotation),
          {:ok, quality, format} <- parse_quality_dot_format(quality_dot_format) do
-      ops =
-        [region_op, resize_op | rotation_ops ++ quality_to_ops(quality)]
+      operations =
+        [
+          region_operation,
+          resize_operation | rotation_operations ++ quality_to_operations(quality)
+        ]
         |> Enum.reject(&is_nil/1)
 
       output = format_to_output(format)
 
-      {:ok, %Pipeline{ops: ops, output: output}}
+      {:ok, %Pipeline{operations: operations, output: output}}
     end
   end
 
   # ── region ──────────────────────────────────────────────────────
   #
-  # `full` — full image (no Crop op).
+  # `full` — full image (no Crop operation).
   # `square` — largest centred square. Cannot be resolved without
   #            knowing the source dimensions, so we encode it as a
   #            percentage Crop centred on the image. The interpreter
@@ -94,13 +97,13 @@ defmodule Image.Plug.Provider.IIIF.Options do
     # Pragmatic choice: emit `pct:0,0,100,100` (whole image) and
     # document the gap. Most IIIF clients prefer explicit pixel
     # squares from info.json anyway.
-    {:ok, %Ops.Crop{x: 0, y: 0, width: 100, height: 100, units: :percent}}
+    {:ok, %Operations.Crop{x: 0, y: 0, width: 100, height: 100, units: :percent}}
   end
 
   defp parse_region("pct:" <> rest) do
     case parse_four_numbers(rest) do
       {:ok, [x, y, w, h]} when w > 0 and h > 0 ->
-        {:ok, %Ops.Crop{x: x, y: y, width: w, height: h, units: :percent}}
+        {:ok, %Operations.Crop{x: x, y: y, width: w, height: h, units: :percent}}
 
       _ ->
         {:error, invalid_region("pct:" <> rest)}
@@ -111,7 +114,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
     case parse_four_numbers(other) do
       {:ok, [x, y, w, h]} when w > 0 and h > 0 ->
         {:ok,
-         %Ops.Crop{
+         %Operations.Crop{
            x: trunc(x),
            y: trunc(y),
            width: trunc(w),
@@ -137,8 +140,8 @@ defmodule Image.Plug.Provider.IIIF.Options do
   # The leading `^` permits upscaling — `Resize.upscale?: true`.
   # Without it, `upscale?: false`.
 
-  defp parse_size("max"), do: {:ok, %Ops.Resize{upscale?: false}}
-  defp parse_size("^max"), do: {:ok, %Ops.Resize{upscale?: true}}
+  defp parse_size("max"), do: {:ok, %Operations.Resize{upscale?: false}}
+  defp parse_size("^max"), do: {:ok, %Operations.Resize{upscale?: true}}
   defp parse_size("^" <> rest), do: parse_size_body(rest, true)
   defp parse_size(other), do: parse_size_body(other, false)
 
@@ -147,7 +150,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
       # Without `^`, n must not be greater than 100 (IIIF Image API
       # 3.0 §4.2).
       {:ok, pct} when pct > 0 and (upscale? or pct <= 100) ->
-        {:ok, %Ops.Resize{size_pct: pct, upscale?: upscale?}}
+        {:ok, %Operations.Resize{size_pct: pct, upscale?: upscale?}}
 
       _ ->
         {:error, invalid_size("pct:" <> n)}
@@ -156,7 +159,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
 
   defp parse_size_body("!" <> rest, upscale?) do
     with {:ok, w, h} <- parse_two_dims(rest, "!" <> rest) do
-      {:ok, %Ops.Resize{width: w, height: h, fit: :contain, upscale?: upscale?}}
+      {:ok, %Operations.Resize{width: w, height: h, fit: :contain, upscale?: upscale?}}
     end
   end
 
@@ -164,17 +167,17 @@ defmodule Image.Plug.Provider.IIIF.Options do
     case String.split(body, ",", parts: 2) do
       ["", h_str] ->
         with {:ok, h} <- parse_dim(h_str, body) do
-          {:ok, %Ops.Resize{height: h, upscale?: upscale?}}
+          {:ok, %Operations.Resize{height: h, upscale?: upscale?}}
         end
 
       [w_str, ""] ->
         with {:ok, w} <- parse_dim(w_str, body) do
-          {:ok, %Ops.Resize{width: w, upscale?: upscale?}}
+          {:ok, %Operations.Resize{width: w, upscale?: upscale?}}
         end
 
       [_w_str, _h_str] ->
         with {:ok, w, h} <- parse_two_dims(body, body) do
-          {:ok, %Ops.Resize{width: w, height: h, fit: :squeeze, upscale?: upscale?}}
+          {:ok, %Operations.Resize{width: w, height: h, fit: :squeeze, upscale?: upscale?}}
         end
 
       _ ->
@@ -228,11 +231,11 @@ defmodule Image.Plug.Provider.IIIF.Options do
   end
 
   defp mirrored([]) do
-    [%Ops.Flip{direction: :horizontal}]
+    [%Operations.Flip{direction: :horizontal}]
   end
 
-  defp mirrored([%Ops.Rotate{angle: angle}]) do
-    [%Ops.Rotate{angle: 360 - angle}, %Ops.Flip{direction: :horizontal}]
+  defp mirrored([%Operations.Rotate{angle: angle}]) do
+    [%Operations.Rotate{angle: 360 - angle}, %Operations.Flip{direction: :horizontal}]
   end
 
   defp parse_angle("0") do
@@ -246,7 +249,7 @@ defmodule Image.Plug.Provider.IIIF.Options do
   defp parse_angle(s) do
     case Number.parse_float(s) do
       {n, ""} when n >= 0 and n <= 360 ->
-        {:ok, [%Ops.Rotate{angle: rotation_value(n)}]}
+        {:ok, [%Operations.Rotate{angle: rotation_value(n)}]}
 
       _ ->
         {:error,
@@ -285,20 +288,20 @@ defmodule Image.Plug.Provider.IIIF.Options do
     end
   end
 
-  defp quality_to_ops("default"), do: []
-  defp quality_to_ops("color"), do: []
-  defp quality_to_ops("gray"), do: [%Ops.Adjust{saturation: 0.0}]
-  defp quality_to_ops("bitonal"), do: [%Ops.Posterize{levels: 2}]
+  defp quality_to_operations("default"), do: []
+  defp quality_to_operations("color"), do: []
+  defp quality_to_operations("gray"), do: [%Operations.Adjust{saturation: 0.0}]
+  defp quality_to_operations("bitonal"), do: [%Operations.Posterize{levels: 2}]
 
-  defp format_to_output("jpg"), do: %Ops.Format{type: :jpeg}
-  defp format_to_output("jpeg"), do: %Ops.Format{type: :jpeg}
-  defp format_to_output("png"), do: %Ops.Format{type: :png}
-  defp format_to_output("gif"), do: %Ops.Format{type: :gif}
-  defp format_to_output("webp"), do: %Ops.Format{type: :webp}
-  defp format_to_output("tif"), do: %Ops.Format{type: :tiff}
-  defp format_to_output("tiff"), do: %Ops.Format{type: :tiff}
-  defp format_to_output("jp2"), do: %Ops.Format{type: :jp2}
-  defp format_to_output("pdf"), do: %Ops.Format{type: :pdf}
+  defp format_to_output("jpg"), do: %Operations.Format{type: :jpeg}
+  defp format_to_output("jpeg"), do: %Operations.Format{type: :jpeg}
+  defp format_to_output("png"), do: %Operations.Format{type: :png}
+  defp format_to_output("gif"), do: %Operations.Format{type: :gif}
+  defp format_to_output("webp"), do: %Operations.Format{type: :webp}
+  defp format_to_output("tif"), do: %Operations.Format{type: :tiff}
+  defp format_to_output("tiff"), do: %Operations.Format{type: :tiff}
+  defp format_to_output("jp2"), do: %Operations.Format{type: :jp2}
+  defp format_to_output("pdf"), do: %Operations.Format{type: :pdf}
 
   defp parse_four_numbers(s) do
     parts = String.split(s, ",")

@@ -66,7 +66,7 @@ defmodule Image.Plug.Provider.IIIF do
   ships in `guides/iiif_conformance.md`. Notable deliberate gaps:
 
   * The `square` region form parses to a centred square crop using
-    `Image.Plug.Pipeline.Ops.Crop` with computed pixel coordinates.
+    `Image.Plug.Pipeline.Operations.Crop` with computed pixel coordinates.
     Servers serve images from their own `info.json`; since this
     provider ships its own info doc, the computation is
     self-consistent.

@@ -1,6 +1,6 @@
 defmodule Image.Plug.Pipeline.EncodedAdjust do
   @moduledoc """
-  Applies an `Image.Plug.Pipeline.Ops.Adjust` whose `:method` is
+  Applies an `Image.Plug.Pipeline.Operations.Adjust` whose `:method` is
   `:encoded`, the way Cloudflare does.
 
   The gamma, the brightness and the contrast are sums on the pixel values
@@ -31,7 +31,7 @@ defmodule Image.Plug.Pipeline.EncodedAdjust do
 
   """
 
-  alias Image.Plug.Pipeline.{Okhsl, Ops}
+  alias Image.Plug.Pipeline.{Okhsl, Operations}
   alias Vix.Vips.Image, as: Vimage
   alias Vix.Vips.Operation
 
@@ -80,7 +80,7 @@ defmodule Image.Plug.Pipeline.EncodedAdjust do
 
   * `image` is a `t:Vix.Vips.Image.t/0`.
 
-  * `adjust` is an `Image.Plug.Pipeline.Ops.Adjust`. A field of `1.0`
+  * `adjust` is an `Image.Plug.Pipeline.Operations.Adjust`. A field of `1.0`
     changes nothing.
 
   ### Returns
@@ -92,14 +92,14 @@ defmodule Image.Plug.Pipeline.EncodedAdjust do
   ### Example
 
       iex> image = Image.new!(1, 1, color: [40, 100, 200])
-      iex> adjust = %Image.Plug.Pipeline.Ops.Adjust{method: :encoded, brightness: 1.1, contrast: 0.5}
+      iex> adjust = %Image.Plug.Pipeline.Operations.Adjust{method: :encoded, brightness: 1.1, contrast: 0.5}
       iex> {:ok, adjusted} = Image.Plug.Pipeline.EncodedAdjust.apply(image, adjust)
       iex> Image.get_pixel(adjusted, 0, 0)
       {:ok, [86, 119, 174]}
 
   """
-  @spec apply(Vimage.t(), Ops.Adjust.t()) :: {:ok, Vimage.t()} | {:error, term()}
-  def apply(%Vimage{} = image, %Ops.Adjust{} = adjust) do
+  @spec apply(Vimage.t(), Operations.Adjust.t()) :: {:ok, Vimage.t()} | {:error, term()}
+  def apply(%Vimage{} = image, %Operations.Adjust{} = adjust) do
     Image.without_alpha_band(image, fn colour ->
       Image.with_colorspace(colour, :srgb, &adjust_bands(&1, adjust))
     end)

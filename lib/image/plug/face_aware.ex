@@ -29,7 +29,7 @@ defmodule Image.Plug.FaceAware do
 
   """
 
-  alias Image.Plug.Pipeline.Ops.Pixelate
+  alias Image.Plug.Pipeline.Operations.Pixelate
   alias Vix.Vips.Image, as: Vimage
 
   # `Image.FaceDetection` lives in the optional `:image_vision`
@@ -132,7 +132,7 @@ defmodule Image.Plug.FaceAware do
 
   * `image` is any `t:Vix.Vips.Image.t/0`.
 
-  * `scale` is a `t:Image.Plug.Pipeline.Ops.Pixelate.scale/0`: the
+  * `scale` is a `t:Image.Plug.Pipeline.Operations.Pixelate.scale/0`: the
     scale factor of `Image.pixelate/2` (smaller = chunkier blocks), or
     `{:auto, ratio}` to size the blocks of each face from its own box.
 

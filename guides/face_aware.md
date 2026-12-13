@@ -12,9 +12,9 @@ The integration point is `Image.Plug.FaceAware`. It calls into `Image.FaceDetect
 
 Two operations in the IR consume face detections:
 
-* `Ops.Resize{gravity: :face, face_zoom: float}` — pre-crops the image to the most prominent detected face plus padding (derived from `face_zoom`) before the regular thumbnail resize pass. The thumbnail then sees a face-centred region and produces a face-centred result. With `:image_vision` absent or with no detected face, the existing `:attention` saliency crop takes over.
+* `Operations.Resize{gravity: :face, face_zoom: float}` — pre-crops the image to the most prominent detected face plus padding (derived from `face_zoom`) before the regular thumbnail resize pass. The thumbnail then sees a face-centred region and produces a face-centred result. With `:image_vision` absent or with no detected face, the existing `:attention` saliency crop takes over.
 
-* `Ops.PixelateFaces{scale: float}` — detects every face above the confidence threshold and pixelates each region in place, leaving the rest of the image untouched. With `:image_vision` absent, the op is a no-op (the original image is returned unchanged).
+* `Operations.PixelateFaces{scale: float}` — detects every face above the confidence threshold and pixelates each region in place, leaving the rest of the image untouched. With `:image_vision` absent, the operation is a no-operation (the original image is returned unchanged).
 
 ## URL grammar across the four providers
 
@@ -80,7 +80,7 @@ end
 
 Ortex builds its NIF from Rust source, so the build machine needs a Rust toolchain.
 
-That's it — no further configuration is required. `Image.Plug.FaceAware.available?/0` flips to `true` on next boot and the interpreter starts honouring `gravity: :face` and `Ops.PixelateFaces`. To verify end-to-end, point a Cloudflare URL at a known face image:
+That's it — no further configuration is required. `Image.Plug.FaceAware.available?/0` flips to `true` on next boot and the interpreter starts honouring `gravity: :face` and `Operations.PixelateFaces`. To verify end-to-end, point a Cloudflare URL at a known face image:
 
 ```http
 GET /cdn-cgi/image/width=300,height=300,fit=cover,gravity=face,face-zoom=0.6/portrait.jpg

@@ -62,7 +62,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   """
 
   alias Image.Plug.{Capabilities, Error}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   # The most pixels a side that each format's writer takes, found by trying
   # with libvips 8.18. libjpeg stops short of the 65535 its format allows.
@@ -84,13 +84,13 @@ defmodule Image.Plug.Pipeline.Encoder do
   @type extra_headers :: [{String.t(), String.t()}]
 
   @doc """
-  Encodes the working image according to the pipeline's `Ops.Format`.
+  Encodes the working image according to the pipeline's `Operations.Format`.
 
   ### Arguments
 
   * `image` is the transformed `Vix.Vips.Image`.
 
-  * `format` is the pipeline's `Image.Plug.Pipeline.Ops.Format`
+  * `format` is the pipeline's `Image.Plug.Pipeline.Operations.Format`
     struct. The encoder reads `:type`, `:quality`, and `:metadata`.
 
   * `encode_options` is a keyword list of options.
@@ -125,7 +125,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   ### Example
 
       iex> image = Image.new!(8, 8, color: :red)
-      iex> format = %Image.Plug.Pipeline.Ops.Format{type: :png}
+      iex> format = %Image.Plug.Pipeline.Operations.Format{type: :png}
       iex> {:ok, {:bytes, bytes}, content_type} =
       ...>   Image.Plug.Pipeline.Encoder.encode(image, format, buffer: :bytes)
       iex> content_type
@@ -134,7 +134,7 @@ defmodule Image.Plug.Pipeline.Encoder do
       "PNG"
 
   """
-  @spec encode(Vix.Vips.Image.t(), Ops.Format.t(), keyword()) ::
+  @spec encode(Vix.Vips.Image.t(), Operations.Format.t(), keyword()) ::
           {:ok, body(), String.t()}
           | {:ok, body(), String.t(), extra_headers()}
           | {:error, Error.t()}
@@ -142,7 +142,7 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # ---------- :auto and :source ----------
 
-  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :auto} = format, encode_options) do
+  def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: :auto} = format, encode_options) do
     accept = Keyword.get(encode_options, :accept)
     source_content_type = Keyword.get(encode_options, :source_content_type)
     chosen = auto_format(accept, source_content_type)
@@ -154,14 +154,18 @@ defmodule Image.Plug.Pipeline.Encoder do
     |> tag_fallback(chosen, type)
   end
 
-  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :source} = format, encode_options) do
+  def encode(
+        %Vix.Vips.Image{} = image,
+        %Operations.Format{type: :source} = format,
+        encode_options
+      ) do
     type = source_format(Keyword.get(encode_options, :source_content_type))
     encode(image, %{format | type: type}, encode_options)
   end
 
   # ---------- :avif (with soft fallback) ----------
 
-  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :avif} = format, encode_options) do
+  def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: :avif} = format, encode_options) do
     if Capabilities.avif_write?() do
       do_encode_raster(image, format, encode_options)
     else
@@ -179,14 +183,14 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # ---------- raster formats ----------
 
-  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: type} = format, encode_options)
+  def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: type} = format, encode_options)
       when type in [:jpeg, :baseline_jpeg, :png, :webp, :gif, :tiff, :jp2, :pdf] do
     do_encode_raster(image, format, encode_options)
   end
 
   # ---------- json ----------
 
-  def encode(%Vix.Vips.Image{} = image, %Ops.Format{type: :json}, _encode_options) do
+  def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: :json}, _encode_options) do
     body = %{
       "width" => Image.width(image),
       "height" => Image.height(image),
@@ -198,7 +202,7 @@ defmodule Image.Plug.Pipeline.Encoder do
     {:ok, {:bytes, iodata}, "application/json"}
   end
 
-  def encode(_image, %Ops.Format{type: type}, _encode_options) do
+  def encode(_image, %Operations.Format{type: type}, _encode_options) do
     {:error,
      Error.new(:unsupported_output_format, "encoder does not support this format",
        details: %{requested: type}
@@ -347,7 +351,7 @@ defmodule Image.Plug.Pipeline.Encoder do
     result
   end
 
-  defp do_encode_raster(image, %Ops.Format{} = format, encode_options) do
+  defp do_encode_raster(image, %Operations.Format{} = format, encode_options) do
     buffer = Keyword.get(encode_options, :buffer, :stream)
     {suffix, content_type, write_options} = format_settings(format)
 
@@ -423,7 +427,7 @@ defmodule Image.Plug.Pipeline.Encoder do
     end
   end
 
-  defp format_settings(%Ops.Format{type: :jpeg} = f) do
+  defp format_settings(%Operations.Format{type: :jpeg} = f) do
     {".jpg", "image/jpeg",
      [quality: f.quality]
      |> append_progressive(f.progressive)
@@ -431,14 +435,14 @@ defmodule Image.Plug.Pipeline.Encoder do
      |> append_strip_metadata(f.metadata)}
   end
 
-  defp format_settings(%Ops.Format{type: :baseline_jpeg} = f) do
+  defp format_settings(%Operations.Format{type: :baseline_jpeg} = f) do
     {".jpg", "image/jpeg",
      [quality: f.quality, progressive: false]
      |> append_chroma_subsampling(f.chroma_subsampling)
      |> append_strip_metadata(f.metadata)}
   end
 
-  defp format_settings(%Ops.Format{type: :png} = f) do
+  defp format_settings(%Operations.Format{type: :png} = f) do
     {".png", "image/png",
      []
      |> append_progressive(f.progressive)
@@ -446,14 +450,14 @@ defmodule Image.Plug.Pipeline.Encoder do
      |> append_strip_metadata(f.metadata)}
   end
 
-  defp format_settings(%Ops.Format{type: :webp} = f) do
+  defp format_settings(%Operations.Format{type: :webp} = f) do
     {".webp", "image/webp",
      [quality: f.quality]
      |> append_lossy(f.lossy)
      |> append_strip_metadata(f.metadata)}
   end
 
-  defp format_settings(%Ops.Format{type: :avif} = f) do
+  defp format_settings(%Operations.Format{type: :avif} = f) do
     {".avif", "image/avif",
      [quality: f.quality]
      |> append_lossy(f.lossy)
@@ -464,7 +468,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   # GIF — single-frame export. libvips' GIF writer ignores `quality`
   # (GIF is palette-based, not DCT/quality-based) so it's not
   # forwarded.
-  defp format_settings(%Ops.Format{type: :gif} = f) do
+  defp format_settings(%Operations.Format{type: :gif} = f) do
     {".gif", "image/gif", append_strip_metadata([], f.metadata)}
   end
 
@@ -472,7 +476,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   # TIFF writer accepts a `:compression` option (`:lzw`, `:deflate`,
   # `:jpeg`, `:none`); default is LZW which gives a good size/CPU
   # trade-off for non-photo content.
-  defp format_settings(%Ops.Format{type: :tiff} = f) do
+  defp format_settings(%Operations.Format{type: :tiff} = f) do
     {".tif", "image/tiff",
      [compression: tiff_compression(f.compression), quality: f.quality]
      |> append_strip_metadata(f.metadata)}
@@ -481,7 +485,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   # JPEG 2000 — required by IIIF Compliance Level 2. Available
   # only when libvips was built with `libopenjp2` (true on most
   # modern bookworm builds; check via `Image.Plug.Capabilities`).
-  defp format_settings(%Ops.Format{type: :jp2} = f) do
+  defp format_settings(%Operations.Format{type: :jp2} = f) do
     {".jp2", "image/jp2",
      [quality: f.quality]
      |> append_strip_metadata(f.metadata)}
@@ -490,7 +494,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   # PDF — single-page export. Useful for IIIF document servers; not
   # appropriate for general image CDNs. libvips uses Cairo to write
   # PDF, available on most Linux builds.
-  defp format_settings(%Ops.Format{type: :pdf} = f) do
+  defp format_settings(%Operations.Format{type: :pdf} = f) do
     {".pdf", "application/pdf", append_strip_metadata([], f.metadata)}
   end
 

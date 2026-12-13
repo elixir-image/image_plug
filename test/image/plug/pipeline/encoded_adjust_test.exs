@@ -2,7 +2,7 @@ defmodule Image.Plug.Pipeline.EncodedAdjustTest do
   use ExUnit.Case, async: true
 
   alias Image.Plug.Pipeline.EncodedAdjust
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   doctest EncodedAdjust
 
@@ -31,7 +31,7 @@ defmodule Image.Plug.Pipeline.EncodedAdjustTest do
   end
 
   defp adjust(image, strengths) do
-    EncodedAdjust.apply(image, struct!(%Ops.Adjust{method: :encoded}, strengths))
+    EncodedAdjust.apply(image, struct!(%Operations.Adjust{method: :encoded}, strengths))
   end
 
   defp assert_close(actual, expected, tolerance) do

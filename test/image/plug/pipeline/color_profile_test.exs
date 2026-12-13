@@ -3,7 +3,7 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
 
   alias Image.ICCProfile
   alias Image.Plug.Pipeline
-  alias Image.Plug.Pipeline.{ColorProfile, Interpreter, Ops}
+  alias Image.Plug.Pipeline.{ColorProfile, Interpreter, Operations}
   alias Vix.Vips.Image, as: Vimage
   alias Vix.Vips.Operation
 
@@ -46,8 +46,13 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
   describe "e_grayscale of Cloudinary" do
     # As the live CDN does: the grey of the stored values, without a profile.
     test "takes the stored values and drops the profile" do
-      op = %Ops.Adjust{method: :luma, saturation: 0.0}
-      pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: :keep}}
+      operation = %Operations.Adjust{method: :luma, saturation: 0.0}
+
+      pipeline = %Pipeline{
+        operations: [operation],
+        output: %Operations.Format{color_profile: :keep}
+      }
+
       assert {:ok, grey} = Interpreter.execute(pipeline, wide(@red))
 
       refute ICCProfile.required?(grey)
@@ -119,61 +124,61 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
   end
 
   describe "a pipeline that keeps the profile" do
-    @ops [
-      %Ops.Resize{width: 10},
-      %Ops.Resize{width: 12, height: 10, fit: :pad, background: "#ff0000"},
-      %Ops.Resize{width: 12, height: 10, fit: :cover},
-      %Ops.Crop{x: 0, y: 0, width: 10, height: 10},
-      %Ops.Rotate{angle: 90},
-      %Ops.Rotate{angle: 7},
-      %Ops.Flip{direction: :both},
-      %Ops.Trim{mode: :explicit, top: 1, right: 1, bottom: 1, left: 1},
-      %Ops.Background{color: "#00ff00"},
-      %Ops.Border{color: "#ff0000", top: 1, right: 1, bottom: 1, left: 1},
-      %Ops.Adjust{brightness: 1.1, contrast: 1.1, gamma: 1.1, saturation: 1.1},
-      %Ops.Adjust{method: :encoded, brightness: 1.1, saturation: 1.5},
-      %Ops.Adjust{method: :display_p3, brightness: 1.1, saturation: 1.5},
-      %Ops.Adjust{method: :hsl, brightness: 1.1, contrast: 1.5},
-      %Ops.Sharpen{sigma: 1.0},
-      %Ops.Sharpen{method: :unsharp_mask, sigma: 1.0, amount: 1.0, light: :linear},
-      %Ops.Blur{sigma: 1.0},
-      %Ops.Blur{sigma: 1.0, light: :linear, edges: :mirror, mask: :full},
-      %Ops.Enhance{},
-      %Ops.Equalize{},
-      %Ops.Sepia{strength: 0.5},
-      %Ops.Tint{color: [200, 50, 20]},
-      %Ops.Sepia{method: :threshold, strength: 0.8},
-      %Ops.Sepia{method: :display_p3, strength: 0.5},
-      %Ops.Tint{method: :display_p3, color: [200, 50, 20], strength: 0.5},
-      %Ops.Adjust{
+    @operations [
+      %Operations.Resize{width: 10},
+      %Operations.Resize{width: 12, height: 10, fit: :pad, background: "#ff0000"},
+      %Operations.Resize{width: 12, height: 10, fit: :cover},
+      %Operations.Crop{x: 0, y: 0, width: 10, height: 10},
+      %Operations.Rotate{angle: 90},
+      %Operations.Rotate{angle: 7},
+      %Operations.Flip{direction: :both},
+      %Operations.Trim{mode: :explicit, top: 1, right: 1, bottom: 1, left: 1},
+      %Operations.Background{color: "#00ff00"},
+      %Operations.Border{color: "#ff0000", top: 1, right: 1, bottom: 1, left: 1},
+      %Operations.Adjust{brightness: 1.1, contrast: 1.1, gamma: 1.1, saturation: 1.1},
+      %Operations.Adjust{method: :encoded, brightness: 1.1, saturation: 1.5},
+      %Operations.Adjust{method: :display_p3, brightness: 1.1, saturation: 1.5},
+      %Operations.Adjust{method: :hsl, brightness: 1.1, contrast: 1.5},
+      %Operations.Sharpen{sigma: 1.0},
+      %Operations.Sharpen{method: :unsharp_mask, sigma: 1.0, amount: 1.0, light: :linear},
+      %Operations.Blur{sigma: 1.0},
+      %Operations.Blur{sigma: 1.0, light: :linear, edges: :mirror, mask: :full},
+      %Operations.Enhance{},
+      %Operations.Equalize{},
+      %Operations.Sepia{strength: 0.5},
+      %Operations.Tint{color: [200, 50, 20]},
+      %Operations.Sepia{method: :threshold, strength: 0.8},
+      %Operations.Sepia{method: :display_p3, strength: 0.5},
+      %Operations.Tint{method: :display_p3, color: [200, 50, 20], strength: 0.5},
+      %Operations.Adjust{
         method: :display_p3,
         contrast: 1.2,
-        tint: %Ops.Tint{method: :display_p3, color: [200, 50, 20]},
-        sepia: %Ops.Sepia{method: :display_p3, strength: 0.5}
+        tint: %Operations.Tint{method: :display_p3, color: [200, 50, 20]},
+        sepia: %Operations.Sepia{method: :display_p3, strength: 0.5}
       },
-      %Ops.ReplaceColor{to: "#00ff00", from: :auto},
-      %Ops.Posterize{levels: 5},
-      %Ops.Pixelate{scale: 0.2},
-      %Ops.Vignette{strength: 0.5},
-      %Ops.Fade{edges: [:top], length: 0.1},
-      %Ops.Rounded{radius: 3},
-      %Ops.DropShadow{sigma: 1.0, dx: 0, dy: 1},
-      %Ops.Opacity{factor: 0.5},
-      %Ops.Draw{layers: [%Ops.Draw.Layer{source: :layer, width: 5}]}
+      %Operations.ReplaceColor{to: "#00ff00", from: :auto},
+      %Operations.Posterize{levels: 5},
+      %Operations.Pixelate{scale: 0.2},
+      %Operations.Vignette{strength: 0.5},
+      %Operations.Fade{edges: [:top], length: 0.1},
+      %Operations.Rounded{radius: 3},
+      %Operations.DropShadow{sigma: 1.0, dx: 0, dy: 1},
+      %Operations.Opacity{factor: 0.5},
+      %Operations.Draw{layers: [%Operations.Draw.Layer{source: :layer, width: 5}]}
     ]
 
-    test "keeps it through every op" do
+    test "keeps it through every operation" do
       resolve = fn :layer -> {:ok, Image.new!(5, 5, color: @red)} end
 
-      for image <- [wide(@red), wide(@red ++ [200])], op <- @ops do
-        pipeline = Pipeline.new(output: %Ops.Format{color_profile: :keep})
+      for image <- [wide(@red), wide(@red ++ [200])], operation <- @operations do
+        pipeline = Pipeline.new(output: %Operations.Format{color_profile: :keep})
 
         assert {:ok, result} =
                  pipeline
-                 |> Pipeline.append(op)
+                 |> Pipeline.append(operation)
                  |> Interpreter.execute(image, resolve_layer_source: resolve)
 
-        assert field(result) == field(image), inspect(op)
+        assert field(result) == field(image), inspect(operation)
       end
     end
 
@@ -181,29 +186,37 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
     test "writes a colour of the URL as it is" do
       border = %{top: 2, right: 2, bottom: 2, left: 2}
 
-      for {op, {x, y}} <- [
-            {struct!(%Ops.Border{color: "#c83214"}, border), {0, 0}},
-            {struct!(%Ops.Border{color: "#c83214", order: :last}, border), {0, 0}},
-            {%Ops.Resize{width: 40, height: 20, fit: :pad, background: "#c83214"}, {0, 0}},
-            {%Ops.ReplaceColor{from: "#ffffff", to: "#c83214"}, {5, 5}}
+      for {operation, {x, y}} <- [
+            {struct!(%Operations.Border{color: "#c83214"}, border), {0, 0}},
+            {struct!(%Operations.Border{color: "#c83214", order: :last}, border), {0, 0}},
+            {%Operations.Resize{width: 40, height: 20, fit: :pad, background: "#c83214"}, {0, 0}},
+            {%Operations.ReplaceColor{from: "#ffffff", to: "#c83214"}, {5, 5}}
           ] do
-        pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: :keep}}
+        pipeline = %Pipeline{
+          operations: [operation],
+          output: %Operations.Format{color_profile: :keep}
+        }
+
         assert {:ok, result} = Interpreter.execute(pipeline, wide(:white))
-        assert @red == Enum.take(Image.get_pixel!(result, x, y), 3), inspect(op)
+        assert @red == Enum.take(Image.get_pixel!(result, x, y), 3), inspect(operation)
       end
 
       pipeline = %Pipeline{
-        ops: [%Ops.Background{color: "#c83214"}],
-        output: %Ops.Format{color_profile: :keep}
+        operations: [%Operations.Background{color: "#c83214"}],
+        output: %Operations.Format{color_profile: :keep}
       }
 
       assert {:ok, result} = Interpreter.execute(pipeline, wide([255, 255, 255, 0]))
       assert @red == Enum.take(Image.get_pixel!(result, 5, 5), 3)
     end
 
-    # Runs `op` and returns the values of the result, as bytes.
-    defp values(op, image, mode, layer \\ nil) do
-      pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: mode}}
+    # Runs `operation` and returns the values of the result, as bytes.
+    defp values(operation, image, mode, layer \\ nil) do
+      pipeline = %Pipeline{
+        operations: [operation],
+        output: %Operations.Format{color_profile: mode}
+      }
+
       options = [resolve_layer_source: fn :layer -> {:ok, layer} end]
 
       assert {:ok, result} = Interpreter.execute(pipeline, image, options)
@@ -211,27 +224,35 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
       {Image.shape(result), binary}
     end
 
-    defp color_ops do
+    defp color_operations do
       for color <- ["#c83214", "#c8321480"],
-          op <- [
-            %Ops.Background{color: color},
-            %Ops.Background{color: color, jpeg: :drop_opacity},
-            %Ops.Border{color: color, top: 2, right: 2, bottom: 2, left: 2},
-            %Ops.Border{color: color, top: 2, right: 2, bottom: 2, left: 2, placement: :inside},
-            %Ops.Border{color: color, top: 2, right: 2, bottom: 2, left: 2, radius: 6},
-            %Ops.Resize{width: 40, height: 20, fit: :pad, background: color},
-            %Ops.Rotate{angle: 20, opaque_corners: color},
-            %Ops.ReplaceColor{from: "#b83f24", to: color},
-            %Ops.Tint{color: @red},
-            %Ops.DropShadow{color: @red, sigma: 1.0, dx: 1, dy: 1}
+          operation <- [
+            %Operations.Background{color: color},
+            %Operations.Background{color: color, jpeg: :drop_opacity},
+            %Operations.Border{color: color, top: 2, right: 2, bottom: 2, left: 2},
+            %Operations.Border{
+              color: color,
+              top: 2,
+              right: 2,
+              bottom: 2,
+              left: 2,
+              placement: :inside
+            },
+            %Operations.Border{color: color, top: 2, right: 2, bottom: 2, left: 2, radius: 6},
+            %Operations.Resize{width: 40, height: 20, fit: :pad, background: color},
+            %Operations.Rotate{angle: 20, opaque_corners: color},
+            %Operations.ReplaceColor{from: "#b83f24", to: color},
+            %Operations.Tint{color: @red},
+            %Operations.DropShadow{color: @red, sigma: 1.0, dx: 1, dy: 1}
           ] do
-        op
+        operation
       end
     end
 
     test "gives the values that it would without a profile, whatever writes the colour" do
-      for image <- [wide(@red), wide(@red ++ [128])], op <- color_ops() do
-        assert values(op, image, :keep) == values(op, without_field(image), :keep), inspect(op)
+      for image <- [wide(@red), wide(@red ++ [128])], operation <- color_operations() do
+        assert values(operation, image, :keep) == values(operation, without_field(image), :keep),
+               inspect(operation)
       end
     end
 
@@ -242,8 +263,8 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
         |> Image.embed(20, 20, background: @red)
 
       {:ok, profile} = ICCProfile.embedded(wide(@red))
-      op = %Ops.Trim{mode: :border, color: @red, threshold: 5}
-      assert {{10, 10, 3}, _binary} = values(op, with_field(framed, profile), :keep)
+      operation = %Operations.Trim{mode: :border, color: @red, threshold: 5}
+      assert {{10, 10, 3}, _binary} = values(operation, with_field(framed, profile), :keep)
     end
 
     test "draws a layer as if it were in sRGB already, unless profiles are kept" do
@@ -251,23 +272,38 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
       {:ok, converted} = ColorProfile.prepare(overlay, :srgb)
       base = Image.new!(20, 20, color: :white)
 
-      for ops <- [[], [%Ops.Background{color: "#1432c8"}], [%Ops.Adjust{saturation: 0.5}]] do
-        layer = %Ops.Draw.Layer{source: :layer, ops: ops, background: "#14c83280"}
-        op = %Ops.Draw{layers: [layer]}
-        assert values(op, base, :srgb, overlay) == values(op, base, :srgb, converted)
+      for operations <- [
+            [],
+            [%Operations.Background{color: "#1432c8"}],
+            [%Operations.Adjust{saturation: 0.5}]
+          ] do
+        layer = %Operations.Draw.Layer{
+          source: :layer,
+          operations: operations,
+          background: "#14c83280"
+        }
+
+        operation = %Operations.Draw{layers: [layer]}
+
+        assert values(operation, base, :srgb, overlay) ==
+                 values(operation, base, :srgb, converted)
       end
     end
 
-    test "draws a layer in its own colours, one with ops too" do
+    test "draws a layer in its own colours, one with operations too" do
       resolve = fn :layer -> {:ok, Image.new!(5, 5, color: @red)} end
 
-      for ops <- [[], [%Ops.Flip{direction: :horizontal}]],
+      for operations <- [[], [%Operations.Flip{direction: :horizontal}]],
           {mode, expected} <- [keep: @red_in_p3, srgb: @red] do
-        layer = %Ops.Draw.Layer{source: :layer, ops: ops, position: {:offset, %{left: 0, top: 0}}}
+        layer = %Operations.Draw.Layer{
+          source: :layer,
+          operations: operations,
+          position: {:offset, %{left: 0, top: 0}}
+        }
 
         pipeline = %Pipeline{
-          ops: [%Ops.Draw{layers: [layer]}],
-          output: %Ops.Format{color_profile: mode}
+          operations: [%Operations.Draw{layers: [layer]}],
+          output: %Operations.Format{color_profile: mode}
         }
 
         assert {:ok, result} =
@@ -281,8 +317,8 @@ defmodule Image.Plug.Pipeline.ColorProfileTest do
     test "ends at a conversion to another colour space" do
       for {target, bands} <- [srgb: 3, bw: 1] do
         pipeline = %Pipeline{
-          ops: [%Ops.Colorspace{target: target}],
-          output: %Ops.Format{color_profile: :keep}
+          operations: [%Operations.Colorspace{target: target}],
+          output: %Operations.Format{color_profile: :keep}
         }
 
         assert {:ok, result} = Interpreter.execute(pipeline, wide(@red))

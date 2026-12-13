@@ -3,7 +3,7 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
   Tests for `Image.Plug.Provider.IIIF.Options.parse/2` — the
   segment-decoder. Walks through every accepted form for region /
   size / rotation / quality / format and confirms each lands in
-  the right IR op.
+  the right IR operation.
   """
 
   use ExUnit.Case, async: true
@@ -12,37 +12,39 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
 
   doctest Options
   alias Image.Plug.Pipeline
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   defp parse(region, size, rotation, qf) do
     Options.parse({region, size, rotation, qf})
   end
 
   describe "region" do
-    test "full → no Crop op" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "0", "default.jpg")
-      refute Enum.find(ops, &match?(%Ops.Crop{}, &1))
+    test "full → no Crop operation" do
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "default.jpg")
+      refute Enum.find(operations, &match?(%Operations.Crop{}, &1))
     end
 
     test "x,y,w,h → pixel Crop" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("100,50,400,300", "max", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("100,50,400,300", "max", "0", "default.jpg")
 
-      assert %Ops.Crop{x: 100, y: 50, width: 400, height: 300, units: :pixels} =
-               Enum.find(ops, &match?(%Ops.Crop{}, &1))
+      assert %Operations.Crop{x: 100, y: 50, width: 400, height: 300, units: :pixels} =
+               Enum.find(operations, &match?(%Operations.Crop{}, &1))
     end
 
     test "pct:x,y,w,h → percent Crop" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("pct:25,25,50,50", "max", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("pct:25,25,50,50", "max", "0", "default.jpg")
 
-      assert %Ops.Crop{units: :percent, x: 25.0, y: 25.0, width: 50.0, height: 50.0} =
-               Enum.find(ops, &match?(%Ops.Crop{}, &1))
+      assert %Operations.Crop{units: :percent, x: 25.0, y: 25.0, width: 50.0, height: 50.0} =
+               Enum.find(operations, &match?(%Operations.Crop{}, &1))
     end
 
     test "square → percent Crop covering whole image (lossy fallback)" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("square", "max", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} = parse("square", "max", "0", "default.jpg")
 
-      assert %Ops.Crop{units: :percent, width: 100, height: 100} =
-               Enum.find(ops, &match?(%Ops.Crop{}, &1))
+      assert %Operations.Crop{units: :percent, width: 100, height: 100} =
+               Enum.find(operations, &match?(%Operations.Crop{}, &1))
     end
 
     test "garbage region → malformed_url" do
@@ -52,55 +54,63 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
 
   describe "size" do
     test "max → Resize{upscale?: false}" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "default.jpg")
 
-      assert %Ops.Resize{upscale?: false, width: nil, height: nil} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{upscale?: false, width: nil, height: nil} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "^max → Resize{upscale?: true}" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "^max", "0", "default.jpg")
-      assert %Ops.Resize{upscale?: true} = Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "^max", "0", "default.jpg")
+
+      assert %Operations.Resize{upscale?: true} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "w, → width-only Resize" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "600,", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "600,", "0", "default.jpg")
 
-      assert %Ops.Resize{width: 600, height: nil, upscale?: false} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{width: 600, height: nil, upscale?: false} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test ",h → height-only Resize" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", ",400", "0", "default.jpg")
-      assert %Ops.Resize{width: nil, height: 400} = Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", ",400", "0", "default.jpg")
+
+      assert %Operations.Resize{width: nil, height: 400} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "w,h → squeeze fit" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "600,400", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("full", "600,400", "0", "default.jpg")
 
-      assert %Ops.Resize{width: 600, height: 400, fit: :squeeze} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{width: 600, height: 400, fit: :squeeze} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "!w,h → contain fit" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "!600,400", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("full", "!600,400", "0", "default.jpg")
 
-      assert %Ops.Resize{width: 600, height: 400, fit: :contain} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{width: 600, height: 400, fit: :contain} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "^!w,h → contain fit + upscale" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "^!600,400", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("full", "^!600,400", "0", "default.jpg")
 
-      assert %Ops.Resize{width: 600, height: 400, fit: :contain, upscale?: true} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{width: 600, height: 400, fit: :contain, upscale?: true} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "pct:N → size_pct" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "pct:50", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("full", "pct:50", "0", "default.jpg")
 
-      assert %Ops.Resize{size_pct: 50.0, upscale?: false, width: nil, height: nil} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{size_pct: 50.0, upscale?: false, width: nil, height: nil} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "pct:N over 100 without ^ → malformed_url" do
@@ -108,10 +118,11 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
     end
 
     test "^pct:N over 100 → size_pct with upscale" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "^pct:150", "0", "default.jpg")
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("full", "^pct:150", "0", "default.jpg")
 
-      assert %Ops.Resize{size_pct: 150.0, upscale?: true} =
-               Enum.find(ops, &match?(%Ops.Resize{}, &1))
+      assert %Operations.Resize{size_pct: 150.0, upscale?: true} =
+               Enum.find(operations, &match?(%Operations.Resize{}, &1))
     end
 
     test "garbage size → malformed_url" do
@@ -129,32 +140,43 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
   end
 
   describe "rotation" do
-    test "0 → no Rotate op" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "0", "default.jpg")
-      refute Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+    test "0 → no Rotate operation" do
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "default.jpg")
+      refute Enum.find(operations, &match?(%Operations.Rotate{}, &1))
     end
 
     test "90 → integer Rotate" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "90", "default.jpg")
-      assert %Ops.Rotate{angle: 90} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "90", "default.jpg")
+
+      assert %Operations.Rotate{angle: 90} =
+               Enum.find(operations, &match?(%Operations.Rotate{}, &1))
     end
 
     test "45.5 → float Rotate" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "45.5", "default.jpg")
-      assert %Ops.Rotate{angle: 45.5} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+      assert {:ok, %Pipeline{operations: operations}} =
+               parse("full", "max", "45.5", "default.jpg")
+
+      assert %Operations.Rotate{angle: 45.5} =
+               Enum.find(operations, &match?(%Operations.Rotate{}, &1))
     end
 
     test "!N mirrors and then rotates: a rotation of 360 - N, then a horizontal flip" do
-      orientation_ops = fn rotation ->
-        {:ok, %Pipeline{ops: ops}} = parse("full", "max", rotation, "default.jpg")
-        Enum.filter(ops, &(match?(%Ops.Rotate{}, &1) or match?(%Ops.Flip{}, &1)))
+      orientation_operations = fn rotation ->
+        {:ok, %Pipeline{operations: operations}} = parse("full", "max", rotation, "default.jpg")
+
+        Enum.filter(
+          operations,
+          &(match?(%Operations.Rotate{}, &1) or match?(%Operations.Flip{}, &1))
+        )
       end
 
-      assert [%Ops.Rotate{angle: 270}, %Ops.Flip{direction: :horizontal}] =
-               orientation_ops.("!90")
+      assert [%Operations.Rotate{angle: 270}, %Operations.Flip{direction: :horizontal}] =
+               orientation_operations.("!90")
 
-      assert [%Ops.Flip{direction: :horizontal}] = orientation_ops.("!0")
-      assert [%Ops.Rotate{angle: 337.5}, %Ops.Flip{}] = orientation_ops.("!22.5")
+      assert [%Operations.Flip{direction: :horizontal}] = orientation_operations.("!0")
+
+      assert [%Operations.Rotate{angle: 337.5}, %Operations.Flip{}] =
+               orientation_operations.("!22.5")
 
       assert {:error, %{tag: :malformed_url}} = parse("full", "max", "!!90", "default.jpg")
     end
@@ -183,26 +205,31 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
   end
 
   describe "quality" do
-    test "default → no quality op" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "0", "default.jpg")
-      refute Enum.find(ops, &match?(%Ops.Adjust{}, &1))
-      refute Enum.find(ops, &match?(%Ops.Posterize{}, &1))
+    test "default → no quality operation" do
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "default.jpg")
+      refute Enum.find(operations, &match?(%Operations.Adjust{}, &1))
+      refute Enum.find(operations, &match?(%Operations.Posterize{}, &1))
     end
 
-    test "color → no quality op (synonym of default)" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "0", "color.jpg")
-      refute Enum.find(ops, &match?(%Ops.Adjust{}, &1))
+    test "color → no quality operation (synonym of default)" do
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "color.jpg")
+      refute Enum.find(operations, &match?(%Operations.Adjust{}, &1))
     end
 
     test "gray → Adjust{saturation: 0.0}" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "0", "gray.jpg")
-      assert %Ops.Adjust{saturation: s} = Enum.find(ops, &match?(%Ops.Adjust{}, &1))
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "gray.jpg")
+
+      assert %Operations.Adjust{saturation: s} =
+               Enum.find(operations, &match?(%Operations.Adjust{}, &1))
+
       assert s == 0.0
     end
 
     test "bitonal → Posterize{levels: 2}" do
-      assert {:ok, %Pipeline{ops: ops}} = parse("full", "max", "0", "bitonal.png")
-      assert %Ops.Posterize{levels: 2} = Enum.find(ops, &match?(%Ops.Posterize{}, &1))
+      assert {:ok, %Pipeline{operations: operations}} = parse("full", "max", "0", "bitonal.png")
+
+      assert %Operations.Posterize{levels: 2} =
+               Enum.find(operations, &match?(%Operations.Posterize{}, &1))
     end
   end
 

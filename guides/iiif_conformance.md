@@ -24,22 +24,22 @@ The `<prefix>` segment is fully configurable via the `:endpoint` option — `"ii
 
 | Form | `image_plug` | Notes |
 | --- | --- | --- |
-| `full` | ✅ | No `Crop` op produced. |
+| `full` | ✅ | No `Crop` operation produced. |
 | `square` | ⚠️ | Parses as `pct:0,0,100,100` (whole image). True centred-square requires source-aware computation; the lossy fallback is documented. |
-| `<x>,<y>,<w>,<h>` (pixels) | ✅ | `Ops.Crop{units: :pixels}`. Out-of-bounds regions are clamped at apply time per spec §4.1. |
-| `pct:<x>,<y>,<w>,<h>` | ✅ | `Ops.Crop{units: :percent}`. Resolved against actual source dimensions at apply time. |
+| `<x>,<y>,<w>,<h>` (pixels) | ✅ | `Operations.Crop{units: :pixels}`. Out-of-bounds regions are clamped at apply time per spec §4.1. |
+| `pct:<x>,<y>,<w>,<h>` | ✅ | `Operations.Crop{units: :percent}`. Resolved against actual source dimensions at apply time. |
 
 ## Size segment
 
 | Form | `image_plug` | Notes |
 | --- | --- | --- |
-| `max` | ✅ | `Ops.Resize{upscale?: false}` — no dimension constraints; the source size becomes the output size. |
-| `^max` | ✅ | `Ops.Resize{upscale?: true}` — the `^` permits upscaling. |
+| `max` | ✅ | `Operations.Resize{upscale?: false}` — no dimension constraints; the source size becomes the output size. |
+| `^max` | ✅ | `Operations.Resize{upscale?: true}` — the `^` permits upscaling. |
 | `<w>,` | ✅ | Width-only resize; height computed from source aspect. Wider than the region: 400. |
 | `,<h>` | ✅ | Height-only resize. Taller than the region: 400. |
 | `<w>,<h>` | ✅ | Distorts to exact dimensions (`fit: :squeeze`). Larger than the region: 400. |
 | `!<w>,<h>` | ✅ | Fits within the bounding box, preserving aspect (`fit: :contain`); never larger than the region. |
-| `pct:<n>` | ✅ | Resize by percentage; mapped to `Ops.Resize{size_pct: n}`. `n` over 100: 400. |
+| `pct:<n>` | ✅ | Resize by percentage; mapped to `Operations.Resize{size_pct: n}`. `n` over 100: 400. |
 | `^` prefix on any of the above | ✅ | Sets `Resize.upscale?: true`. |
 
 ## Rotation segment
@@ -47,8 +47,8 @@ The `<prefix>` segment is fully configurable via the `:endpoint` option — `"ii
 | Form | `image_plug` | Notes |
 | --- | --- | --- |
 | `0` | ✅ | Dropped by the normaliser. |
-| Integer `1`–`360` | ✅ | `Ops.Rotate{angle: n}` (integer preserved). |
-| Float `0.0`–`360.0` | ✅ | `Ops.Rotate{angle: n}` (float preserved). |
+| Integer `1`–`360` | ✅ | `Operations.Rotate{angle: n}` (integer preserved). |
+| Float `0.0`–`360.0` | ✅ | `Operations.Rotate{angle: n}` (float preserved). |
 | `!N` (mirror-then-rotate) | ✅ | Mirrored horizontally, then rotated by N, as the spec orders them. |
 
 Rotation applies to the image turned upright from its EXIF orientation: every source is oriented before any transform runs.
@@ -57,10 +57,10 @@ Rotation applies to the image turned upright from its EXIF orientation: every so
 
 | Form | `image_plug` | Notes |
 | --- | --- | --- |
-| `default` | ✅ | No quality-related op. A source with a colour profile of its own, or in CMYK, is converted to sRGB. |
+| `default` | ✅ | No quality-related operation. A source with a colour profile of its own, or in CMYK, is converted to sRGB. |
 | `color` | ✅ | Treated identically to `default` (the spec allows this). |
-| `gray` | ✅ | `Ops.Adjust{saturation: 0.0}`. |
-| `bitonal` | ✅ | `Ops.Posterize{levels: 2}`. |
+| `gray` | ✅ | `Operations.Adjust{saturation: 0.0}`. |
+| `bitonal` | ✅ | `Operations.Posterize{levels: 2}`. |
 
 The IIIF spec lists `default`, `color`, `gray`, `bitonal` as the four base qualities. Servers MAY advertise more under `extraQualities` in info.json; we do not.
 
@@ -142,7 +142,7 @@ The full source-resolver story (file, HTTP, S3, custom) is in [`sources.md`](sou
 
 ## Known gaps and roadmap
 
-* **`square` region as true centred-square** — needs source-aware computation in the parser, or a `:square` mode on `Ops.Crop`. Currently a `pct:0,0,100,100` fallback (whole image).
+* **`square` region as true centred-square** — needs source-aware computation in the parser, or a `:square` mode on `Operations.Crop`. Currently a `pct:0,0,100,100` fallback (whole image).
 
 * **info.json `sizes` / `tiles` arrays** — needed for IIIF tile-pyramid clients (OpenSeadragon, Universal Viewer's pyramid mode).
 

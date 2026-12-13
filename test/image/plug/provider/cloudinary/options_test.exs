@@ -3,23 +3,27 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   doctest Image.Plug.Provider.Cloudinary.Options
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.Cloudinary.Options
 
   describe "sizing" do
     test "w + h" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200, height: 100}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200, height: 100}]}} =
                Options.parse("w_200,h_100")
     end
 
     test "c_crop x_/y_ are the region's top-left corner, with no gravity or g_north_west" do
       for options <- ["w_300,h_60,c_crop,x_100,y_50", "w_300,h_60,c_crop,g_north_west,x_100,y_50"] do
         assert {:ok,
-                %Pipeline{ops: [%Ops.Resize{fit: :extract, gravity: {:crop_offset, 100, 50}}]}} =
+                %Pipeline{
+                  operations: [
+                    %Operations.Resize{fit: :extract, gravity: {:crop_offset, 100, 50}}
+                  ]
+                }} =
                  Options.parse(options)
       end
 
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:crop_offset, 100, 0}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:crop_offset, 100, 0}}]}} =
                Options.parse("w_300,h_60,c_crop,x_100")
     end
 
@@ -39,7 +43,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       ]
 
       for {wire, atom} <- mapping do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: ^atom}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{fit: ^atom}]}} =
                  Options.parse("w_100,c_#{wire}")
       end
     end
@@ -85,7 +89,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
     test "c_fill_pad needs g_auto" do
       for options <- ["c_fill_pad,w_100,h_100,g_auto", "c_fill_pad,w_100,g_auto:subject"] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{fit: :pad}]}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{fit: :pad}]}} =
+                 Options.parse(options)
       end
 
       assert {:ok, _pipeline} = Options.parse("c_fill_pad")
@@ -100,12 +105,12 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "g_xy_center with decimal x_/y_ is a relative focal point (an extension)" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:focal, +0.25, +0.75}}]}} =
                Options.parse("w_100,c_fill,g_xy_center,x_0.25,y_0.75")
     end
 
     test "integer x/y are a focal point in source pixels, as the CDN takes them" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: {:pixel, 300, 0}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:pixel, 300, 0}}]}} =
                Options.parse("w_100,c_fill,g_xy_center,x_300,y_0")
     end
 
@@ -124,22 +129,27 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "g_north maps to gravity :north" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :north}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :north}]}} =
                Options.parse("w_100,c_fill,g_north")
     end
 
     test "g_face maps to :face" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: :face}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :face}]}} =
                Options.parse("w_100,c_fill,g_face")
     end
 
     test "dpr is capped at 3" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: 3}]}} = Options.parse("w_100,dpr_5")
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 3}]}} =
+               Options.parse("w_100,dpr_5")
     end
 
     test "dpr_ may be a decimal" do
       for {value, dpr} <- [{"2.0", 2}, {"1.5", 1.5}, {"0.5", 0.5}, {"2.", 2}, {"9.5", 3}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{dpr: ^dpr}], output: %Ops.Format{dpr: ^dpr}}} =
+        assert {:ok,
+                %Pipeline{
+                  operations: [%Operations.Resize{dpr: ^dpr}],
+                  output: %Operations.Format{dpr: ^dpr}
+                }} =
                  Options.parse("w_100,dpr_" <> value)
       end
 
@@ -157,7 +167,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"w_0.5,h_0.25", 0.5, 0.25},
             {"w_0.5,h_1", 0.5, 1}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{width: w, height: h}]}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{width: w, height: h}]}} =
+                 Options.parse(options)
 
         assert {options, w, h} ==
                  {options, {:relative, width, :down}, {:relative, height, :down}}
@@ -171,7 +182,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     # A pixel on the live CDN in c_crop and c_scale, and a 400 in c_fill.
     test "a relative side under 0.01 is 0, and only c_crop and c_scale take it" do
       for options <- ["w_0.0", "c_scale,w_0.001", "c_crop,w_0.009,h_0.5"] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{width: {:relative, +0.0, :down}}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{width: {:relative, +0.0, :down}}]}} =
                  Options.parse(options)
       end
 
@@ -185,7 +196,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"w_0.33,h_0.77,dpr_2.0", :nearest},
             {"w_0.33,h_0.77/dpr_2.0", :nearest}
           ] do
-        assert {:ok, %Pipeline{ops: [resize | _]}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: [resize | _]}} = Options.parse(options)
 
         assert {options, resize.width, resize.height} ==
                  {options, {:relative, 0.33, rounding}, {:relative, 0.77, rounding}}
@@ -194,37 +205,39 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
     test "g_, x_ and y_ place the image in the padding" do
       for mode <- ["c_pad", "c_lpad", "c_mpad", "c_fill_pad,g_auto"],
-          {options, pad_x, pad_y} <- [
+          {options, x_position, y_position} <- [
             {"", {:center_up, 0}, {:center_up, 0}},
             {",x_7,y_-5", {:center_up, 7}, {:center_up, -5}}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{} = resize]}} =
                  Options.parse("w_300,h_273,#{mode}#{options}")
 
-        assert {options, resize.pad_x, resize.pad_y} == {options, pad_x, pad_y}
+        assert {options, resize.x_position, resize.y_position} ==
+                 {options, x_position, y_position}
       end
 
-      for {options, pad_x, pad_y} <- [
+      for {options, x_position, y_position} <- [
             {"g_north", {:center_up, 0}, {:start, 0}},
             {"g_north,y_20,dpr_2.0", {:center_up, 0}, {:start, 20}},
             {"g_south_east,x_5,y_3", {:end, 5}, {:end, 3}},
             {"g_west,y_3", {:start, 0}, {:center_up, 3}},
             {"g_center", {:center_up, 0}, {:center_up, 0}}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{} = resize]}} =
                  Options.parse("c_pad,w_300,h_273," <> options)
 
-        assert {options, resize.pad_x, resize.pad_y} == {options, pad_x, pad_y}
+        assert {options, resize.x_position, resize.y_position} ==
+                 {options, x_position, y_position}
       end
     end
 
     test "x_ and y_ in the padding are relative when the sides are" do
-      for {options, pad_x} <- [
+      for {options, x_position} <- [
             {"w_0.5,x_0.1", {:center_up, {:relative, 0.1}}},
             {"w_0.5,g_east,x_-0.1", {:end, {:relative, -0.1}}},
             {"w_0.5,x_30", {:center_up, {:relative, 30}}}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{pad_x: ^pad_x}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{x_position: ^x_position}]}} =
                  Options.parse("c_pad," <> options)
       end
 
@@ -242,14 +255,14 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "c_crop x_/y_ with a decimal point are relative to the image" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{gravity: gravity}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: gravity}]}} =
                Options.parse("w_0.5,h_0.5,c_crop,x_0.1")
 
       assert gravity == {:crop_offset, {:relative, 0.1}, 0}
     end
 
     test "a decimal in c_crop makes all of its sides and offsets relative, to two decimals" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{} = resize]}} =
                Options.parse("c_crop,w_300,h_0.5,x_1,y_0.119")
 
       assert resize.width == {:relative, 300.0, :down}
@@ -257,37 +270,45 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       assert resize.gravity == {:crop_offset, {:relative, 1.0}, {:relative, 0.11}}
     end
 
-    test "c_crop keeps its gravity and puts its offsets in :pad_x and :pad_y" do
+    test "c_crop keeps its gravity and puts its offsets in :x_position and :y_position" do
       for {options, gravity, x, y} <- [
             {"g_north,x_10,y_20", :north, {:center_up, 10}, {:start, 20}},
             {"g_south_east,x_10", :south_east, {:end, 10}, {:end, 0}},
             {"g_center,x_-10", :center, {:start, -10}, {:start, 0}},
             {"g_east,x_0.1", :east, {:end, {:relative, 0.1}}, {:center_up, 0}}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{} = resize]}} =
                  Options.parse("c_crop,w_300,h_200," <> options)
 
-        assert {options, resize.gravity, resize.pad_x, resize.pad_y} == {options, gravity, x, y}
+        assert {options, resize.gravity, resize.x_position, resize.y_position} ==
+                 {options, gravity, x, y}
       end
     end
 
     test "c_crop with g_auto or g_face ignores its offsets" do
       for gravity <- ["g_auto", "g_face"] do
-        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{} = resize]}} =
                  Options.parse("c_crop,w_300,h_200,x_-10,y_20," <> gravity)
 
-        assert {resize.pad_x, resize.pad_y} == {{:center, 0}, {:center, 0}}
+        assert {resize.x_position, resize.y_position} == {{:center, 0}, {:center, 0}}
       end
     end
 
     test "r_, bo_, o_ and q_ read decimals as Cloudinary does" do
-      assert {:ok, %Pipeline{ops: [%Ops.Rounded{radius: 10}]}} = Options.parse("r_10.5")
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("r_0.5")
-      assert {:ok, %Pipeline{ops: [%Ops.Border{top: 2}]}} = Options.parse("bo_2.5px_solid_red")
-      assert {:ok, %Pipeline{ops: [%Ops.Opacity{factor: 0.505}]}} = Options.parse("o_50.5")
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("o_100.0")
-      assert {:ok, %Pipeline{output: %Ops.Format{quality: 1}}} = Options.parse("q_0.4")
-      assert {:ok, %Pipeline{output: %Ops.Format{quality: 81}}} = Options.parse("q_80.5")
+      assert {:ok, %Pipeline{operations: [%Operations.Rounded{radius: 10}]}} =
+               Options.parse("r_10.5")
+
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("r_0.5")
+
+      assert {:ok, %Pipeline{operations: [%Operations.Border{top: 2}]}} =
+               Options.parse("bo_2.5px_solid_red")
+
+      assert {:ok, %Pipeline{operations: [%Operations.Opacity{factor: 0.505}]}} =
+               Options.parse("o_50.5")
+
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("o_100.0")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 1}}} = Options.parse("q_0.4")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 81}}} = Options.parse("q_80.5")
 
       for options <- ["r_-1", "r_abc", "o_100.5", "o_-1", "q_0", "q_100.5", "q_1e1"] do
         assert {options, {:error, :invalid_option}} ==
@@ -304,22 +325,24 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}]
 
       for {wire, atom} <- mapping do
-        assert {:ok, %Pipeline{output: %Ops.Format{type: ^atom}}} = Options.parse("f_#{wire}")
+        assert {:ok, %Pipeline{output: %Operations.Format{type: ^atom}}} =
+                 Options.parse("f_#{wire}")
       end
     end
 
     test "f_auto sets type :auto" do
-      assert {:ok, %Pipeline{output: %Ops.Format{type: :auto}}} = Options.parse("f_auto")
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} = Options.parse("f_auto")
     end
 
     test "q_<int> in 1..100" do
-      assert {:ok, %Pipeline{output: %Ops.Format{quality: 85}}} = Options.parse("q_85")
+      assert {:ok, %Pipeline{output: %Operations.Format{quality: 85}}} = Options.parse("q_85")
     end
 
     test "q_auto leaves the encoder default and sets compression :fast" do
-      assert {:ok, %Pipeline{output: %Ops.Format{compression: :fast}}} = Options.parse("q_auto")
+      assert {:ok, %Pipeline{output: %Operations.Format{compression: :fast}}} =
+               Options.parse("q_auto")
 
-      assert {:ok, %Pipeline{output: %Ops.Format{compression: :fast}}} =
+      assert {:ok, %Pipeline{output: %Operations.Format{compression: :fast}}} =
                Options.parse("q_auto:eco")
     end
 
@@ -344,24 +367,24 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"w_300,dpr_2.0,e_pixelate:150", 200},
             {"w_300,dpr_2.0,e_pixelate:0", 1}
           ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert %Ops.Pixelate{scale: scale} = List.last(ops)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
+        assert %Operations.Pixelate{scale: scale} = List.last(operations)
         assert {options, round(1 / scale)} == {options, block}
 
         faces = String.replace(options, "e_pixelate", "e_pixelate_faces")
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(faces)
-        assert %Ops.PixelateFaces{scale: ^scale} = List.last(ops)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(faces)
+        assert %Operations.PixelateFaces{scale: ^scale} = List.last(operations)
       end
     end
 
     test "e_pixelate without a value sizes the blocks from the image" do
       for {options, ratio} <- [{"e_pixelate", 1}, {"w_300,dpr_2.0,e_pixelate", 2}] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert %Ops.Pixelate{scale: {:auto, scale}} = List.last(ops)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
+        assert %Operations.Pixelate{scale: {:auto, scale}} = List.last(operations)
         assert scale == ratio
       end
 
-      assert {:ok, %Pipeline{ops: [%Ops.PixelateFaces{scale: {:auto, _ratio}}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.PixelateFaces{scale: {:auto, _ratio}}]}} =
                Options.parse("e_pixelate_faces")
     end
 
@@ -383,41 +406,47 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {2000, 20.0},
             {5000, 20.0}
           ] do
-        assert {:ok, %Pipeline{ops: [blur]}} = Options.parse("e_blur:#{value}")
-        assert blur == %Ops.Blur{sigma: sigma, mask: :full}
+        assert {:ok, %Pipeline{operations: [blur]}} = Options.parse("e_blur:#{value}")
+        assert blur == %Operations.Blur{sigma: sigma, mask: :full}
       end
     end
 
     test "e_blur with no value defaults to 100 → sigma 1.0" do
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{sigma: 1.0, mask: :full}]}} = Options.parse("e_blur")
+      assert {:ok, %Pipeline{operations: [%Operations.Blur{sigma: 1.0, mask: :full}]}} =
+               Options.parse("e_blur")
     end
 
     test "e_sharpen:N is a sigma of N / 100, up to 2000" do
       for {level, sigma} <- [{50, 0.5}, {100, 1.0}, {2000, 20.0}, {9000, 20.0}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Sharpen{method: :unsharp_mask} = op]}} =
+        assert {:ok,
+                %Pipeline{operations: [%Operations.Sharpen{method: :unsharp_mask} = operation]}} =
                  Options.parse("e_sharpen:#{level}")
 
-        assert op.sigma == sigma
-        assert_in_delta op.amount, 1 / (1 + 1 / (2 * :math.pi() * sigma * sigma)), 1.0e-9
+        assert operation.sigma == sigma
+        assert_in_delta operation.amount, 1 / (1 + 1 / (2 * :math.pi() * sigma * sigma)), 1.0e-9
       end
     end
 
     test "e_sharpen:0 does nothing, and e_sharpen has its own mask" do
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{method: :unsharp_mask, amount: +0.0}]}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Sharpen{method: :unsharp_mask, amount: +0.0}]}} =
                Options.parse("e_sharpen:0")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Sharpen{sigma: 1.5, amount: 1.0, threshold: 0.025}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Sharpen{sigma: 1.5, amount: 1.0, threshold: 0.025}]
+              }} =
                Options.parse("e_sharpen")
     end
 
     test "e_brightness/contrast/saturation/gamma adjustments" do
       for {options, adjust} <- [
-            {"e_brightness:20", %Ops.Adjust{method: :hsl, brightness: 1.2}},
-            {"e_contrast:10", %Ops.Adjust{method: :hsl, contrast: 1.1}},
-            {"e_saturation:-50", %Ops.Adjust{method: :hsl, saturation: 0.5}},
-            {"e_gamma:-10", %Ops.Adjust{method: :hsl, gamma: 0.9}}
+            {"e_brightness:20", %Operations.Adjust{method: :hsl, brightness: 1.2}},
+            {"e_contrast:10", %Operations.Adjust{method: :hsl, contrast: 1.1}},
+            {"e_saturation:-50", %Operations.Adjust{method: :hsl, saturation: 0.5}},
+            {"e_gamma:-10", %Operations.Adjust{method: :hsl, gamma: 0.9}}
           ] do
-        assert {:ok, %Pipeline{ops: [^adjust]}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: [^adjust]}} = Options.parse(options)
       end
     end
 
@@ -437,13 +466,13 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
         assert Options.parse(same) == {:ok, pipeline}
       end
 
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{brightness: 4.0}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Adjust{brightness: 4.0}]}} =
                Options.parse("e_brightness:300")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{saturation: -0.5}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Adjust{saturation: -0.5}]}} =
                Options.parse("e_saturation:-150")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{brightness: brightness}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Adjust{brightness: brightness}]}} =
                Options.parse("e_brightness:-99")
 
       assert_in_delta brightness, 0.01, 1.0e-9
@@ -454,42 +483,50 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "b_ colours the corners of an opaque image as well" do
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{opaque_corners: "#ff0000"}, %Ops.Background{}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [
+                  %Operations.Rotate{opaque_corners: "#ff0000"},
+                  %Operations.Background{}
+                ]
+              }} =
                Options.parse("b_rgb:ff0000,a_20")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Rotate{opaque_corners: nil}]}} = Options.parse("a_20")
+      assert {:ok, %Pipeline{operations: [%Operations.Rotate{opaque_corners: nil}]}} =
+               Options.parse("a_20")
     end
 
     test "e_grayscale is a grey of the luma" do
-      assert {:ok, %Pipeline{ops: [%Ops.Adjust{method: :luma, saturation: +0.0}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Adjust{method: :luma, saturation: +0.0}]}} =
                Options.parse("e_grayscale")
     end
 
-    test "b_rgb:RRGGBB emits Background op with #-prefix" do
-      assert {:ok, %Pipeline{ops: [%Ops.Background{color: "#ff0000"}]}} =
+    test "b_rgb:RRGGBB emits Background operation with #-prefix" do
+      assert {:ok, %Pipeline{operations: [%Operations.Background{color: "#ff0000"}]}} =
                Options.parse("b_rgb:ff0000")
     end
 
     test "e_replace_color:<to> emits ReplaceColor with :auto source" do
-      assert {:ok, %Pipeline{ops: [%Ops.ReplaceColor{} = op]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.ReplaceColor{} = operation]}} =
                Options.parse("e_replace_color:white")
 
-      assert op.to == "white"
-      assert op.from == :auto
-      assert op.threshold == 50
-      assert op.method == :shift
+      assert operation.to == "white"
+      assert operation.from == :auto
+      assert operation.threshold == 50
+      assert operation.method == :shift
     end
 
     test "e_replace_color:<to>:<tolerance>" do
-      assert {:ok, %Pipeline{ops: [%Ops.ReplaceColor{to: "white", threshold: 30.0}]}} =
+      assert {:ok,
+              %Pipeline{operations: [%Operations.ReplaceColor{to: "white", threshold: 30.0}]}} =
                Options.parse("e_replace_color:white:30")
     end
 
     test "e_replace_color:<to>:<tolerance>:<from> with hex inputs" do
       assert {:ok,
               %Pipeline{
-                ops: [
-                  %Ops.ReplaceColor{
+                operations: [
+                  %Operations.ReplaceColor{
                     to: "#ffffff",
                     from: "#ff0000",
                     threshold: 25.0
@@ -501,7 +538,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     test "e_replace_color with rgb:RRGGBB source" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.ReplaceColor{from: "#abcdef"}]
+                operations: [%Operations.ReplaceColor{from: "#abcdef"}]
               }} = Options.parse("e_replace_color:white:50:rgb:abcdef")
     end
 
@@ -515,8 +552,10 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"white:1000:808080", 1000, "#808080"},
             {"white:30:blue:3", 30, "blue"}
           ] do
-        assert {:ok, %Pipeline{ops: [op]}} = Options.parse("e_replace_color:" <> value)
-        assert {value, op.threshold, op.from} == {value, threshold * 1.0, from}
+        assert {:ok, %Pipeline{operations: [operation]}} =
+                 Options.parse("e_replace_color:" <> value)
+
+        assert {value, operation.threshold, operation.from} == {value, threshold * 1.0, from}
       end
 
       for value <- ["", ":50", "white:50:auto"] do
@@ -531,18 +570,18 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "colorspace" do
-    test "cs_srgb emits a Colorspace op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Colorspace{target: :srgb}]}} =
+    test "cs_srgb emits a Colorspace operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :srgb}]}} =
                Options.parse("cs_srgb")
     end
 
     test "cs_tinysrgb maps to :srgb (Cloudinary's tinification is a product layer, not a colorspace)" do
-      assert {:ok, %Pipeline{ops: [%Ops.Colorspace{target: :srgb}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :srgb}]}} =
                Options.parse("cs_tinysrgb")
     end
 
     test "cs_cmyk emits a Colorspace{target: :cmyk}" do
-      assert {:ok, %Pipeline{ops: [%Ops.Colorspace{target: :cmyk}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Colorspace{target: :cmyk}]}} =
                Options.parse("cs_cmyk")
     end
   end
@@ -558,7 +597,11 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"e_trim:10:ffffff", 25, [255, 255, 255]}
           ] do
         assert {:ok,
-                %Pipeline{ops: [%Ops.Trim{mode: :border, threshold: ^threshold, color: ^color}]}} =
+                %Pipeline{
+                  operations: [
+                    %Operations.Trim{mode: :border, threshold: ^threshold, color: ^color}
+                  ]
+                }} =
                  Options.parse(options)
       end
 
@@ -586,7 +629,7 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"10.0", 10},
             {"10.", 10}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Rotate{angle: ^angle, zoom: false}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Rotate{angle: ^angle, zoom: false}]}} =
                  Options.parse("a_" <> value)
       end
     end
@@ -599,7 +642,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "a_ignore keeps the pixels as stored, ignoring the EXIF orientation" do
-      assert {:ok, %Pipeline{ops: [%Ops.Orientation{value: 1}]}} = Options.parse("a_ignore")
+      assert {:ok, %Pipeline{operations: [%Operations.Orientation{value: 1}]}} =
+               Options.parse("a_ignore")
     end
 
     test "a_ with a value that is not a number errors" do
@@ -610,47 +654,58 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
     test "a_ in the same stage as the resize, or an earlier one, rotates first" do
       for options <- ["w_300,a_45", "a_45,w_300", "a_45/w_300", "a_45"] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert %Ops.Rotate{before_resize: true} = Enum.find(ops, &match?(%Ops.Rotate{}, &1))
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
+
+        assert %Operations.Rotate{before_resize: true} =
+                 Enum.find(operations, &match?(%Operations.Rotate{}, &1))
       end
 
       # In a later stage, it runs after the resize of the stage before.
       assert {:ok,
-              %Pipeline{ops: [%Ops.Resize{width: 300}, %Ops.Stage{}, %Ops.Rotate{angle: 45}]}} =
+              %Pipeline{
+                operations: [
+                  %Operations.Resize{width: 300},
+                  %Operations.Stage{},
+                  %Operations.Rotate{angle: 45}
+                ]
+              }} =
                Options.parse("w_300/a_45")
     end
 
-    test "each / stage keeps its own ops, in order, carrying only the output settings" do
-      assert {:ok, %Pipeline{ops: ops, output: output}} =
+    test "each / stage keeps its own operations, in order, carrying only the output settings" do
+      assert {:ok, %Pipeline{operations: operations, output: output}} =
                Options.parse("c_crop,w_400,h_400,f_png/e_sharpen/c_scale,w_200,q_60/e_sharpen")
 
       assert [
-               %Ops.Resize{fit: :extract, width: 400, height: 400},
-               %Ops.Stage{},
-               %Ops.Sharpen{},
-               %Ops.Stage{},
-               %Ops.Resize{fit: :squeeze, width: 200},
-               %Ops.Stage{},
-               %Ops.Sharpen{}
-             ] = ops
+               %Operations.Resize{fit: :extract, width: 400, height: 400},
+               %Operations.Stage{},
+               %Operations.Sharpen{},
+               %Operations.Stage{},
+               %Operations.Resize{fit: :squeeze, width: 200},
+               %Operations.Stage{},
+               %Operations.Sharpen{}
+             ] = operations
 
-      assert %Ops.Format{type: :png, quality: 60} = output
+      assert %Operations.Format{type: :png, quality: 60} = output
     end
 
     test "a stage with nothing to do leaves no boundary" do
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200}]}} =
                Options.parse("fl_progressive/w_200")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Resize{width: 200}]}} = Options.parse("w_200/f_png/")
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{width: 200}]}} =
+               Options.parse("w_200/f_png/")
     end
 
     test "bo_<W>px_solid_<color> emits a uniform Border" do
       assert {:ok,
               %Pipeline{
-                ops: [%Ops.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}]
+                operations: [
+                  %Operations.Border{color: "#000000", top: 5, right: 5, bottom: 5, left: 5}
+                ]
               }} = Options.parse("bo_5px_solid_000000")
 
-      assert {:ok, %Pipeline{ops: [%Ops.Border{color: "#ff0000"}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Border{color: "#ff0000"}]}} =
                Options.parse("bo_3px_solid_rgb:ff0000")
     end
 
@@ -661,13 +716,13 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"f00", "#f00"},
             {"rgb:ff000080", "#ff000080"}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Border{color: ^color, order: :last}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Border{color: ^color, order: :last}]}} =
                  Options.parse("bo_3px_solid_" <> value)
 
-        assert {:ok, %Pipeline{ops: [%Ops.Background{color: ^color, order: :last}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Background{color: ^color, order: :last}]}} =
                  Options.parse("b_" <> value)
 
-        assert {:ok, %Pipeline{ops: [%Ops.ReplaceColor{to: ^color, from: ^color}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.ReplaceColor{to: ^color, from: ^color}]}} =
                  Options.parse("e_replace_color:#{value}:10:#{value}")
       end
     end
@@ -698,13 +753,18 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"bo_10px_solid_red/dpr_2", [], [20]},
             {"w_100,bo_3px_solid_red,dpr_1.5", [1.5], [5]}
           ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
 
         assert {options, dprs} ==
                  {options,
-                  for(%Ops.Resize{width: width, dpr: dpr} when is_integer(width) <- ops, do: dpr)}
+                  for(
+                    %Operations.Resize{width: width, dpr: dpr} when is_integer(width) <-
+                      operations,
+                    do: dpr
+                  )}
 
-        assert {options, borders} == {options, for(%Ops.Border{top: top} <- ops, do: top)}
+        assert {options, borders} ==
+                 {options, for(%Operations.Border{top: top} <- operations, do: top)}
       end
     end
 
@@ -714,34 +774,46 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             "w_100,bo_10px_solid_red,r_20/dpr_2",
             "dpr_2/w_100,bo_10px_solid_red,r_20"
           ] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse(options)
-        assert %Ops.Resize{dpr: 2} = Enum.find(ops, &match?(%Ops.Resize{width: 100}, &1))
-        assert %Ops.Rounded{radius: 40} = Enum.find(ops, &is_struct(&1, Ops.Rounded))
+        assert {:ok, %Pipeline{operations: operations}} = Options.parse(options)
 
-        assert %Ops.Border{top: 20, left: 20, radius: 40} =
-                 Enum.find(ops, &is_struct(&1, Ops.Border))
+        assert %Operations.Resize{dpr: 2} =
+                 Enum.find(operations, &match?(%Operations.Resize{width: 100}, &1))
+
+        assert %Operations.Rounded{radius: 40} =
+                 Enum.find(operations, &is_struct(&1, Operations.Rounded))
+
+        assert %Operations.Border{top: 20, left: 20, radius: 40} =
+                 Enum.find(operations, &is_struct(&1, Operations.Border))
       end
     end
 
     test "b_ is filled in last, but only colours the padding of a padded resize" do
-      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_100,c_fill,b_red")
-      assert %Ops.Background{order: :last} = Enum.find(ops, &is_struct(&1, Ops.Background))
+      assert {:ok, %Pipeline{operations: operations}} = Options.parse("w_100,c_fill,b_red")
+
+      assert %Operations.Background{order: :last} =
+               Enum.find(operations, &is_struct(&1, Operations.Background))
 
       for fit <- ["pad", "lpad", "mpad"] do
-        assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_100,h_100,c_#{fit},b_red")
-        assert %Ops.Resize{background: "red"} = Enum.find(ops, &is_struct(&1, Ops.Resize))
+        assert {:ok, %Pipeline{operations: operations}} =
+                 Options.parse("w_100,h_100,c_#{fit},b_red")
 
-        assert %Ops.Background{order: :before_effects} =
-                 Enum.find(ops, &is_struct(&1, Ops.Background))
+        assert %Operations.Resize{background: "red"} =
+                 Enum.find(operations, &is_struct(&1, Operations.Resize))
+
+        assert %Operations.Background{order: :before_effects} =
+                 Enum.find(operations, &is_struct(&1, Operations.Background))
       end
     end
 
     test "a translucent b_ loses its opacity in a JPEG, but for a padded resize" do
-      assert {:ok, %Pipeline{ops: [%Ops.Background{jpeg: :drop_opacity}]}} =
+      assert {:ok, %Pipeline{operations: [%Operations.Background{jpeg: :drop_opacity}]}} =
                Options.parse("b_rgb:ff000080")
 
-      assert {:ok, %Pipeline{ops: ops}} = Options.parse("w_9,h_9,c_pad,b_rgb:ff000080")
-      assert %Ops.Background{jpeg: :blend} = Enum.find(ops, &is_struct(&1, Ops.Background))
+      assert {:ok, %Pipeline{operations: operations}} =
+               Options.parse("w_9,h_9,c_pad,b_rgb:ff000080")
+
+      assert %Operations.Background{jpeg: :blend} =
+               Enum.find(operations, &is_struct(&1, Operations.Background))
     end
 
     test "a translucent border is drawn over b_" do
@@ -751,16 +823,17 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"rgb:00ff00", "rgb:ff000080", "#00ff00"},
             {"transparent", "rgb:ff000000", "transparent"}
           ] do
-        assert {:ok, %Pipeline{ops: ops}} =
+        assert {:ok, %Pipeline{operations: operations}} =
                  Options.parse("bo_9px_solid_#{border},b_#{background}")
 
-        assert %Ops.Border{color: ^color} = Enum.find(ops, &is_struct(&1, Ops.Border))
+        assert %Operations.Border{color: ^color} =
+                 Enum.find(operations, &is_struct(&1, Operations.Border))
       end
     end
 
     test "fl_force_strip etc. are silently accepted" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_force_strip")
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("fl_progressive")
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("fl_force_strip")
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("fl_progressive")
     end
 
     test "a source keeps its colour profile, unless fl_strip_profile" do
@@ -772,8 +845,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "overlays" do
-    test "l_<public-id> emits a single-Layer Draw op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}} =
+    test "l_<public-id> emits a single-Layer Draw operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Draw{layers: [layer]}]}} =
                Options.parse("l_watermarks:logo.png")
 
       assert layer.source.kind == :path
@@ -836,7 +909,10 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "effects in components of their own all apply, in order" do
-      assert {:ok, %Pipeline{ops: [%Ops.Blur{}, %Ops.Stage{}, %Ops.Sepia{}]}} =
+      assert {:ok,
+              %Pipeline{
+                operations: [%Operations.Blur{}, %Operations.Stage{}, %Operations.Sepia{}]
+              }} =
                Options.parse("e_blur:400/e_sepia")
     end
   end
@@ -851,7 +927,10 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
             {"e_sepia:200", 2.0},
             {"e_sepia:-50", -0.5}
           ] do
-        assert {:ok, %Pipeline{ops: [%Ops.Sepia{method: :threshold, strength: ^strength}]}} =
+        assert {:ok,
+                %Pipeline{
+                  operations: [%Operations.Sepia{method: :threshold, strength: ^strength}]
+                }} =
                  Options.parse(effect)
       end
     end
@@ -864,14 +943,14 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "unsupported / unknown" do
-    test "e_vignette emits a Vignette op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: 0.2}]}} =
+    test "e_vignette emits a Vignette operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Vignette{strength: 0.2}]}} =
                Options.parse("e_vignette")
     end
 
     test "e_vignette outside 0..100 is the nearest end of it, and not a number is an error" do
       for {value, strength} <- [{"101", 1.0}, {"-5", 0.0}, {"0", 0.0}] do
-        assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: parsed}]}} =
+        assert {:ok, %Pipeline{operations: [%Operations.Vignette{strength: parsed}]}} =
                  Options.parse("e_vignette:" <> value)
 
         assert parsed == strength
@@ -880,13 +959,13 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("e_vignette:abc")
     end
 
-    test "e_vignette:30 emits a Vignette op with the parsed strength" do
-      assert {:ok, %Pipeline{ops: [%Ops.Vignette{strength: 0.3}]}} =
+    test "e_vignette:30 emits a Vignette operation with the parsed strength" do
+      assert {:ok, %Pipeline{operations: [%Operations.Vignette{strength: 0.3}]}} =
                Options.parse("e_vignette:30")
     end
 
-    test "e_improve emits an Enhance op" do
-      assert {:ok, %Pipeline{ops: [%Ops.Enhance{}]}} = Options.parse("e_improve")
+    test "e_improve emits an Enhance operation" do
+      assert {:ok, %Pipeline{operations: [%Operations.Enhance{}]}} = Options.parse("e_improve")
     end
 
     test "cs_<unsupported> returns :unsupported_option" do
@@ -902,22 +981,29 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
 
     test "unknown key strict=false ignored" do
-      assert {:ok, %Pipeline{ops: []}} = Options.parse("notarealkey_1", strict?: false)
+      assert {:ok, %Pipeline{operations: []}} = Options.parse("notarealkey_1", strict?: false)
     end
   end
 
   describe "round-trip canonical ordering" do
     test "rotate -> resize -> background -> border -> effect" do
-      for {effect, op} <- [
-            {"e_brightness:10", Ops.Adjust},
-            {"e_sharpen:20", Ops.Sharpen},
-            {"e_blur:200", Ops.Blur}
+      for {effect, operation} <- [
+            {"e_brightness:10", Operations.Adjust},
+            {"e_sharpen:20", Operations.Sharpen},
+            {"e_blur:200", Operations.Blur}
           ] do
         {:ok, pipeline} =
           Options.parse("#{effect},bo_2px_solid_fff,b_rgb:000,w_200,c_fill,a_90")
 
-        kinds = Enum.map(pipeline.ops, & &1.__struct__)
-        assert kinds == [Ops.Rotate, Ops.Resize, Ops.Background, Ops.Border, op]
+        kinds = Enum.map(pipeline.operations, & &1.__struct__)
+
+        assert kinds == [
+                 Operations.Rotate,
+                 Operations.Resize,
+                 Operations.Background,
+                 Operations.Border,
+                 operation
+               ]
       end
     end
   end

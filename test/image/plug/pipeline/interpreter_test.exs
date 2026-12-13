@@ -3,7 +3,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   alias Image.Plug.{Error, Pipeline}
   alias Image.Plug.Pipeline.Interpreter
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   doctest Interpreter
 
@@ -16,13 +16,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     %{image: image}
   end
 
-  test "no ops returns the input image unchanged", %{image: image} do
+  test "no operations returns the input image unchanged", %{image: image} do
     assert {:ok, ^image} = Interpreter.execute(Pipeline.new(), image)
   end
 
   test "Resize :contain shrinks to fit", %{image: image} do
     pipeline =
-      Pipeline.new() |> Pipeline.append(%Ops.Resize{width: 200, height: 200, fit: :contain})
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{width: 200, height: 200, fit: :contain})
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
 
@@ -34,7 +35,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   test "Resize :cover fills the box exactly", %{image: image} do
     pipeline =
-      Pipeline.new() |> Pipeline.append(%Ops.Resize{width: 200, height: 200, fit: :cover})
+      Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 200, height: 200, fit: :cover})
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
     assert Image.width(resized) == 200
@@ -43,7 +44,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   test "Resize :squeeze stretches to exact dimensions", %{image: image} do
     pipeline =
-      Pipeline.new() |> Pipeline.append(%Ops.Resize{width: 200, height: 100, fit: :squeeze})
+      Pipeline.new()
+      |> Pipeline.append(%Operations.Resize{width: 200, height: 100, fit: :squeeze})
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
     assert Image.width(resized) == 200
@@ -53,7 +55,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   test "Resize :scale_down does not upscale", %{image: image} do
     huge =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Resize{width: 5000, height: 5000, fit: :scale_down})
+      |> Pipeline.append(%Operations.Resize{width: 5000, height: 5000, fit: :scale_down})
 
     assert {:ok, resized} = Interpreter.execute(huge, image)
     assert Image.width(resized) <= Image.width(image)
@@ -62,7 +64,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   test "Resize :pad embeds the image in the requested canvas", %{image: image} do
     pipeline =
-      Pipeline.new() |> Pipeline.append(%Ops.Resize{width: 300, height: 300, fit: :pad})
+      Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 300, height: 300, fit: :pad})
 
     assert {:ok, padded} = Interpreter.execute(pipeline, image)
     assert Image.width(padded) == 300
@@ -70,7 +72,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Resize with only width preserves aspect ratio", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Resize{width: 320, fit: :contain})
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Resize{width: 320, fit: :contain})
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
     assert Image.width(resized) == 320
@@ -79,7 +81,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Rotate 90 swaps width and height", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Rotate{angle: 90})
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Rotate{angle: 90})
 
     assert {:ok, rotated} = Interpreter.execute(pipeline, image)
     assert Image.width(rotated) == Image.height(image)
@@ -87,7 +89,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Flip :horizontal preserves dimensions", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Flip{direction: :horizontal})
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Flip{direction: :horizontal})
 
     assert {:ok, flipped} = Interpreter.execute(pipeline, image)
     assert Image.width(flipped) == Image.width(image)
@@ -95,7 +97,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   test "Flip :both runs both axes", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Flip{direction: :both})
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Flip{direction: :both})
 
     assert {:ok, flipped} = Interpreter.execute(pipeline, image)
     assert Image.width(flipped) == Image.width(image)
@@ -106,31 +108,37 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     image: image
   } do
     width = Image.width(image)
-    trim = %Ops.Trim{mode: :explicit, top: 0, right: 0, bottom: 0, left: width - 1}
+    trim = %Operations.Trim{mode: :explicit, top: 0, right: 0, bottom: 0, left: width - 1}
 
-    run = fn op ->
+    run = fn operation ->
       Pipeline.new()
-      |> Pipeline.append(op)
+      |> Pipeline.append(operation)
       |> Interpreter.execute(image)
     end
 
     assert {:ok, column} = run.(trim)
     assert Image.width(column) == 1
 
-    for op <- [
+    for operation <- [
           %{trim | left: width},
           %{trim | right: 1},
           %{trim | left: 0, top: 999_999_999},
           %{trim | left: 0, top: 300, bottom: 300}
         ] do
-      assert {:error, %Error{tag: :invalid_option}} = run.(op)
+      assert {:error, %Error{tag: :invalid_option}} = run.(operation)
     end
   end
 
   test "Trim explicit removes the requested border", %{image: image} do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Trim{mode: :explicit, top: 10, right: 10, bottom: 10, left: 10})
+      |> Pipeline.append(%Operations.Trim{
+        mode: :explicit,
+        top: 10,
+        right: 10,
+        bottom: 10,
+        left: 10
+      })
 
     assert {:ok, trimmed} = Interpreter.execute(pipeline, image)
     assert Image.width(trimmed) == Image.width(image) - 20
@@ -139,7 +147,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   test "Trim border on a uniform image returns it unchanged" do
     uniform = Image.new!(64, 48, color: :white)
-    pipeline = Pipeline.append(Pipeline.new(), %Ops.Trim{mode: :border})
+    pipeline = Pipeline.append(Pipeline.new(), %Operations.Trim{mode: :border})
 
     assert {:ok, ^uniform} = Interpreter.execute(pipeline, uniform)
   end
@@ -148,21 +156,21 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     framed =
       Image.embed!(image, Image.width(image) + 40, Image.height(image) + 40, background: :white)
 
-    pipeline = Pipeline.append(Pipeline.new(), %Ops.Trim{mode: :border})
+    pipeline = Pipeline.append(Pipeline.new(), %Operations.Trim{mode: :border})
 
     assert {:ok, trimmed} = Interpreter.execute(pipeline, framed)
     assert Image.width(trimmed) < Image.width(framed)
     assert Image.height(trimmed) < Image.height(framed)
   end
 
-  test "Adjust no-op (all 1.0) is identity", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Adjust{})
+  test "Adjust no-operation (all 1.0) is identity", %{image: image} do
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{})
 
     assert {:ok, _adjusted} = Interpreter.execute(pipeline, image)
   end
 
   test "Adjust with non-default brightness produces a new image", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Adjust{brightness: 1.2})
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Adjust{brightness: 1.2})
 
     assert {:ok, _adjusted} = Interpreter.execute(pipeline, image)
   end
@@ -204,14 +212,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   test "Sharpen and Blur run cleanly", %{image: image} do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Sharpen{sigma: 1.0})
-      |> Pipeline.append(%Ops.Blur{sigma: 1.0})
+      |> Pipeline.append(%Operations.Sharpen{sigma: 1.0})
+      |> Pipeline.append(%Operations.Blur{sigma: 1.0})
 
     assert {:ok, _result} = Interpreter.execute(pipeline, image)
   end
 
   test "Background flattens transparency against the given colour", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Background{color: "#ff0000"})
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Background{color: "#ff0000"})
 
     assert {:ok, _flattened} = Interpreter.execute(pipeline, image)
   end
@@ -219,7 +227,13 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   test "Border embeds the image in a larger canvas", %{image: image} do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Border{color: "#ff0000", top: 5, right: 10, bottom: 15, left: 20})
+      |> Pipeline.append(%Operations.Border{
+        color: "#ff0000",
+        top: 5,
+        right: 10,
+        bottom: 15,
+        left: 20
+      })
 
     assert {:ok, bordered} = Interpreter.execute(pipeline, image)
     assert Image.width(bordered) == Image.width(image) + 30
@@ -229,7 +243,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   test "Resize with dpr=2 doubles target dimensions", %{image: image} do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Resize{width: 100, height: 100, fit: :cover, dpr: 2})
+      |> Pipeline.append(%Operations.Resize{width: 100, height: 100, fit: :cover, dpr: 2})
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
     assert Image.width(resized) == 200
@@ -239,7 +253,12 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   test "Resize fit=cover with gravity=:north_west crops to top-left", %{image: image} do
     pipeline =
       Pipeline.new()
-      |> Pipeline.append(%Ops.Resize{width: 200, height: 100, fit: :cover, gravity: :north_west})
+      |> Pipeline.append(%Operations.Resize{
+        width: 200,
+        height: 100,
+        fit: :cover,
+        gravity: :north_west
+      })
 
     assert {:ok, resized} = Interpreter.execute(pipeline, image)
     assert Image.width(resized) == 200
@@ -254,7 +273,11 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     @red_sides %{color: "#ff0000", top: 20, right: 20, bottom: 20, left: 20}
 
     defp gain_map_after(operation, source \\ Image.open!(@ultra_hdr)) do
-      pipeline = %Pipeline{ops: List.wrap(operation), output: %Ops.Format{color_profile: :keep}}
+      pipeline = %Pipeline{
+        operations: List.wrap(operation),
+        output: %Operations.Format{color_profile: :keep}
+      }
+
       resolve = fn _source -> Image.new(40, 40, color: [0, 0, 255]) end
       options = [output_format: :jpeg, resolve_layer_source: resolve]
 
@@ -264,7 +287,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     defp red_border(sides) do
-      struct!(Ops.Border, Map.merge(@red_sides, sides))
+      struct!(Operations.Border, Map.merge(@red_sides, sides))
     end
 
     test "adds no light under a border drawn inside the image" do
@@ -292,10 +315,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "goes where a border covers everything, or a colour shows through the image" do
       for operation <- [
             red_border(%{placement: :inside, top: 130, bottom: 130}),
-            %Ops.Opacity{factor: 0.5},
-            %Ops.Fade{edges: [:top], length: 0.2},
-            %Ops.ReplaceColor{to: "#00ff00", from: "#e8e8e8"},
-            %Ops.Draw{layers: [%Ops.Draw.Layer{source: :layer}]}
+            %Operations.Opacity{factor: 0.5},
+            %Operations.Fade{edges: [:top], length: 0.2},
+            %Operations.ReplaceColor{to: "#00ff00", from: "#e8e8e8"},
+            %Operations.Draw{layers: [%Operations.Draw.Layer{source: :layer}]}
           ] do
         assert is_nil(gain_map_after(operation)), inspect(operation)
       end
@@ -303,9 +326,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "follows the geometry of the image, and is dark around it" do
       for {operation, size} <- [
-            {%Ops.Resize{width: 240}, {120, 65}},
-            {%Ops.Crop{x: 0, y: 0, width: 200, height: 100}, {100, 50}},
-            {%Ops.Rotate{angle: 90}, {130, 240}}
+            {%Operations.Resize{width: 240}, {120, 65}},
+            {%Operations.Crop{x: 0, y: 0, width: 200, height: 100}, {100, 50}},
+            {%Operations.Rotate{angle: 90}, {130, 240}}
           ] do
         {width, height, 1} = Image.shape(gain_map_after(operation))
         assert_in_delta width, elem(size, 0), 1
@@ -314,8 +337,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       for operation <- [
             red_border(%{placement: :outside}),
-            %Ops.Resize{width: 400, height: 400, fit: :pad, background: "red"},
-            %Ops.Rotate{angle: 20}
+            %Operations.Resize{width: 400, height: 400, fit: :pad, background: "red"},
+            %Operations.Rotate{angle: 20}
           ] do
         assert Image.get_pixel!(gain_map_after(operation), 2, 2) == [0]
       end
@@ -324,7 +347,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "is left out of an image that has none" do
       image = Image.new!(60, 60, color: [10, 20, 30])
       assert is_nil(gain_map_after(red_border(%{placement: :inside}), image))
-      assert is_nil(gain_map_after(%Ops.Opacity{factor: 0.5}, image))
+      assert is_nil(gain_map_after(%Operations.Opacity{factor: 0.5}, image))
     end
   end
 
@@ -340,7 +363,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     defp filled(image, operation, format) do
       options = [output_format: format]
-      assert {:ok, filled} = Interpreter.execute(%Pipeline{ops: [operation]}, image, options)
+
+      assert {:ok, filled} =
+               Interpreter.execute(%Pipeline{operations: [operation]}, image, options)
+
       filled
     end
 
@@ -360,13 +386,13 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "leaves the image as translucent as the colour" do
       for jpeg <- [:blend, :opaque, :drop_opacity], format <- [:png, :webp] do
         steps()
-        |> filled(%Ops.Background{color: @half_red, jpeg: jpeg}, format)
+        |> filled(%Operations.Background{color: @half_red, jpeg: jpeg}, format)
         |> assert_steps(@blended)
       end
 
       # An overlay is never a JPEG of its own.
-      op = %Ops.Background{color: @half_red}
-      assert_steps(filled(steps(), op, nil), @blended)
+      operation = %Operations.Background{color: @half_red}
+      assert_steps(filled(steps(), operation, nil), @blended)
     end
 
     test "becomes what the CDN makes of it in a JPEG" do
@@ -376,38 +402,47 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       for format <- [:jpeg, :baseline_jpeg],
           {jpeg, expected} <- [blend: @blended, opaque: opaque, drop_opacity: dropped] do
         steps()
-        |> filled(%Ops.Background{color: @half_red, jpeg: jpeg}, format)
+        |> filled(%Operations.Background{color: @half_red, jpeg: jpeg}, format)
         |> assert_steps(expected)
       end
     end
 
     test "changes nothing without opacity, and is the colour alone in a JPEG" do
       for color <- ["#ff000000", "transparent"] do
-        op = %Ops.Background{color: color, jpeg: :drop_opacity}
-        assert_steps(filled(steps(), op, :png), for(a <- [0, 128, 255], do: [255, 255, 255, a]))
+        operation = %Operations.Background{color: color, jpeg: :drop_opacity}
+
+        assert_steps(
+          filled(steps(), operation, :png),
+          for(a <- [0, 128, 255], do: [255, 255, 255, a])
+        )
       end
 
-      op = %Ops.Background{color: "#ff000000", jpeg: :drop_opacity}
-      assert_steps(filled(steps(), op, :jpeg), [[255, 0, 0], [255, 255, 255], [255, 255, 255]])
+      operation = %Operations.Background{color: "#ff000000", jpeg: :drop_opacity}
+
+      assert_steps(filled(steps(), operation, :jpeg), [
+        [255, 0, 0],
+        [255, 255, 255],
+        [255, 255, 255]
+      ])
     end
 
     test "leaves an opaque image as it is" do
       image = Image.new!(30, 10, color: [10, 20, 30])
 
       for format <- [:png, :jpeg], jpeg <- [:blend, :opaque, :drop_opacity] do
-        op = %Ops.Background{color: @half_red, jpeg: jpeg}
-        assert_steps(filled(image, op, format), List.duplicate([10, 20, 30], 3))
+        operation = %Operations.Background{color: @half_red, jpeg: jpeg}
+        assert_steps(filled(image, operation, format), List.duplicate([10, 20, 30], 3))
       end
     end
 
     test "works in every colourspace" do
       for colorspace <- [:bw, :grey16, :rgb16, :scrgb, :lab], format <- [:png, :jpeg] do
-        op = %Ops.Background{color: @half_red, jpeg: :drop_opacity}
+        operation = %Operations.Background{color: @half_red, jpeg: :drop_opacity}
 
         filled =
           steps()
           |> Image.to_colorspace!(colorspace)
-          |> filled(op, format)
+          |> filled(operation, format)
           |> Image.to_colorspace!(:srgb)
 
         assert [red, green | _rest] = Image.get_pixel!(filled, 5, 5)
@@ -417,7 +452,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "is opaque in the padding of a JPEG only when asked" do
-      pad = %Ops.Resize{width: 30, height: 30, fit: :pad, background: @half_red}
+      pad = %Operations.Resize{width: 30, height: 30, fit: :pad, background: @half_red}
       opaque = %{pad | opaque_jpeg_padding?: true}
       image = Image.new!(30, 10, color: [10, 20, 30])
 
@@ -427,8 +462,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "shows the base through the fill of a layer" do
-      layer = %Ops.Draw.Layer{source: :layer, background: @half_red}
-      pipeline = %Pipeline{ops: [%Ops.Draw{layers: [layer]}]}
+      layer = %Operations.Draw.Layer{source: :layer, background: @half_red}
+      pipeline = %Pipeline{operations: [%Operations.Draw{layers: [layer]}]}
       base = Image.new!(30, 10, color: [0, 0, 255])
       resolve = fn _source -> {:ok, steps()} end
 
@@ -455,7 +490,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     defp cropped(fit, gravity) do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Resize{width: 10, height: 10, fit: fit, gravity: gravity})
+        |> Pipeline.append(%Operations.Resize{width: 10, height: 10, fit: fit, gravity: gravity})
 
       {:ok, resized} = Interpreter.execute(pipeline, red_green())
       resized
@@ -497,7 +532,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Resize{
+        |> Pipeline.append(%Operations.Resize{
           width: 10,
           height: 10,
           fit: :cover,
@@ -539,7 +574,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         |> Image.Draw.rect!(15, 0, 1, 10, color: :red)
 
       for fit <- [:cover, :crop, :extract], gravity <- [:center, :north, :south] do
-        resize = %Ops.Resize{width: 11, height: 10, fit: fit, gravity: gravity}
+        resize = %Operations.Resize{width: 11, height: 10, fit: fit, gravity: gravity}
         {:ok, cut} = Interpreter.execute(Pipeline.append(Pipeline.new(), resize), stripes)
 
         assert {fit, gravity, Image.get_pixel!(cut, 0, 5)} == {fit, gravity, [255, 0, 0]}
@@ -556,7 +591,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       for {fit, plain} <- [cover: :contain, crop: :scale_down],
           size <- [[width: 200], [height: 41]] do
         render = fn fit ->
-          resize = struct!(Ops.Resize, [fit: fit] ++ size)
+          resize = struct!(Operations.Resize, [fit: fit] ++ size)
           {:ok, resized} = Interpreter.execute(Pipeline.append(Pipeline.new(), resize), image)
           {Image.shape(resized), Image.write!(resized, :memory, suffix: ".png")}
         end
@@ -1163,20 +1198,20 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         {:ok, pipeline} = Image.Plug.Provider.Cloudinary.Options.parse("c_crop," <> options)
 
         result = Interpreter.execute(pipeline, located())
-        assert {options, {:error, %Error{tag: :invalid_option}}} = {options, result}
+        assert {^options, {:error, %Error{tag: :invalid_option}}} = {options, result}
       end
     end
 
     test "a fit that keeps the whole image does not crop by its gravity" do
       for fit <- [:pad, :pad_scale_down, :pad_unscaled, :pad_extend],
           gravity <- [:face, :auto, :north, {:pixel, 5, 5}, {:crop_offset, 900, 900}] do
-        resize = %Ops.Resize{width: 300, height: 273, fit: fit}
+        resize = %Operations.Resize{width: 300, height: 273, fit: fit}
         image = Image.open!(@portrait)
 
-        assert {:ok, centred} = Interpreter.execute(%Pipeline{ops: [resize]}, image)
+        assert {:ok, centred} = Interpreter.execute(%Pipeline{operations: [resize]}, image)
 
         assert {:ok, placed} =
-                 Interpreter.execute(%Pipeline{ops: [%{resize | gravity: gravity}]}, image)
+                 Interpreter.execute(%Pipeline{operations: [%{resize | gravity: gravity}]}, image)
 
         assert Image.shape(placed) == Image.shape(centred)
         assert {:ok, +0.0, _difference} = Image.compare(placed, centred, metric: :ae)
@@ -1308,7 +1343,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       {Image.width(image), Image.height(image)}
     end
 
-    test "an image is turned upright from its EXIF orientation before any op" do
+    test "an image is turned upright from its EXIF orientation before any operation" do
       cloudflare = Image.Plug.Provider.Cloudflare.Options
 
       assert oriented_size(cloudflare, "blur=5") == {100, 300}
@@ -1426,7 +1461,12 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "crop with a compass gravity never enlarges" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Resize{width: 100, height: 100, fit: :crop, gravity: :west})
+        |> Pipeline.append(%Operations.Resize{
+          width: 100,
+          height: 100,
+          fit: :crop,
+          gravity: :west
+        })
 
       {:ok, resized} = Interpreter.execute(pipeline, red_green())
 
@@ -1434,8 +1474,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
-  test "Segment is a no-op placeholder", %{image: image} do
-    pipeline = Pipeline.new() |> Pipeline.append(%Ops.Segment{kind: :foreground})
+  test "Segment is a no-operation placeholder", %{image: image} do
+    pipeline = Pipeline.new() |> Pipeline.append(%Operations.Segment{kind: :foreground})
 
     assert {:ok, ^image} = Interpreter.execute(pipeline, image)
   end
@@ -1450,12 +1490,12 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "composes a watermark at the configured offset", %{image: image} do
-      layer = %Ops.Draw.Layer{
+      layer = %Operations.Draw.Layer{
         source: Image.Plug.Source.hosted("acct", "wm.png"),
         position: {:offset, [top: nil, right: 10, bottom: 10, left: nil]}
       }
 
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Draw{layers: [layer]})
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       assert {:ok, composed} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
@@ -1466,11 +1506,11 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "composes multiple layers in declared order", %{image: image} do
-      layer = %Ops.Draw.Layer{source: Image.Plug.Source.hosted("a", "b.png")}
+      layer = %Operations.Draw.Layer{source: Image.Plug.Source.hosted("a", "b.png")}
 
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Draw{layers: [layer, layer]})
+        |> Pipeline.append(%Operations.Draw{layers: [layer, layer]})
 
       assert {:ok, composed} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
@@ -1479,29 +1519,29 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "errors when no resolver is supplied", %{image: image} do
-      layer = %Ops.Draw.Layer{source: Image.Plug.Source.hosted("a", "b.png")}
+      layer = %Operations.Draw.Layer{source: Image.Plug.Source.hosted("a", "b.png")}
 
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Draw{layers: [layer]})
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       assert {:error, %Error{tag: :invalid_option}} = Interpreter.execute(pipeline, image, [])
     end
 
-    test "an empty Draw op errors :not_implemented", %{image: image} do
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Draw{layers: []})
+    test "an empty Draw operation errors :not_implemented", %{image: image} do
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: []})
 
       assert {:error, %Error{tag: :not_implemented}} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
     end
 
     test "resizes the layer when width/height set", %{image: image} do
-      layer = %Ops.Draw.Layer{
+      layer = %Operations.Draw.Layer{
         source: Image.Plug.Source.hosted("a", "b.png"),
         width: 25,
         height: 25,
         fit: :cover
       }
 
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Draw{layers: [layer]})
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       assert {:ok, _composed} =
                Interpreter.execute(pipeline, image, resolve_layer_source: watermark_resolver())
@@ -1515,8 +1555,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     # A 100×80 opaque blue base and the layer drawn onto it.
     defp draw(overlay, fields, base \\ Image.new!(100, 80, color: [0, 0, 255])) do
-      layer = struct!(Ops.Draw.Layer, [source: Image.Plug.Source.hosted("a", "b.png")] ++ fields)
-      pipeline = Pipeline.new() |> Pipeline.append(%Ops.Draw{layers: [layer]})
+      layer =
+        struct!(Operations.Draw.Layer, [source: Image.Plug.Source.hosted("a", "b.png")] ++ fields)
+
+      pipeline = Pipeline.new() |> Pipeline.append(%Operations.Draw{layers: [layer]})
 
       Interpreter.execute(pipeline, base, resolve_layer_source: fn _source -> {:ok, overlay} end)
     end
@@ -1696,7 +1738,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
-  describe "Draw layer ops" do
+  describe "Draw layer operations" do
     defp render_layers(options, images) do
       {:ok, pipeline} = Image.Plug.Provider.ImageKit.Options.parse(options)
       {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
@@ -1762,7 +1804,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       else
         pipeline =
           Pipeline.new()
-          |> Pipeline.append(%Ops.Resize{
+          |> Pipeline.append(%Operations.Resize{
             width: 200,
             height: 200,
             fit: :cover,
@@ -1878,8 +1920,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       image = face_and_decoy()
 
       for gravity <- [:center, :face] do
-        resize = %Ops.Resize{width: 300, height: 300, fit: :pad, gravity: gravity}
-        assert {:ok, padded} = Interpreter.execute(%Pipeline{ops: [resize]}, image)
+        resize = %Operations.Resize{width: 300, height: 300, fit: :pad, gravity: gravity}
+        assert {:ok, padded} = Interpreter.execute(%Pipeline{operations: [resize]}, image)
         assert {:ok, {0, 100, 300, 100}} = Image.find_trim(padded, background: :white)
       end
     end
@@ -1902,9 +1944,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   describe "Sharpen" do
-    defp sharpened(op, image) do
+    defp sharpened(operation, image) do
       Pipeline.new()
-      |> Pipeline.append(op)
+      |> Pipeline.append(operation)
       |> Interpreter.execute(image)
     end
 
@@ -1916,17 +1958,17 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "the default method is Image.sharpen/2" do
-      {:ok, sharpened} = sharpened(%Ops.Sharpen{sigma: 2.0}, grey_step())
+      {:ok, sharpened} = sharpened(%Operations.Sharpen{sigma: 2.0}, grey_step())
       assert Image.to_list(sharpened) == Image.to_list(Image.sharpen!(grey_step(), sigma: 2.0))
     end
 
-    test "method: :unsharp_mask is Image.unsharp_mask/2 with the op's fields" do
-      for {op, options} <- [
-            {%Ops.Sharpen{average: :box, amount: 2.0}, [average: :box, amount: 2.0]},
-            {%Ops.Sharpen{sigma: 1.5, radius: 2, threshold: 0.02},
+    test "method: :unsharp_mask is Image.unsharp_mask/2 with the operation's fields" do
+      for {operation, options} <- [
+            {%Operations.Sharpen{average: :box, amount: 2.0}, [average: :box, amount: 2.0]},
+            {%Operations.Sharpen{sigma: 1.5, radius: 2, threshold: 0.02},
              [sigma: 1.5, radius: 2, threshold: 0.02]}
           ] do
-        {:ok, sharpened} = sharpened(%{op | method: :unsharp_mask}, grey_step())
+        {:ok, sharpened} = sharpened(%{operation | method: :unsharp_mask}, grey_step())
         expected = Image.unsharp_mask!(grey_step(), options)
         assert Image.to_list(sharpened) == Image.to_list(expected)
         refute Image.to_list(sharpened) == Image.to_list(grey_step())
@@ -1934,9 +1976,9 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "light: :linear sharpens light and gives back the image's color space" do
-      op = %Ops.Sharpen{method: :unsharp_mask, sigma: 1.7}
-      {:ok, encoded} = sharpened(op, grey_step())
-      {:ok, linear} = sharpened(%{op | light: :linear}, grey_step())
+      operation = %Operations.Sharpen{method: :unsharp_mask, sigma: 1.7}
+      {:ok, encoded} = sharpened(operation, grey_step())
+      {:ok, linear} = sharpened(%{operation | light: :linear}, grey_step())
 
       assert Image.colorspace(linear) == :srgb
       assert Image.get_pixel!(linear, 19, 10) < Image.get_pixel!(encoded, 19, 10)
@@ -1948,26 +1990,29 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         |> Image.new!(20, color: [90, 90, 90, 100], bands: 4)
         |> Image.Draw.rect!(20, 0, 20, 20, color: [150, 150, 150, 200])
 
-      op = %Ops.Sharpen{method: :unsharp_mask, sigma: 1.0}
-      {:ok, kept} = sharpened(%{op | alpha: :keep}, image)
-      {:ok, sharpened} = sharpened(op, image)
+      operation = %Operations.Sharpen{method: :unsharp_mask, sigma: 1.0}
+      {:ok, kept} = sharpened(%{operation | alpha: :keep}, image)
+      {:ok, sharpened} = sharpened(operation, image)
 
       assert List.last(Image.get_pixel!(kept, 19, 10)) == 100
       assert List.last(Image.get_pixel!(sharpened, 19, 10)) < 100
     end
 
     test "an amount of 0.0 or a sigma of 0.0 changes nothing" do
-      for op <- [%Ops.Sharpen{}, %Ops.Sharpen{method: :unsharp_mask, amount: 0.0}] do
-        {:ok, image} = sharpened(op, grey_step())
+      for operation <- [
+            %Operations.Sharpen{},
+            %Operations.Sharpen{method: :unsharp_mask, amount: 0.0}
+          ] do
+        {:ok, image} = sharpened(operation, grey_step())
         assert Image.to_list(image) == Image.to_list(grey_step())
       end
     end
   end
 
   describe "Blur" do
-    defp blurred(op, image) do
+    defp blurred(operation, image) do
       Pipeline.new()
-      |> Pipeline.append(op)
+      |> Pipeline.append(operation)
       |> Interpreter.execute(image)
     end
 
@@ -1983,7 +2028,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "light: :linear averages light, :encoded averages pixel values" do
-      blur = %Ops.Blur{sigma: 3.0, mask: :full}
+      blur = %Operations.Blur{sigma: 3.0, mask: :full}
       {:ok, encoded} = blurred(blur, step())
       {:ok, linear} = blurred(%{blur | light: :linear}, step())
 
@@ -1994,8 +2039,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "mask: :full reaches further than :short" do
-      {:ok, short} = blurred(%Ops.Blur{sigma: 3.0}, step())
-      {:ok, full} = blurred(%Ops.Blur{sigma: 3.0, mask: :full}, step())
+      {:ok, short} = blurred(%Operations.Blur{sigma: 3.0}, step())
+      {:ok, full} = blurred(%Operations.Blur{sigma: 3.0, mask: :full}, step())
 
       assert grey_at(short, 13, 10) == 0
       assert grey_at(full, 13, 10) > 0
@@ -2004,7 +2049,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "edges: :mirror reflects the image, :copy repeats its edge pixels" do
       # A white column one pixel in from the left edge.
       image = 40 |> Image.new!(20, color: :black) |> Image.Draw.rect!(1, 0, 1, 20, color: :white)
-      blur = %Ops.Blur{sigma: 2.0, mask: :full}
+      blur = %Operations.Blur{sigma: 2.0, mask: :full}
       {:ok, copied} = blurred(blur, image)
       {:ok, mirrored} = blurred(%{blur | edges: :mirror}, image)
 
@@ -2025,14 +2070,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
           sigma <- [0.7, 5.0, 176.0],
           edges <- [:copy, :mirror],
           light <- [:encoded, :linear] do
-        blur = %Ops.Blur{sigma: sigma, mask: :full, edges: edges, light: light}
+        blur = %Operations.Blur{sigma: sigma, mask: :full, edges: edges, light: light}
         assert {:ok, blurred} = blurred(blur, image)
         assert Image.shape(blurred) == Image.shape(image)
         assert Image.band_format(blurred) == Image.band_format(image)
         assert Image.colorspace(blurred) == Image.colorspace(image)
       end
 
-      blur = %Ops.Blur{sigma: 5.0, mask: :full, edges: :mirror, light: :linear}
+      blur = %Operations.Blur{sigma: 5.0, mask: :full, edges: :mirror, light: :linear}
       {:ok, flat} = blurred(blur, rgba)
       assert Image.get_pixel!(flat, 0, 0) == [10, 200, 30, 128]
     end
@@ -2045,7 +2090,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       for scale <- [0.5, 0.3, 0.05, 0.017, 0.001, 1.0e-9, {:auto, 1}, {:auto, 3}] do
         assert {:ok, pixelated} =
                  Pipeline.new()
-                 |> Pipeline.append(%Ops.Pixelate{scale: scale})
+                 |> Pipeline.append(%Operations.Pixelate{scale: scale})
                  |> Interpreter.execute(image)
 
         assert {scale, Image.shape(pixelated)} == {scale, Image.shape(image)}
@@ -2058,7 +2103,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       # 1000x666 gives 12 blocks across, of 83.3 pixels.
       {:ok, pixelated} =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Pixelate{scale: {:auto, 1}})
+        |> Pipeline.append(%Operations.Pixelate{scale: {:auto, 1}})
         |> Interpreter.execute(image)
 
       row = for x <- 0..999, do: Image.get_pixel!(pixelated, x, 300)
@@ -2068,15 +2113,15 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   describe "PixelateFaces" do
-    test "no-ops when :image_vision isn't loaded", %{image: image} do
+    test "no-operations when :image_vision isn't loaded", %{image: image} do
       if Code.ensure_loaded?(Image.FaceDetection) do
         :skipped
       else
         pipeline =
           Pipeline.new()
-          |> Pipeline.append(%Ops.PixelateFaces{scale: 0.05})
+          |> Pipeline.append(%Operations.PixelateFaces{scale: 0.05})
 
-        # Without face detection, the op silently returns the
+        # Without face detection, the operation silently returns the
         # input unchanged — so the request still succeeds.
         assert {:ok, _result} = Interpreter.execute(pipeline, image)
       end
@@ -2087,7 +2132,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "applies a built-in profile via Image.to_colorspace/3", %{image: image} do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.IccTransform{profile: :srgb, intent: :perceptual})
+        |> Pipeline.append(%Operations.IccTransform{profile: :srgb, intent: :perceptual})
 
       assert {:ok, converted} = Interpreter.execute(pipeline, image)
       assert Image.width(converted) == Image.width(image)
@@ -2096,7 +2141,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "rejects an unknown profile with a structured error", %{image: image} do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.IccTransform{profile: :not_a_real_profile})
+        |> Pipeline.append(%Operations.IccTransform{profile: :not_a_real_profile})
 
       assert {:error, %Error{tag: :pipeline_failed}} = Interpreter.execute(pipeline, image)
     end
@@ -2108,7 +2153,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Opacity{factor: 0.5})
+        |> Pipeline.append(%Operations.Opacity{factor: 0.5})
 
       assert {:ok, translucent} = Interpreter.execute(pipeline, image)
       assert Image.has_alpha?(translucent)
@@ -2118,19 +2163,19 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   describe "Rotate corners" do
     test "opaque_corners colours those of an image without transparency only" do
-      op = %Ops.Rotate{angle: 45, opaque_corners: "red"}
+      operation = %Operations.Rotate{angle: 45, opaque_corners: "red"}
 
       for {color, corner} <- [{[0, 0, 255], [255, 0, 0, 255]}, {[0, 0, 255, 255], [0, 0, 0, 0]}] do
         image = Image.new!(40, 40, color: color)
-        assert {:ok, rotated} = Interpreter.execute(%Pipeline{ops: [op]}, image)
+        assert {:ok, rotated} = Interpreter.execute(%Pipeline{operations: [operation]}, image)
         assert Image.get_pixel!(rotated, 0, 0) == corner
       end
     end
 
     test "jpeg_corners colours them only when the output is JPEG" do
       image = Image.new!(40, 40, color: [0, 0, 255])
-      op = %Ops.Rotate{angle: 45, jpeg_corners: "white"}
-      pipeline = Pipeline.append(Pipeline.new(), op)
+      operation = %Operations.Rotate{angle: 45, jpeg_corners: "white"}
+      pipeline = Pipeline.append(Pipeline.new(), operation)
 
       assert {:ok, jpeg} = Interpreter.execute(pipeline, image, output_format: :jpeg)
       assert Image.get_pixel!(jpeg, 0, 0) == [255, 255, 255, 255]
@@ -2146,8 +2191,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "works out a missing side from the scaled one" do
       # 100 wide is 66.67 high, so 200 wide is 133, not twice 67.
       for fit <- [:squeeze, :contain, :cover] do
-        op = %Ops.Resize{width: 100, dpr: 2, fit: fit}
-        pipeline = Pipeline.append(Pipeline.new(), op)
+        operation = %Operations.Resize{width: 100, dpr: 2, fit: fit}
+        pipeline = Pipeline.append(Pipeline.new(), operation)
 
         assert {:ok, resized} = Interpreter.execute(pipeline, Image.new!(864, 576))
         assert {fit, Image.shape(resized)} == {fit, {200, 133, 3}}
@@ -2162,19 +2207,20 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {105, 1.1, {116, 77}},
             {100, 0.5, {50, 33}}
           ] do
-        assert {width, dpr, resized_size(%Ops.Resize{width: width, dpr: dpr, fit: :squeeze})} ==
+        assert {width, dpr,
+                resized_size(%Operations.Resize{width: width, dpr: dpr, fit: :squeeze})} ==
                  {width, dpr, size}
       end
     end
 
     test "scales an extracted region by a decimal" do
-      resize = %Ops.Resize{width: 101, height: 99, dpr: 1.5, fit: :extract}
+      resize = %Operations.Resize{width: 101, height: 99, dpr: 1.5, fit: :extract}
       assert resized_size(resize) == {152, 149}
     end
   end
 
   describe "Resize with relative sides" do
-    defp resized_size(%Ops.Resize{} = resize, image \\ Image.new!(864, 576)) do
+    defp resized_size(%Operations.Resize{} = resize, image \\ Image.new!(864, 576)) do
       pipeline = Pipeline.append(Pipeline.new(), resize)
       assert {:ok, resized} = Interpreter.execute(pipeline, image)
       {Image.width(resized), Image.height(resized)}
@@ -2191,7 +2237,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {0.0001, 1, {1, 1}}
           ] do
         side = {:relative, fraction, :down}
-        resize = %Ops.Resize{width: side, height: side, dpr: dpr, fit: :squeeze}
+        resize = %Operations.Resize{width: side, height: side, dpr: dpr, fit: :squeeze}
         assert {fraction, dpr, resized_size(resize)} == {fraction, dpr, size}
       end
     end
@@ -2205,7 +2251,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {nil, 0.1, 1.5, {621, 414}},
             {1, nil, 1, {4136, 2757}}
           ] do
-        resize = %Ops.Resize{width: nearest(width), height: nearest(height), dpr: dpr}
+        resize = %Operations.Resize{width: nearest(width), height: nearest(height), dpr: dpr}
         assert {width, height, dpr, resized_size(resize, image)} == {width, height, dpr, size}
       end
     end
@@ -2216,8 +2262,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "a ratio takes the missing side from a relative one" do
       image = Image.new!(260, 53)
       half = {:relative, 0.5, :nearest}
-      wide = %Ops.Resize{width: half, height: {:ratio, 2 / 3}, fit: :cover}
-      high = %Ops.Resize{width: {:ratio, 3 / 2}, height: half, fit: :cover}
+      wide = %Operations.Resize{width: half, height: {:ratio, 2 / 3}, fit: :cover}
+      high = %Operations.Resize{width: {:ratio, 3 / 2}, height: half, fit: :cover}
 
       assert resized_size(wide, image) == {130, 87}
       assert resized_size(high, image) == {40, 27}
@@ -2227,7 +2273,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       half = {:relative, 0.5, :down}
       image = Image.new!(864, 576) |> Image.Draw.rect!(86, 58, 432, 288, color: :red)
 
-      resize = %Ops.Resize{
+      resize = %Operations.Resize{
         width: half,
         height: half,
         fit: :extract,
@@ -2243,12 +2289,12 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "a side is relative to the image as it enters the stage" do
-      half = %Ops.Resize{width: {:relative, 0.5, :nearest}}
+      half = %Operations.Resize{width: {:relative, 0.5, :nearest}}
 
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Resize{width: 200})
-        |> Pipeline.append(%Ops.Stage{})
+        |> Pipeline.append(%Operations.Resize{width: 200})
+        |> Pipeline.append(%Operations.Stage{})
         |> Pipeline.append(half)
 
       assert {:ok, resized} = Interpreter.execute(pipeline, Image.new!(800, 400))
@@ -2258,7 +2304,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   describe "Equalize" do
     defp equalized(image) do
-      pipeline = Pipeline.append(Pipeline.new(), %Ops.Equalize{})
+      pipeline = Pipeline.append(Pipeline.new(), %Operations.Equalize{})
       {:ok, equalized} = Interpreter.execute(pipeline, image)
       equalized
     end
@@ -2321,7 +2367,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   describe "Vignette" do
     defp vignette_alpha(strength, points, image \\ Image.new!(200, 200, color: [0, 0, 255])) do
-      pipeline = Pipeline.append(Pipeline.new(), %Ops.Vignette{strength: strength})
+      pipeline = Pipeline.append(Pipeline.new(), %Operations.Vignette{strength: strength})
       assert {:ok, vignetted} = Interpreter.execute(pipeline, image)
       for {x, y} <- points, do: Image.get_pixel!(vignetted, x, y) |> List.last()
     end
@@ -2353,7 +2399,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   describe "Rounded" do
     defp rounded(radius, image) do
-      pipeline = Pipeline.append(Pipeline.new(), %Ops.Rounded{radius: radius})
+      pipeline = Pipeline.append(Pipeline.new(), %Operations.Rounded{radius: radius})
       assert {:ok, rounded} = Interpreter.execute(pipeline, image)
       rounded
     end
@@ -2382,8 +2428,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     defp circle(radius) do
-      op = %Ops.Rounded{radius: radius, circle: true}
-      pipeline = Pipeline.append(Pipeline.new(), op)
+      operation = %Operations.Rounded{radius: radius, circle: true}
+      pipeline = Pipeline.append(Pipeline.new(), operation)
       {:ok, cut} = Interpreter.execute(pipeline, Image.new!(100, 60, color: [0, 0, 255]))
       Image.shape(cut)
     end
@@ -2407,39 +2453,39 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       |> Image.to_colorspace!(colorspace)
     end
 
-    defp replaced(image, op) do
-      pipeline = Pipeline.append(Pipeline.new(), op)
+    defp replaced(image, operation) do
+      pipeline = Pipeline.append(Pipeline.new(), operation)
       assert {:ok, replaced} = Interpreter.execute(pipeline, image)
       for x <- [5, 35], do: Image.get_pixel!(replaced, x, 10)
     end
 
     test "puts a colour into a greyscale image" do
       for colorspace <- [:bw, :grey16], from <- [:auto, "#3c3c3c"] do
-        op = %Ops.ReplaceColor{to: "#804020", from: from}
+        operation = %Operations.ReplaceColor{to: "#804020", from: from}
 
-        assert {colorspace, from, replaced(two_greys(colorspace), op)} ==
+        assert {colorspace, from, replaced(two_greys(colorspace), operation)} ==
                  {colorspace, from, [[128, 64, 32], [200, 200, 200]]}
       end
     end
 
     test "keeps the alpha band of a greyscale image" do
       {:ok, image} = Image.add_alpha(two_greys(:bw), :opaque)
-      op = %Ops.ReplaceColor{to: "#804020", from: "#3c3c3c"}
-      assert replaced(image, op) == [[128, 64, 32, 255], [200, 200, 200, 255]]
+      operation = %Operations.ReplaceColor{to: "#804020", from: "#3c3c3c"}
+      assert replaced(image, operation) == [[128, 64, 32, 255], [200, 200, 200, 255]]
     end
 
     test "does not find a colour in a greyscale image by its grey" do
       # The grey of this green is 60, the left half.
       [grey] = Image.Pixel.to_pixel!(two_greys(:bw), "#005000")
-      op = %Ops.ReplaceColor{to: "#000000", from: "#005000"}
+      operation = %Operations.ReplaceColor{to: "#000000", from: "#005000"}
 
-      assert {grey in 40..80, replaced(two_greys(:bw), op)} ==
+      assert {grey in 40..80, replaced(two_greys(:bw), operation)} ==
                {true, [[60, 60, 60], [200, 200, 200]]}
     end
 
     test "leaves an 8-bit greyscale image grey when every colour is grey" do
-      op = %Ops.ReplaceColor{to: "#ffffff", from: "#3c3c3c"}
-      assert replaced(two_greys(:bw), op) == [[255], [200]]
+      operation = %Operations.ReplaceColor{to: "#ffffff", from: "#3c3c3c"}
+      assert replaced(two_greys(:bw), operation) == [[255], [200]]
     end
 
     # The left half is green and the right half red.
@@ -2459,14 +2505,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test ":shift moves the colour in every kind of image" do
-      op = %Ops.ReplaceColor{method: :shift, from: "#3c7828", to: "#804020"}
+      operation = %Operations.ReplaceColor{method: :shift, from: "#3c7828", to: "#804020"}
       {:ok, wide} = Image.to_colorspace(green_and_red(:srgb), :p3, [])
 
       images = [wide | Enum.map([:srgb, :rgb16, :lab, :scrgb], &green_and_red/1)]
 
       # CMYK cannot hold the two colours exactly.
       for {image, tolerance} <- [{green_and_red(:cmyk), 12} | Enum.map(images, &{&1, 1})] do
-        assert {:ok, shifted} = Interpreter.execute(%Pipeline{ops: [op]}, image)
+        assert {:ok, shifted} = Interpreter.execute(%Pipeline{operations: [operation]}, image)
         assert_shown(shifted, [[128, 64, 32], [200, 60, 60]], tolerance)
       end
     end
@@ -2477,8 +2523,13 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       {:ok, wide} = Image.to_colorspace(green_and_red(:srgb), :p3, [])
 
       for {method, kept?} <- [shift: false, paint: true] do
-        op = %Ops.ReplaceColor{method: method, from: "#3c7828", to: "#804020"}
-        pipeline = %Pipeline{ops: [op], output: %Ops.Format{color_profile: :keep}}
+        operation = %Operations.ReplaceColor{method: method, from: "#3c7828", to: "#804020"}
+
+        pipeline = %Pipeline{
+          operations: [operation],
+          output: %Operations.Format{color_profile: :keep}
+        }
+
         assert {:ok, result} = Interpreter.execute(pipeline, wide)
         assert {method, Image.ICCProfile.required?(result)} == {method, kept?}
       end
@@ -2489,10 +2540,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         Image.new!(40, 20, color: [60, 120, 40])
         |> Image.Draw.rect!(20, 0, 20, 20, color: [68, 128, 48])
 
-      op = %Ops.ReplaceColor{from: "#3c7828", to: "#804020"}
-      assert replaced(image, op) == [[128, 64, 32], [128, 64, 32]]
+      operation = %Operations.ReplaceColor{from: "#3c7828", to: "#804020"}
+      assert replaced(image, operation) == [[128, 64, 32], [128, 64, 32]]
 
-      assert [[128, 64, 32], [red, green, blue]] = replaced(image, %{op | method: :shift})
+      assert [[128, 64, 32], [red, green, blue]] = replaced(image, %{operation | method: :shift})
       assert red > 130 and green > 66 and blue > 34
     end
 
@@ -2512,37 +2563,54 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {"#ff0000", 50, false},
             {"#ff0000", 1.0e9, true}
           ] do
-        op = %Ops.ReplaceColor{method: :shift, from: from, to: "#2040c0", threshold: threshold}
+        operation = %Operations.ReplaceColor{
+          method: :shift,
+          from: from,
+          to: "#2040c0",
+          threshold: threshold
+        }
 
-        assert {from, threshold, replaced(image, op) != unchanged} ==
+        assert {from, threshold, replaced(image, operation) != unchanged} ==
                  {from, threshold, changed?}
       end
     end
 
     test ":shift moves every shade of a greyscale image, and gives it the colour" do
-      op = %Ops.ReplaceColor{method: :shift, from: "#3c3c3c", to: "#804020", threshold: 1}
+      operation = %Operations.ReplaceColor{
+        method: :shift,
+        from: "#3c3c3c",
+        to: "#804020",
+        threshold: 1
+      }
 
       for colorspace <- [:bw, :grey16] do
-        assert [[128, 64, 32], [255, _green, _blue]] = replaced(two_greys(colorspace), op)
+        assert [[128, 64, 32], [255, _green, _blue]] = replaced(two_greys(colorspace), operation)
       end
 
-      assert [[255], [255]] == replaced(two_greys(:bw), %{op | to: "#ffffff"})
+      assert [[255], [255]] == replaced(two_greys(:bw), %{operation | to: "#ffffff"})
     end
 
     test ":shift finds the colour itself, and leaves a transparent image as it is" do
-      op = %Ops.ReplaceColor{method: :shift, to: "#804020", threshold: 20}
+      operation = %Operations.ReplaceColor{method: :shift, to: "#804020", threshold: 20}
       image = Image.Draw.rect!(green_and_red(:srgb), 25, 0, 15, 20, color: [240, 240, 240])
-      assert [[128, 64, 32], [240, 240, 240]] = replaced(image, op)
+      assert [[128, 64, 32], [240, 240, 240]] = replaced(image, operation)
 
       {:ok, clear} = Image.add_alpha(image, :transparent)
-      assert [[60, 120, 40, 0], [240, 240, 240, 0]] = replaced(clear, op)
+      assert [[60, 120, 40, 0], [240, 240, 240, 0]] = replaced(clear, operation)
     end
   end
 
   describe "Border" do
     defp border(image, fields) do
-      op = struct!(%Ops.Border{color: "red", top: 10, right: 10, bottom: 10, left: 10}, fields)
-      assert {:ok, bordered} = Pipeline.new() |> Pipeline.append(op) |> Interpreter.execute(image)
+      operation =
+        struct!(
+          %Operations.Border{color: "red", top: 10, right: 10, bottom: 10, left: 10},
+          fields
+        )
+
+      assert {:ok, bordered} =
+               Pipeline.new() |> Pipeline.append(operation) |> Interpreter.execute(image)
+
       bordered
     end
 
@@ -2624,8 +2692,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "around rounded corners, it follows them and leaves no gap" do
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Rounded{radius: 20})
-        |> Pipeline.append(%Ops.Border{
+        |> Pipeline.append(%Operations.Rounded{radius: 20})
+        |> Pipeline.append(%Operations.Border{
           color: "red",
           top: 10,
           right: 10,
@@ -2652,126 +2720,127 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     # sample.jpg is 640x480 (307_200 pixels).
     @limit [max_pixels: 400_000]
 
-    defp run(op, options \\ @limit) do
+    defp run(operation, options \\ @limit) do
       image = Image.open!(@fixture)
 
       Pipeline.new()
-      |> Pipeline.append(op)
+      |> Pipeline.append(operation)
       |> Interpreter.execute(image, options)
     end
 
     test "refuses a :contain resize that grows past the limit" do
       assert {:error, %Error{tag: :output_too_large, details: details}} =
-               run(%Ops.Resize{width: 20_000, height: 20_000, fit: :contain})
+               run(%Operations.Resize{width: 20_000, height: 20_000, fit: :contain})
 
-      assert %{op: "Resize", width: 20_000, height: 15_000, max_pixels: 400_000} = details
+      assert %{operation: "Resize", width: 20_000, height: 15_000, max_pixels: 400_000} = details
     end
 
     test "refuses a :pad resize, which always produces the target box" do
       assert {:error, %Error{tag: :output_too_large, details: %{width: 3000, height: 3000}}} =
-               run(%Ops.Resize{width: 3000, height: 3000, fit: :pad})
+               run(%Operations.Resize{width: 3000, height: 3000, fit: :pad})
     end
 
     test "refuses padded resizes by their canvas, and :scale_up by its enlarged size" do
       for fit <- [:pad_scale_down, :pad_unscaled, :pad_extract, :scale_up] do
         assert {:error, %Error{tag: :output_too_large}} =
-                 run(%Ops.Resize{width: 3000, height: 3000, fit: fit})
+                 run(%Operations.Resize{width: 3000, height: 3000, fit: fit})
       end
     end
 
     test "allows :scale_up of an image larger than the box, which keeps its size" do
-      assert {:ok, _image} = run(%Ops.Resize{width: 10, height: 10, fit: :scale_up})
+      assert {:ok, _image} = run(%Operations.Resize{width: 10, height: 10, fit: :scale_up})
     end
 
     test "refuses :cover and :squeeze resizes past the limit" do
       for fit <- [:cover, :squeeze] do
         assert {:error, %Error{tag: :output_too_large}} =
-                 run(%Ops.Resize{width: 1000, height: 1000, fit: fit})
+                 run(%Operations.Resize{width: 1000, height: 1000, fit: fit})
       end
     end
 
     test "refuses a width-only resize whose inferred height takes it past the limit" do
       assert {:error, %Error{tag: :output_too_large, details: %{height: 1500}}} =
-               run(%Ops.Resize{width: 2000})
+               run(%Operations.Resize{width: 2000})
     end
 
     test "counts the device pixel ratio" do
       assert {:error, %Error{tag: :output_too_large, details: %{width: 1200, height: 900}}} =
-               run(%Ops.Resize{width: 400, height: 300, dpr: 3})
+               run(%Operations.Resize{width: 400, height: 300, dpr: 3})
     end
 
     test "refuses a relative or decimal size past the limit" do
       huge = {:relative, 999_999_999, :nearest}
 
       for resize <- [
-            %Ops.Resize{width: {:relative, 4, :down}},
-            %Ops.Resize{width: huge, height: huge, fit: :squeeze},
-            %Ops.Resize{width: {:relative, 1, :nearest}, dpr: 2.5}
+            %Operations.Resize{width: {:relative, 4, :down}},
+            %Operations.Resize{width: huge, height: huge, fit: :squeeze},
+            %Operations.Resize{width: {:relative, 1, :nearest}, dpr: 2.5}
           ] do
         assert {:error, %Error{tag: :output_too_large}} = run(resize)
       end
     end
 
     test "refuses a percentage resize past the limit" do
-      assert {:error, %Error{tag: :output_too_large}} = run(%Ops.Resize{size_pct: 300})
+      assert {:error, %Error{tag: :output_too_large}} = run(%Operations.Resize{size_pct: 300})
     end
 
     test "allows a :contain resize that fits the limit" do
-      assert {:ok, resized} = run(%Ops.Resize{width: 700, height: 700, fit: :contain})
+      assert {:ok, resized} = run(%Operations.Resize{width: 700, height: 700, fit: :contain})
       assert Image.width(resized) * Image.height(resized) <= 400_000
     end
 
     test "allows :scale_down and :crop with a huge box, since neither upscales" do
       for fit <- [:scale_down, :crop] do
-        assert {:ok, resized} = run(%Ops.Resize{width: 20_000, height: 20_000, fit: fit})
+        assert {:ok, resized} = run(%Operations.Resize{width: 20_000, height: 20_000, fit: fit})
         assert Image.width(resized) <= 640
       end
     end
 
-    test "never refuses an op that keeps or reduces the size of a source over the limit" do
+    test "never refuses an operation that keeps or reduces the size of a source over the limit" do
       small = [max_pixels: 100_000]
 
-      assert {:ok, _} = run(%Ops.Blur{sigma: 2.0}, small)
-      assert {:ok, resized} = run(%Ops.Resize{width: 200, height: 200}, small)
+      assert {:ok, _} = run(%Operations.Blur{sigma: 2.0}, small)
+      assert {:ok, resized} = run(%Operations.Resize{width: 200, height: 200}, small)
       assert Image.width(resized) == 200
     end
 
     test "refuses a side longer than libvips takes, with no :max_pixels" do
       for options <- [[], [max_pixels: 100_000_000]] do
         assert {:error, %Error{tag: :output_too_large, details: %{max_side: 10_000_000}}} =
-                 run(%Ops.Resize{width: 20_000_000, height: 1, fit: :squeeze}, options)
+                 run(%Operations.Resize{width: 20_000_000, height: 1, fit: :squeeze}, options)
       end
     end
 
     test "allows a fit that never enlarges with a box larger than libvips takes" do
       for fit <- [:scale_down, :crop],
           {width, height} <- [{999_999_999, 999_999_999}, {999_999_999, nil}, {nil, 999_999_999}] do
-        assert {:ok, resized} = run(%Ops.Resize{width: width, height: height, fit: fit})
+        assert {:ok, resized} = run(%Operations.Resize{width: width, height: height, fit: fit})
         assert {Image.width(resized), Image.height(resized)} == {640, 480}
       end
     end
 
     test "refuses a border that grows past the limit" do
-      border = %Ops.Border{color: "#000000", top: 200, right: 200, bottom: 200, left: 200}
+      border = %Operations.Border{color: "#000000", top: 200, right: 200, bottom: 200, left: 200}
 
-      assert {:error, %Error{tag: :output_too_large, details: %{op: "Border", width: 1040}}} =
+      assert {:error,
+              %Error{tag: :output_too_large, details: %{operation: "Border", width: 1040}}} =
                run(border)
     end
 
     test "refuses an arbitrary rotation whose bounding box exceeds the limit" do
-      assert {:error, %Error{tag: :output_too_large, details: %{op: "Rotate"}}} =
-               run(%Ops.Rotate{angle: 45})
+      assert {:error, %Error{tag: :output_too_large, details: %{operation: "Rotate"}}} =
+               run(%Operations.Rotate{angle: 45})
     end
 
     test "allows a quarter-turn rotation, which only swaps the dimensions" do
-      assert {:ok, rotated} = run(%Ops.Rotate{angle: 90})
+      assert {:ok, rotated} = run(%Operations.Rotate{angle: 90})
       assert {Image.width(rotated), Image.height(rotated)} == {480, 640}
     end
 
     test "refuses an overlay sized past the limit before resizing it" do
       watermark = Path.expand("../../../fixtures/images/watermark.png", __DIR__)
 
-      layer = %Ops.Draw.Layer{
+      layer = %Operations.Draw.Layer{
         source: Image.Plug.Source.hosted("a", "b.png"),
         width: 2000,
         height: 2000
@@ -2779,8 +2848,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       options = Keyword.put(@limit, :resolve_layer_source, fn _ -> Image.open(watermark) end)
 
-      assert {:error, %Error{tag: :output_too_large, details: %{op: "Draw"}}} =
-               run(%Ops.Draw{layers: [layer]}, options)
+      assert {:error, %Error{tag: :output_too_large, details: %{operation: "Draw"}}} =
+               run(%Operations.Draw{layers: [layer]}, options)
     end
 
     # watermark.png is 100x50, so 2000 wide is 2000x1000.
@@ -2788,21 +2857,21 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       watermark = Path.expand("../../../fixtures/images/watermark.png", __DIR__)
       options = Keyword.put(@limit, :resolve_layer_source, fn _ -> Image.open(watermark) end)
 
-      layer = %Ops.Draw.Layer{
+      layer = %Operations.Draw.Layer{
         source: Image.Plug.Source.hosted("a", "b.png"),
         width: 2000,
         fit: :contain
       }
 
       assert {:error, %Error{tag: :output_too_large, details: %{width: 2000, height: 1000}}} =
-               run(%Ops.Draw{layers: [layer]}, options)
+               run(%Operations.Draw{layers: [layer]}, options)
 
       assert {:ok, _image} =
-               run(%Ops.Draw{layers: [%{layer | fit: :scale_down}]}, options)
+               run(%Operations.Draw{layers: [%{layer | fit: :scale_down}]}, options)
     end
 
     test "applies no limit when :max_pixels is not given" do
-      assert {:ok, resized} = run(%Ops.Resize{width: 2000, height: 2000}, [])
+      assert {:ok, resized} = run(%Operations.Resize{width: 2000, height: 2000}, [])
       assert Image.width(resized) == 2000
     end
   end
@@ -2819,14 +2888,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "a fit-within box larger than the image returns the image at its own size" do
       assert {:ok, resized} =
-               run_without_upscale(%Ops.Resize{width: 2000, height: 2000, fit: :contain})
+               run_without_upscale(%Operations.Resize{width: 2000, height: 2000, fit: :contain})
 
       assert {Image.width(resized), Image.height(resized)} == {640, 480}
     end
 
     test "a fit-within box smaller than the image still scales down" do
       assert {:ok, resized} =
-               run_without_upscale(%Ops.Resize{width: 320, height: 320, fit: :contain})
+               run_without_upscale(%Operations.Resize{width: 320, height: 320, fit: :contain})
 
       assert {Image.width(resized), Image.height(resized)} == {320, 240}
     end
@@ -2834,7 +2903,7 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     test "a huge fit-within box is not refused by :max_pixels" do
       assert {:ok, resized} =
                run_without_upscale(
-                 %Ops.Resize{width: 100_000, height: 100_000, fit: :contain},
+                 %Operations.Resize{width: 100_000, height: 100_000, fit: :contain},
                  max_pixels: 400_000
                )
 
@@ -2843,12 +2912,12 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     test "refuses a width, height or exact size larger than the image" do
       for resize <- [
-            %Ops.Resize{width: 1000},
-            %Ops.Resize{height: 600},
-            %Ops.Resize{width: 700, height: 400, fit: :squeeze},
-            %Ops.Resize{width: 600, height: 500, fit: :squeeze},
-            %Ops.Resize{width: 700, height: 300, fit: :cover},
-            %Ops.Resize{size_pct: 150}
+            %Operations.Resize{width: 1000},
+            %Operations.Resize{height: 600},
+            %Operations.Resize{width: 700, height: 400, fit: :squeeze},
+            %Operations.Resize{width: 600, height: 500, fit: :squeeze},
+            %Operations.Resize{width: 700, height: 300, fit: :cover},
+            %Operations.Resize{size_pct: 150}
           ] do
         assert {:error, %Error{tag: :invalid_option}} = run_without_upscale(resize),
                inspect(resize)
@@ -2856,15 +2925,15 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
 
     test "allows a size equal to or smaller than the image" do
-      assert {:ok, same} = run_without_upscale(%Ops.Resize{width: 640})
+      assert {:ok, same} = run_without_upscale(%Operations.Resize{width: 640})
       assert {Image.width(same), Image.height(same)} == {640, 480}
 
       assert {:ok, squeezed} =
-               run_without_upscale(%Ops.Resize{width: 600, height: 300, fit: :squeeze})
+               run_without_upscale(%Operations.Resize{width: 600, height: 300, fit: :squeeze})
 
       assert {Image.width(squeezed), Image.height(squeezed)} == {600, 300}
 
-      assert {:ok, halved} = run_without_upscale(%Ops.Resize{size_pct: 50})
+      assert {:ok, halved} = run_without_upscale(%Operations.Resize{size_pct: 50})
       assert Image.width(halved) == 320
     end
 
@@ -2873,14 +2942,14 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
       pipeline =
         Pipeline.new()
-        |> Pipeline.append(%Ops.Crop{x: 0, y: 0, width: 200, height: 200, units: :pixels})
-        |> Pipeline.append(%Ops.Resize{width: 300, upscale?: false})
+        |> Pipeline.append(%Operations.Crop{x: 0, y: 0, width: 200, height: 200, units: :pixels})
+        |> Pipeline.append(%Operations.Resize{width: 300, upscale?: false})
 
       assert {:error, %Error{tag: :invalid_option}} = Interpreter.execute(pipeline, image, [])
     end
 
     test "upscale?: true still upscales" do
-      assert {:ok, resized} = run(%Ops.Resize{width: 1000}, [])
+      assert {:ok, resized} = run(%Operations.Resize{width: 1000}, [])
       assert Image.width(resized) == 1000
     end
   end

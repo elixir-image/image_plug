@@ -28,12 +28,12 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   log and ignore them. Drawing/overlays via the URL `draw=` grammar
   (`url(...)`, `width`, `height`, `fit`, `gravity`, `opacity`, `top`,
   `left`, `bottom`, `right`, `rotate`, `repeat`, `background`) are
-  parsed into `Ops.Draw` layers.
+  parsed into `Operations.Draw` layers.
 
   """
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
   alias Image.Plug.Provider.Number
 
   require Logger
@@ -146,7 +146,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
       iex> alias Image.Plug.Provider.Cloudflare.Options
       iex> {:ok, pipeline} = Options.parse("width=200,fit=cover,format=webp", [])
-      iex> [resize] = pipeline.ops
+      iex> [resize] = pipeline.operations
       iex> {resize.width, resize.fit}
       {200, :cover}
       iex> pipeline.output.type
@@ -160,7 +160,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
     options_string
     |> split_entries()
-    |> reduce_entries(%Ops.Format{type: default_format}, strict?)
+    |> reduce_entries(%Operations.Format{type: default_format}, strict?)
   end
 
   defp split_entries(""), do: []
@@ -233,7 +233,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   # `background` also colours the padding of `fit=pad`, white without it.
   defp pad_background(acc) do
-    resize = Ops.Resize.put_background(acc.resize, background_color(acc))
+    resize = Operations.Resize.put_background(acc.resize, background_color(acc))
     %{acc | resize: opaque_in_jpeg(resize)}
   end
 
@@ -241,13 +241,13 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     nil
   end
 
-  defp opaque_in_jpeg(%Ops.Resize{} = resize) do
-    %{resize | opaque_jpeg_padding?: Ops.Resize.pad?(resize)}
+  defp opaque_in_jpeg(%Operations.Resize{} = resize) do
+    %{resize | opaque_jpeg_padding?: Operations.Resize.pad?(resize)}
   end
 
   defp background_color(acc) do
-    case find_one(acc.appended, Ops.Background) do
-      %Ops.Background{color: color} -> color
+    case find_one(acc.appended, Operations.Background) do
+      %Operations.Background{color: color} -> color
       nil -> nil
     end
   end
@@ -262,24 +262,24 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # -> sharpen -> blur -> segment.
   defp append_in_canonical_order(pipeline, acc) do
     [
-      find_one(acc.appended, Ops.Rotate),
-      find_one(acc.appended, Ops.Trim),
-      find_one(acc.appended, Ops.Flip),
+      find_one(acc.appended, Operations.Rotate),
+      find_one(acc.appended, Operations.Trim),
+      find_one(acc.appended, Operations.Flip),
       acc.resize,
-      find_one(acc.appended, Ops.Background),
-      find_one(acc.appended, Ops.Border),
+      find_one(acc.appended, Operations.Background),
+      find_one(acc.appended, Operations.Border),
       acc.adjust,
-      find_one(acc.appended, Ops.Sharpen),
-      find_one(acc.appended, Ops.Blur),
-      find_one(acc.appended, Ops.Segment),
-      find_one(acc.appended, Ops.Draw)
+      find_one(acc.appended, Operations.Sharpen),
+      find_one(acc.appended, Operations.Blur),
+      find_one(acc.appended, Operations.Segment),
+      find_one(acc.appended, Operations.Draw)
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
   end
 
   defp find_one(appended, module) do
-    Enum.find(appended, fn op -> op.__struct__ == module end)
+    Enum.find(appended, fn operation -> operation.__struct__ == module end)
   end
 
   # Per-key parsers — one clause per option key. Each clause returns
@@ -389,8 +389,8 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp apply_entry("background", value, acc, _strict?) when is_binary(value) and value != "" do
     with {:ok, color} <- valid_color("background", value) do
-      op = %Ops.Background{color: color, jpeg: :opaque}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Background{color: color, jpeg: :opaque}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -400,15 +400,20 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   defp apply_entry("blur", value, acc, _strict?) do
     with {:ok, float} <- parse_effect("blur", value, 0.0) do
       sigma = blur_to_sigma(float)
-      op = %Ops.Blur{sigma: sigma}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Blur{sigma: sigma}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   defp apply_entry("sharpen", value, acc, _strict?) do
     with {:ok, float} <- parse_effect("sharpen", value, 0.0) do
-      op = %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: min(float, 10.0)}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Sharpen{
+        method: :unsharp_mask,
+        average: :box,
+        amount: min(float, 10.0)
+      }
+
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -435,8 +440,8 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
       if rem(angle, 90) == 0 do
         # Cloudflare rotates before resizing, so `width` and `height`
         # refer to the rotated image.
-        op = %Ops.Rotate{angle: angle, before_resize: true}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Rotate{angle: angle, before_resize: true}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
       else
         {:error, invalid("rotate", value)}
       end
@@ -447,8 +452,8 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     case Map.fetch(@flip_atoms, value) do
       {:ok, direction} ->
         # Cloudflare flips before rotating and resizing.
-        op = %Ops.Flip{direction: direction, before_resize: true}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Flip{direction: direction, before_resize: true}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error, invalid("flip", value)}
@@ -456,20 +461,20 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   end
 
   defp apply_entry("trim", value, acc, _strict?) do
-    with {:ok, op} <- parse_trim(value) do
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    with {:ok, operation} <- parse_trim(value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   defp apply_entry("border", value, acc, _strict?) do
-    with {:ok, op} <- parse_border(value) do
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    with {:ok, operation} <- parse_border(value) do
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   defp apply_entry("segment", "foreground", acc, _strict?) do
-    op = %Ops.Segment{kind: :foreground}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Segment{kind: :foreground}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   defp apply_entry("segment", value, _acc, _strict?), do: {:error, invalid("segment", value)}
@@ -572,14 +577,14 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # Cloudflare's default `fit` is `scale-down`: within the requested
   # size, never enlarged.
   defp ensure_resize(nil) do
-    %Ops.Resize{fit: :scale_down, rounding: :down}
+    %Operations.Resize{fit: :scale_down, rounding: :down}
   end
 
-  defp ensure_resize(%Ops.Resize{} = resize), do: resize
+  defp ensure_resize(%Operations.Resize{} = resize), do: resize
 
   defp put_strength(acc, field, value, key) do
     with {:ok, strength} <- parse_strength(field, key, value) do
-      adjust = acc.adjust || %Ops.Adjust{method: :encoded}
+      adjust = acc.adjust || %Operations.Adjust{method: :encoded}
       {:ok, %{acc | adjust: Map.put(adjust, field, strength)}}
     end
   end
@@ -621,10 +626,10 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     {:ok, float}
   end
 
-  defp replace_or_append(appended, %module{} = op) do
+  defp replace_or_append(appended, %module{} = operation) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
-      nil -> appended ++ [op]
-      index -> List.replace_at(appended, index, op)
+      nil -> appended ++ [operation]
+      index -> List.replace_at(appended, index, operation)
     end
   end
 
@@ -692,7 +697,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   # `trim=border` triggers auto-detect; otherwise expect
   # `trim=top;right;bottom;left`.
-  defp parse_trim("border"), do: {:ok, %Ops.Trim{mode: :border}}
+  defp parse_trim("border"), do: {:ok, %Operations.Trim{mode: :border}}
 
   defp parse_trim(value) when is_binary(value) do
     case String.split(value, ";") do
@@ -709,7 +714,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
          {:ok, right} <- trim_side(r, value),
          {:ok, bottom} <- trim_side(b, value),
          {:ok, left} <- trim_side(l, value) do
-      {:ok, %Ops.Trim{mode: :explicit, top: top, right: right, bottom: bottom, left: left}}
+      {:ok, %Operations.Trim{mode: :explicit, top: top, right: right, bottom: bottom, left: left}}
     end
   end
 
@@ -742,12 +747,14 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
              {:ok, right} <- border_side(parts, "right"),
              {:ok, bottom} <- border_side(parts, "bottom"),
              {:ok, left} <- border_side(parts, "left") do
-          {:ok, %Ops.Border{color: color, top: top, right: right, bottom: bottom, left: left}}
+          {:ok,
+           %Operations.Border{color: color, top: top, right: right, bottom: bottom, left: left}}
         end
 
       width_value ->
         with {:ok, width} <- parse_non_neg_integer("border", width_value) do
-          {:ok, %Ops.Border{color: color, top: width, right: width, bottom: width, left: width}}
+          {:ok,
+           %Operations.Border{color: color, top: width, right: width, bottom: width, left: width}}
         end
     end
   end
@@ -827,7 +834,7 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
         end
 
       {:ok,
-       %Ops.Draw.Layer{
+       %Operations.Draw.Layer{
          source: source,
          width: width,
          height: height,
@@ -928,10 +935,10 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   defp validate_position(_top, _bottom, _left, _right), do: :ok
 
-  defp append_draw_layer(appended, %Ops.Draw.Layer{} = layer) do
-    case Enum.find_index(appended, fn op -> op.__struct__ == Ops.Draw end) do
+  defp append_draw_layer(appended, %Operations.Draw.Layer{} = layer) do
+    case Enum.find_index(appended, fn operation -> operation.__struct__ == Operations.Draw end) do
       nil ->
-        appended ++ [%Ops.Draw{layers: [layer]}]
+        appended ++ [%Operations.Draw{layers: [layer]}]
 
       index ->
         existing = Enum.at(appended, index)

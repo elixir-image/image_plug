@@ -4,7 +4,7 @@ defmodule Image.Plug.Provider.Imgix.WatermarkTest do
   doctest Image.Plug.Provider.Imgix.Watermark
 
   alias Image.Plug.Error
-  alias Image.Plug.Pipeline.{Interpreter, Normaliser, Ops}
+  alias Image.Plug.Pipeline.{Interpreter, Normaliser, Operations}
   alias Image.Plug.Provider.Imgix.{Options, Watermark}
 
   @mark "mark=https%3A%2F%2Fexample.com%2Fmark.png"
@@ -153,7 +153,7 @@ defmodule Image.Plug.Provider.Imgix.WatermarkTest do
     end
 
     test "mark-alpha fades the mark" do
-      assert {:ok, %{ops: [_resize, %Ops.Draw{layers: [%{opacity: 0.5}]}]}} =
+      assert {:ok, %{operations: [_resize, %Operations.Draw{layers: [%{opacity: 0.5}]}]}} =
                Options.parse("w=1200&" <> @mark <> "&mark-alpha=50")
     end
 

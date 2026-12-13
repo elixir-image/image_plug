@@ -31,7 +31,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   Chained transform stages (`tr:w-400,h-200,cm-extract:w-200`) arrive
   separated by `:`. Each stage is applied to the result of the one
   before: the pipeline holds the stages in order, separated by
-  `Image.Plug.Pipeline.Ops.Stage`. Within a stage a rotation runs
+  `Image.Plug.Pipeline.Operations.Stage`. Within a stage a rotation runs
   before the resize, as ImageKit's does. When a stage repeats a
   parameter, or an effect, the first one applies, as on ImageKit, and the
   others are ignored. Whatever their order in the URL, the effects of a
@@ -46,7 +46,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   """
 
   alias Image.Plug.{Error, Pipeline}
-  alias Image.Plug.Pipeline.{Normaliser, Ops}
+  alias Image.Plug.Pipeline.{Normaliser, Operations}
   alias Image.Plug.Provider.ImageKit.Layer
   alias Image.Plug.Provider.Number
 
@@ -149,7 +149,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
       iex> alias Image.Plug.Provider.ImageKit.Options
       iex> {:ok, pipeline} = Options.parse("w-200,cm-extract,f-webp,q-80")
-      iex> [resize] = pipeline.ops
+      iex> [resize] = pipeline.operations
       iex> {resize.width, resize.fit}
       {200, :extract}
       iex> pipeline.output.type
@@ -235,7 +235,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp reduce_entries(entries, strict?) do
     entries
     |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
-    |> reduce_stages(%Ops.Format{type: :auto, matte: "black"}, [], strict?)
+    |> reduce_stages(%Operations.Format{type: :auto, matte: "black"}, [], strict?)
   end
 
   defp reduce_stages([], output, stages, _strict?) do
@@ -275,12 +275,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # runs before the resize of its own stage, and after those of earlier
   # stages.
   defp order_rotation(acc) do
-    corners = rotation_corners(find_one(acc.appended, Ops.Background))
+    corners = rotation_corners(find_one(acc.appended, Operations.Background))
 
     appended =
       Enum.map(acc.appended, fn
-        %Ops.Rotate{} = rotate -> struct!(rotate, [{:before_resize, true} | corners])
-        op -> op
+        %Operations.Rotate{} = rotate -> struct!(rotate, [{:before_resize, true} | corners])
+        operation -> operation
       end)
 
     %{acc | appended: appended}
@@ -292,7 +292,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     [jpeg_corners: "white"]
   end
 
-  defp rotation_corners(%Ops.Background{color: color}) do
+  defp rotation_corners(%Operations.Background{color: color}) do
     if translucent?(color) do
       []
     else
@@ -304,7 +304,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     match?({:ok, %{alpha: alpha}} when is_number(alpha) and alpha < 1, Color.new(color))
   end
 
-  # The stages run in order, separated by `Ops.Stage` boundaries.
+  # The stages run in order, separated by `Operations.Stage` boundaries.
   defp build_pipeline(output, stages) do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.ImageKit)
@@ -315,7 +315,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       |> Enum.map(&grey_fills(pad_background(order_rotation(&1))))
       |> Enum.flat_map(&stage_groups/1)
       |> Enum.filter(&match?([_ | _], &1))
-      |> Enum.intersperse([%Ops.Stage{}])
+      |> Enum.intersperse([%Operations.Stage{}])
       |> Enum.concat()
       |> Enum.reduce(pipeline, &Pipeline.append(&2, &1))
 
@@ -330,13 +330,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp pad_background(acc) do
-    resize = Ops.Resize.put_background(acc.resize, background_color(acc))
-    %{acc | resize: %{resize | clear_padding?: Ops.Resize.pad?(resize)}}
+    resize = Operations.Resize.put_background(acc.resize, background_color(acc))
+    %{acc | resize: %{resize | clear_padding?: Operations.Resize.pad?(resize)}}
   end
 
   defp background_color(acc) do
-    case find_one(acc.appended, Ops.Background) do
-      %Ops.Background{color: color} -> opaque_or_transparent(color)
+    case find_one(acc.appended, Operations.Background) do
+      %Operations.Background{color: color} -> opaque_or_transparent(color)
       nil -> nil
     end
   end
@@ -359,10 +359,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp grey_fills(acc) do
     appended =
       Enum.map(acc.appended, fn
-        %Ops.Border{color: color} = border -> %{border | color: luma(color)}
-        %Ops.Rotate{} = rotate -> grey_corners(rotate, acc.resize)
-        %Ops.Background{} = background -> grey_background(background, acc)
-        op -> op
+        %Operations.Border{color: color} = border -> %{border | color: luma(color)}
+        %Operations.Rotate{} = rotate -> grey_corners(rotate, acc.resize)
+        %Operations.Background{} = background -> grey_background(background, acc)
+        operation -> operation
       end)
 
     %{acc | appended: appended, resize: grey_padding(acc.resize)}
@@ -370,10 +370,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # A translucent `bg-` is the padding and the corners as well, which are grey,
   # and is otherwise filled in after `e-grayscale`.
-  defp grey_background(%Ops.Background{color: color} = background, acc) do
-    padded? = not is_nil(acc.resize) and Ops.Resize.pad?(acc.resize)
+  defp grey_background(%Operations.Background{color: color} = background, acc) do
+    padded? = not is_nil(acc.resize) and Operations.Resize.pad?(acc.resize)
 
-    if translucent?(color) and (padded? or find_one(acc.appended, Ops.Rotate)) do
+    if translucent?(color) and (padded? or find_one(acc.appended, Operations.Rotate)) do
       %{background | color: luma(color)}
     else
       background
@@ -381,7 +381,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   # ImageKit rotates before it makes the image grey only when it also resizes it.
-  defp grey_corners(%Ops.Rotate{opaque_corners: color} = rotate, nil) when is_binary(color) do
+  defp grey_corners(%Operations.Rotate{opaque_corners: color} = rotate, nil)
+       when is_binary(color) do
     %{rotate | opaque_corners: luma(color)}
   end
 
@@ -389,7 +390,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     rotate
   end
 
-  defp grey_padding(%Ops.Resize{background: color} = resize) when is_binary(color) do
+  defp grey_padding(%Operations.Resize{background: color} = resize) when is_binary(color) do
     %{resize | background: luma(color)}
   end
 
@@ -411,24 +412,24 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # When `ar-W-H` was specified along with exactly one of `w`/`h`,
   # derive the missing dimension from the ratio. When both are
   # already set, the user has been explicit; leave them alone.
-  # When neither is set, `ar` alone is a no-op (ImageKit's docs
+  # When neither is set, `ar` alone is a no-operation (ImageKit's docs
   # say `ar` only takes effect with one of `w`/`h`).
   defp apply_aspect_ratio(%{aspect_ratio: nil} = acc), do: acc
 
   defp apply_aspect_ratio(%{aspect_ratio: {w_part, h_part}, resize: resize} = acc) do
     case resize do
-      %Ops.Resize{width: w, height: nil} when is_number(w) ->
+      %Operations.Resize{width: w, height: nil} when is_number(w) ->
         derived = max(round(w * h_part / w_part), 1)
         %{acc | resize: %{resize | height: derived}}
 
-      %Ops.Resize{width: nil, height: h} when is_number(h) ->
+      %Operations.Resize{width: nil, height: h} when is_number(h) ->
         derived = max(round(h * w_part / h_part), 1)
         %{acc | resize: %{resize | width: derived}}
 
-      %Ops.Resize{width: {:relative, _, _}, height: nil} ->
+      %Operations.Resize{width: {:relative, _, _}, height: nil} ->
         %{acc | resize: %{resize | height: {:ratio, h_part / w_part}}}
 
-      %Ops.Resize{width: nil, height: {:relative, _, _}} ->
+      %Operations.Resize{width: nil, height: {:relative, _, _}} ->
         %{acc | resize: %{resize | width: {:ratio, w_part / h_part}}}
 
       _ ->
@@ -442,7 +443,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # extension, decimal `x`/`y` in 0..1 place it by the fraction of the
   # slack. `fo-custom` without them gives a centred crop: ImageKit would
   # use a focus area stored with the asset, which image_plug has not.
-  defp apply_focal_point(%{resize: %Ops.Resize{} = resize} = acc) do
+  defp apply_focal_point(%{resize: %Operations.Resize{} = resize} = acc) do
     resize = unpadded(resize, acc)
 
     with {:ok, placement} <- focal_gravity(acc.focal_point) do
@@ -456,8 +457,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # With `cm-pad_resize`, `fo-` says which edges the image is against, and
   # `x`/`y` and `xc`/`yc` say nothing (measured on the live CDN, 2026-12-12).
-  defp placed(%Ops.Resize{fit: :pad} = resize, gravity) do
-    %{Ops.Resize.place_padding(resize) | gravity: gravity}
+  defp placed(%Operations.Resize{fit: :pad} = resize, gravity) do
+    %{Operations.Resize.place(resize) | gravity: gravity}
   end
 
   defp placed(resize, gravity) do
@@ -467,17 +468,17 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # ImageKit does not pad an image that `b-` frames (measured on the live CDN,
   # 2026-12-12).
   defp unpadded(resize, acc) do
-    case find_one(acc.appended, Ops.Border) do
-      %Ops.Border{} -> unframed_padding(resize)
+    case find_one(acc.appended, Operations.Border) do
+      %Operations.Border{} -> unframed_padding(resize)
       nil -> resize
     end
   end
 
-  defp unframed_padding(%Ops.Resize{fit: :pad} = resize) do
+  defp unframed_padding(%Operations.Resize{fit: :pad} = resize) do
     %{resize | fit: :contain, gravity: :center}
   end
 
-  defp unframed_padding(%Ops.Resize{fit: :pad_extract} = resize) do
+  defp unframed_padding(%Operations.Resize{fit: :pad_extract} = resize) do
     %{resize | fit: :extract}
   end
 
@@ -530,7 +531,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     {:ok, nil}
   end
 
-  # The ops of a stage, in groups that run one after the other.
+  # The operations of a stage, in groups that run one after the other.
   #
   # Whatever the order in the URL, ImageKit applies grayscale, blur, sharpen
   # and opacity, draws the overlay, applies `e-contrast` and `e-usm`, which
@@ -540,19 +541,19 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp stage_groups(acc) do
     middle =
       compact([
-        find_one(acc.appended, Ops.Blur),
-        find_one(acc.appended, Ops.Sharpen),
-        find_one(acc.appended, Ops.Opacity),
+        find_one(acc.appended, Operations.Blur),
+        find_one(acc.appended, Operations.Sharpen),
+        find_one(acc.appended, Operations.Opacity),
         acc.draw_layer
       ])
 
     last =
       compact([
-        find_one(acc.appended, Ops.Equalize),
+        find_one(acc.appended, Operations.Equalize),
         acc.unsharp_mask,
-        find_one(acc.appended, Ops.Rounded),
+        find_one(acc.appended, Operations.Rounded),
         last_fill(acc),
-        find_one(acc.appended, Ops.DropShadow)
+        find_one(acc.appended, Operations.DropShadow)
       ])
 
     {turns, start} = split_turns(stage_start(acc))
@@ -561,45 +562,46 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # ImageKit trims an image after it has flipped and rotated it, where the
   # canonical order trims first.
-  defp split_turns(ops) do
-    if Enum.any?(ops, &is_struct(&1, Ops.Trim)) do
-      Enum.split_with(ops, &turn?/1)
+  defp split_turns(operations) do
+    if Enum.any?(operations, &is_struct(&1, Operations.Trim)) do
+      Enum.split_with(operations, &turn?/1)
     else
-      {[], ops}
+      {[], operations}
     end
   end
 
-  defp turn?(op) do
-    is_struct(op, Ops.Flip) or is_struct(op, Ops.Rotate)
+  defp turn?(operation) do
+    is_struct(operation, Operations.Flip) or is_struct(operation, Operations.Rotate)
   end
 
-  defp in_groups(start, ops) do
+  defp in_groups(start, operations) do
     reached =
       start
       |> Enum.map(&Normaliser.position/1)
       |> Enum.max(fn -> 0 end)
 
-    Enum.chunk_while(ops, {Enum.reverse(start), reached}, &add_to_group/2, fn {group, _reached} ->
+    Enum.chunk_while(operations, {Enum.reverse(start), reached}, &add_to_group/2, fn {group,
+                                                                                      _reached} ->
       {:cont, Enum.reverse(group), nil}
     end)
   end
 
-  defp add_to_group(op, {group, reached}) do
-    position = Normaliser.position(op)
+  defp add_to_group(operation, {group, reached}) do
+    position = Normaliser.position(operation)
 
     if position > reached do
-      {:cont, {[op | group], position}}
+      {:cont, {[operation | group], position}}
     else
-      {:cont, Enum.reverse(group), {[op], position}}
+      {:cont, Enum.reverse(group), {[operation], position}}
     end
   end
 
   # `bg-` colours the corners that `r-` cuts off as well. A translucent one is
   # filled in only here, as a second time would make it more opaque.
   defp last_fill(acc) do
-    background = find_one(acc.appended, Ops.Background)
+    background = find_one(acc.appended, Operations.Background)
 
-    if find_one(acc.appended, Ops.Rounded) || translucent_fill?(background) do
+    if find_one(acc.appended, Operations.Rounded) || translucent_fill?(background) do
       background
     else
       nil
@@ -607,7 +609,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp first_fill(acc) do
-    background = find_one(acc.appended, Ops.Background)
+    background = find_one(acc.appended, Operations.Background)
 
     if translucent_fill?(background) do
       nil
@@ -616,7 +618,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp translucent_fill?(%Ops.Background{color: color}) do
+  defp translucent_fill?(%Operations.Background{color: color}) do
     translucent?(color)
   end
 
@@ -626,19 +628,19 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp stage_start(acc) do
     compact([
-      find_one(acc.appended, Ops.Trim),
-      find_one(acc.appended, Ops.Rotate),
-      find_one(acc.appended, Ops.Flip),
+      find_one(acc.appended, Operations.Trim),
+      find_one(acc.appended, Operations.Rotate),
+      find_one(acc.appended, Operations.Flip),
       acc.resize,
       first_fill(acc),
-      find_one(acc.appended, Ops.Border),
+      find_one(acc.appended, Operations.Border),
       acc.adjust,
-      find_one(acc.appended, Ops.Enhance)
+      find_one(acc.appended, Operations.Enhance)
     ])
   end
 
-  defp compact(ops) do
-    Enum.reject(ops, &is_nil/1)
+  defp compact(operations) do
+    Enum.reject(operations, &is_nil/1)
   end
 
   # A layer's own parameters, and the stages of its transforms. Layers are
@@ -687,13 +689,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp find_one(appended, module) do
-    Enum.find(appended, fn op -> op.__struct__ == module end)
+    Enum.find(appended, fn operation -> operation.__struct__ == module end)
   end
 
   # ImageKit's default crop strategy is `maintain_ratio`: exactly the
   # requested size, cropping the excess.
-  defp ensure_resize(nil), do: %Ops.Resize{fit: :cover}
-  defp ensure_resize(%Ops.Resize{} = resize), do: resize
+  defp ensure_resize(nil), do: %Operations.Resize{fit: :cover}
+  defp ensure_resize(%Operations.Resize{} = resize), do: resize
 
   # Degrees as an unsigned integer or decimal: ImageKit writes the sign
   # as an `N` prefix, never `-`.
@@ -711,10 +713,10 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp replace_or_append(appended, %module{} = op) do
+  defp replace_or_append(appended, %module{} = operation) do
     case Enum.find_index(appended, fn existing -> existing.__struct__ == module end) do
-      nil -> appended ++ [op]
-      index -> List.replace_at(appended, index, op)
+      nil -> appended ++ [operation]
+      index -> List.replace_at(appended, index, operation)
     end
   end
 
@@ -801,7 +803,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # A level is whole, up to 10. Past that the live CDN sharpens as it does for
   # an `e-sharpen` without a level (measured 2026-12-12).
   defp sharpen_by_level(level) when level <= 10 do
-    %Ops.Sharpen{sigma: level / 1, flat_amount: 1.0, jagged_amount: 2.0}
+    %Operations.Sharpen{sigma: level / 1, flat_amount: 1.0, jagged_amount: 2.0}
   end
 
   defp sharpen_by_level(_level) do
@@ -809,7 +811,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp mild_sharpen do
-    %Ops.Sharpen{method: :unsharp_mask, average: :box, amount: 0.375}
+    %Operations.Sharpen{method: :unsharp_mask, average: :box, amount: 0.375}
   end
 
   defp parse_usm_numbers("") do
@@ -830,7 +832,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # The live CDN's defaults, also for the arguments a URL leaves out.
   defp unsharp_mask(numbers, _value) when length(numbers) <= 4 do
     [radius, sigma, amount, threshold] = numbers ++ Enum.drop(@usm_defaults, length(numbers))
-    {:ok, unsharp_mask_op(radius, sigma, amount, threshold)}
+    {:ok, unsharp_mask_operation(radius, sigma, amount, threshold)}
   end
 
   defp unsharp_mask(_numbers, value) do
@@ -838,13 +840,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   # A gaussian this narrow leaves every pixel as it is.
-  defp unsharp_mask_op(_radius, sigma, _amount, _threshold) when sigma < 0.01 do
-    %Ops.Sharpen{method: :unsharp_mask, amount: 0.0}
+  defp unsharp_mask_operation(_radius, sigma, _amount, _threshold) when sigma < 0.01 do
+    %Operations.Sharpen{method: :unsharp_mask, amount: 0.0}
   end
 
   # The CDN compares twice the difference with the threshold.
-  defp unsharp_mask_op(radius, sigma, amount, threshold) do
-    %Ops.Sharpen{
+  defp unsharp_mask_operation(radius, sigma, amount, threshold) do
+    %Operations.Sharpen{
       method: :unsharp_mask,
       radius: usm_radius(radius),
       sigma: min(sigma, 1000.0),
@@ -889,7 +891,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # (strength / opacity 0..100), `x-<n>` (dx pixels),
   # `y-<n>` (dy pixels), `c-<hex>` (colour), separated by
   # underscores. Order is not significant; missing components
-  # use the defaults from `%Ops.DropShadow{}`. A bare
+  # use the defaults from `%Operations.DropShadow{}`. A bare
   # `e-shadow` returns the default struct.
   @shadow_defaults %{color: [0, 0, 0], opacity: 0.5, sigma: 5.0, dx: 0, dy: 10}
 
@@ -1027,7 +1029,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   # ImageKit `z-<n>` — face-zoom factor in `[0.0, 1.0]`. Stored
-  # on the IR's Resize op (`face_zoom` field); the interpreter
+  # on the IR's Resize operation (`face_zoom` field); the interpreter
   # does not yet act on it (matches Cloudflare's `face-zoom`
   # behaviour). Parsed so users with `z-` in URLs aren't
   # rejected.
@@ -1159,7 +1161,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_entry("bg", value, acc, _strict?) when is_binary(value) and value != "" do
     with {:ok, color} <- image_kit_color("bg", value) do
-      {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Background{color: color})}}
+      {:ok,
+       %{acc | appended: replace_or_append(acc.appended, %Operations.Background{color: color})}}
     end
   end
 
@@ -1167,8 +1170,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # ImageKit renders 0 as 1 and anything over 100 as 100.
   defp apply_entry("bl", value, acc, _strict?) do
     with {:ok, radius} <- parse_non_neg_integer("bl", value) do
-      op = %Ops.Blur{sigma: min(max(radius, 1), 100) / 1}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Blur{sigma: min(max(radius, 1), 100) / 1}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1192,15 +1195,15 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_entry("rt", "N" <> value, acc, _strict?) do
     with {:ok, degrees} <- parse_unsigned_degrees("rt", value) do
-      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(-degrees)}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Rotate{angle: Operations.Rotate.normalise_angle(-degrees)}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   defp apply_entry("rt", value, acc, _strict?) do
     with {:ok, degrees} <- parse_unsigned_degrees("rt", value) do
-      op = %Ops.Rotate{angle: Ops.Rotate.normalise_angle(degrees)}
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = %Operations.Rotate{angle: Operations.Rotate.normalise_angle(degrees)}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1208,8 +1211,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp apply_entry("fl", value, acc, _strict?) do
     case Map.fetch(@flips, value) do
       {:ok, direction} ->
-        op = %Ops.Flip{direction: direction, before_resize: true}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Flip{direction: direction, before_resize: true}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       :error ->
         {:error, invalid("fl", value)}
@@ -1218,7 +1221,11 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_entry("r", "max", acc, _strict?) do
     {:ok,
-     %{acc | appended: replace_or_append(acc.appended, %Ops.Rounded{radius: :max, circle: true})}}
+     %{
+       acc
+       | appended:
+           replace_or_append(acc.appended, %Operations.Rounded{radius: :max, circle: true})
+     }}
   end
 
   defp apply_entry("r", value, acc, _strict?) do
@@ -1230,7 +1237,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
         {:ok,
          %{
            acc
-           | appended: replace_or_append(acc.appended, %Ops.Rounded{radius: radius, circle: true})
+           | appended:
+               replace_or_append(acc.appended, %Operations.Rounded{radius: radius, circle: true})
          }}
 
       {:error, _} = error ->
@@ -1241,8 +1249,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp apply_entry("o", value, acc, _strict?) do
     case Number.parse_integer(value) do
       {percent, ""} when percent in 0..100 ->
-        op = %Ops.Opacity{factor: percent / 100}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Opacity{factor: percent / 100}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _other ->
         {:error, invalid("o", value)}
@@ -1264,7 +1272,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
       [width_str, color] ->
         with {:ok, width} <- parse_non_neg_integer("b", width_str),
              {:ok, color} <- image_kit_color("b", color) do
-          op = %Ops.Border{
+          operation = %Operations.Border{
             color: color,
             top: width,
             right: width,
@@ -1272,7 +1280,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
             left: width
           }
 
-          {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+          {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
         end
 
       _ ->
@@ -1285,8 +1293,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   defp apply_entry("oi", value, acc, _strict?) when is_binary(value) and value != "" do
     case Image.Plug.Source.path("/" <> value) do
       {:ok, source} ->
-        layer = %Ops.Draw.Layer{source: source}
-        {:ok, %{acc | draw_layer: %Ops.Draw{layers: [layer]}}}
+        layer = %Operations.Draw.Layer{source: source}
+        {:ok, %{acc | draw_layer: %Operations.Draw{layers: [layer]}}}
 
       {:error, _} = error ->
         error
@@ -1302,8 +1310,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
          {:ok, source} <- Layer.source(parameters),
          {:ok, position} <- Layer.position(parameters),
          {:ok, pipeline} <- reduce_entries(split_entries(transforms), strict?) do
-      layer = %Ops.Draw.Layer{source: source, ops: pipeline.ops, position: position}
-      {:ok, %{acc | draw_layer: %Ops.Draw{layers: [layer]}}}
+      layer = %Operations.Draw.Layer{
+        source: source,
+        operations: pipeline.operations,
+        position: position
+      }
+
+      {:ok, %{acc | draw_layer: %Operations.Draw{layers: [layer]}}}
     end
   end
 
@@ -1322,19 +1335,19 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # difference trimmed, and `t-true` trims as `t-10` does. `t-false`
   # turns trimming off.
   defp apply_entry("t", "true", acc, _strict?) do
-    op = %Ops.Trim{mode: :border, threshold: 10}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Trim{mode: :border, threshold: 10}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   defp apply_entry("t", "false", acc, _strict?) do
-    {:ok, %{acc | appended: Enum.reject(acc.appended, &match?(%Ops.Trim{}, &1))}}
+    {:ok, %{acc | appended: Enum.reject(acc.appended, &match?(%Operations.Trim{}, &1))}}
   end
 
   defp apply_entry("t", value, acc, _strict?) do
     case Number.parse_integer(value) do
       {threshold, ""} when threshold in 1..99 ->
-        op = %Ops.Trim{mode: :border, threshold: threshold}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+        operation = %Operations.Trim{mode: :border, threshold: threshold}
+        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _other ->
         {:error, invalid("t", value)}
@@ -1378,34 +1391,34 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   defp apply_effect("sharpen", value, acc) do
     with {:ok, n} <- parse_non_neg_number("e-sharpen", value) do
-      op = sharpen_by_level(trunc(n))
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      operation = sharpen_by_level(trunc(n))
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
   # `e-usm-<radius>-<sigma>-<amount>-<threshold>`, each with a default.
   defp apply_effect("usm", value, acc) do
     with {:ok, numbers} <- parse_usm_numbers(value),
-         {:ok, op} <- unsharp_mask(numbers, value) do
-      {:ok, %{acc | unsharp_mask: op}}
+         {:ok, operation} <- unsharp_mask(numbers, value) do
+      {:ok, %{acc | unsharp_mask: operation}}
     end
   end
 
   # A stretch of the lightness, whatever follows it, as on the live CDN
   # (measured 2026-12-12).
   defp apply_effect("contrast", _value, acc) do
-    {:ok, %{acc | appended: replace_or_append(acc.appended, %Ops.Equalize{})}}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, %Operations.Equalize{})}}
   end
 
   defp apply_effect(grayscale, _, acc) when grayscale in ~w(grayscale greyscale) do
-    {:ok, %{acc | adjust: %Ops.Adjust{method: :encoded, saturation: 0.0}}}
+    {:ok, %{acc | adjust: %Operations.Adjust{method: :encoded, saturation: 0.0}}}
   end
 
   # ImageKit `e-retouch` maps to `Image.enhance/2`. The hosted
   # version is ML-driven; we approximate.
   defp apply_effect("retouch", _value, acc) do
-    op = %Ops.Enhance{}
-    {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+    operation = %Operations.Enhance{}
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   # ImageKit `e-shadow` accepts an optional dash-separated tuple
@@ -1414,7 +1427,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # defaults; missing components fall back to the same defaults.
   defp apply_effect("shadow", value, acc) do
     with {:ok, params} <- parse_shadow_params(value) do
-      op = %Ops.DropShadow{
+      operation = %Operations.DropShadow{
         color: params.color,
         opacity: params.opacity,
         sigma: params.sigma,
@@ -1422,7 +1435,7 @@ defmodule Image.Plug.Provider.ImageKit.Options do
         dy: params.dy
       }
 
-      {:ok, %{acc | appended: replace_or_append(acc.appended, op)}}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 

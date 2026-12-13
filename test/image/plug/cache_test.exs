@@ -3,7 +3,7 @@ defmodule Image.Plug.CacheTest do
 
   alias Image.Plug.Cache
   alias Image.Plug.Pipeline
-  alias Image.Plug.Pipeline.Ops
+  alias Image.Plug.Pipeline.Operations
 
   doctest Image.Plug.Cache
 
@@ -11,8 +11,8 @@ defmodule Image.Plug.CacheTest do
 
   defp pipeline(width) do
     Pipeline.new(provider: Image.Plug.Provider.Cloudflare)
-    |> Pipeline.append(%Ops.Resize{width: width})
-    |> Pipeline.put_output(%Ops.Format{type: :webp, quality: 80})
+    |> Pipeline.append(%Operations.Resize{width: width})
+    |> Pipeline.put_output(%Operations.Format{type: :webp, quality: 80})
   end
 
   describe "rendering_version/0" do
@@ -58,13 +58,13 @@ defmodule Image.Plug.CacheTest do
   describe "fingerprint/1" do
     defp drawing(layers) do
       Pipeline.new()
-      |> Pipeline.append(%Ops.Draw{layers: layers})
+      |> Pipeline.append(%Operations.Draw{layers: layers})
       |> Cache.fingerprint()
     end
 
     defp layer(ref, top) do
       {:ok, source} = Image.Plug.Source.path(ref)
-      %Ops.Draw.Layer{source: source, position: {:offset, [top: top]}}
+      %Operations.Draw.Layer{source: source, position: {:offset, [top: top]}}
     end
 
     # `inspect/2` leaves out what comes after 50 items, which eight layers
