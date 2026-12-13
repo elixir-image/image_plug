@@ -2202,6 +2202,34 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Posterize" do
+    defp posterized(image, levels) do
+      pipeline = Pipeline.append(Pipeline.new(), %Operations.Posterize{levels: levels})
+      {:ok, normalised} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+      {:ok, result} = Interpreter.execute(normalised, image)
+      result
+    end
+
+    test "256 levels leave an 8-bit image as it is" do
+      image = Image.open!("test/fixtures/images/landscape.jpg")
+      assert {:ok, +0.0, _} = Image.compare(posterized(image, 256), image)
+    end
+
+    test "256 levels quantise a 16-bit image as Image.posterize/2 does" do
+      {:ok, image} =
+        Vix.Vips.Operation.linear(Image.new!(4, 4, color: [10, 20, 30]), [257.0], [100.0])
+
+      {:ok, image} = Image.cast(image, {:u, 16})
+      {:ok, expected} = Image.posterize(image, 256)
+
+      result = posterized(image, 256)
+
+      assert Vix.Vips.Image.format(result) == :VIPS_FORMAT_USHORT
+      assert Image.get_pixel!(result, 0, 0) == Image.get_pixel!(expected, 0, 0)
+      refute Image.get_pixel!(result, 0, 0) == Image.get_pixel!(image, 0, 0)
+    end
+  end
+
   describe "Pixelate" do
     test "keeps the size of the image at every block size" do
       {:ok, image} = Image.open(@landscape, access: :random)

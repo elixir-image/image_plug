@@ -719,10 +719,6 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Posterize ----------
 
-  defp apply_operation(%Operations.Posterize{levels: 256}, image, _options) do
-    {:ok, image}
-  end
-
   defp apply_operation(%Operations.Posterize{levels: levels}, image, _options) do
     case Image.posterize(image, levels) do
       {:ok, _} = success -> success

@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* `Operations.Posterize` with 256 levels quantises a 16-bit image as `Image.posterize/2` does, where it was skipped as a no-op, which it is only for 8-bit.
+
 * imgix `cs=tinysrgb` converts to sRGB, `cs=cmyk` gives sRGB rather than CMYK, `cs` is read in any case and an unknown value is ignored, as on the live CDN. `cs=rgb` is refused, as Apple's Generic RGB profile does not ship.
 
 * imgix `fm=gif` and Cloudinary `f_gif` encode a GIF, as the live CDNs do. imgix reads `fm` in any case and ignores an unknown value, and ImageKit ignores an `f-` it does not encode, `f-gif` among them, as theirs do.

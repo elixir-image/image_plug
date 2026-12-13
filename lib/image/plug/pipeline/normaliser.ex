@@ -487,10 +487,6 @@ defmodule Image.Plug.Pipeline.Normaliser do
     true
   end
 
-  defp no_operation?(%Operations.Posterize{levels: 256}) do
-    true
-  end
-
   defp no_operation?(%Operations.Pixelate{scale: s}) when is_number(s) and s >= 1.0 do
     true
   end
