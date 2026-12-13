@@ -88,6 +88,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `border` is read and drawn as the live CDN does: a fractional width covers its edge pixel in proportion, up to 1 with a decimal point it is a fraction of the shorter side, and an unreadable colour is black. `Operations.Border` widths may be fractional or `{:relative, fraction}`.
+
 * imgix scales a box with a side past 16384 pixels down to 16384, both sides by one factor, as the live CDN does, so `w=200&h=20000` is 164x123. `Operations.Resize` has a `:max_side` field for it.
 
 * imgix `sharp` takes a negative value, which blurs as on the live CDN: `sharp=-50` is a gaussian of sigma 1.7. It needs the negative `:amount` of `Image.unsharp_mask/2`.

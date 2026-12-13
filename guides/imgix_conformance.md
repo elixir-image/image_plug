@@ -98,7 +98,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `orient` / `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration, or `90`, `180`, `270`. Replaces the image's own orientation before it is turned upright, as imgix does. |
 | `trim=auto` | ⚠️ | Maps to `Trim{mode: :border}`, trimming edges matching the top-left pixel. `trimmd` and `trimsd` are refused with `:unsupported_option`. |
 | `trim=color` + `trimcolor` | ⚠️ | Trims edges matching `trimcolor` (or the top-left pixel without it). `trimtol` is refused with `:unsupported_option`, so the tolerance is always 10 per channel. |
-| `border=W,<color>` | ✅ | Uniform-width border in the colours of `bg`, drawn over the edges of the image, which keeps its size, after its effects and scaled by `dpr`, as imgix does. A translucent colour is blended as light, as imgix does. A colour that is not one is refused; imgix draws it black. Per-side border not supported in imgix's grammar. |
+| `border=W,<color>` | ✅ | Uniform-width border in the colours of `bg`, drawn over the edges of the image, which keeps its size, after its effects and scaled by `dpr`, as imgix does. A translucent colour is blended as light. Fractional and relative widths, and the forms imgix reads without a comma, are described under "Border" below. Per-side border not supported in imgix's grammar. |
 
 ### Overlays
 
@@ -127,7 +127,11 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 
 ### Numbers
 
-imgix reads most numbers as C's `strtod` does, and so does image_plug for `w`, `h`, `q`, `rot`, `blur`, `bri`, `gam`, `sat`, `px`, `sepia`, `fp-x` and `fp-y`: spaces around the number, a sign, an exponent and hexadecimal are all read, so `w=1e2`, `w=0x64`, `w=%2B100` and `w=100.` are each `w=100`. A number past 999,999,999 is read as that, and one that is not finite, such as `1e400` or `Infinity`, is not read. The live CDN reads some numbers in ways image_plug does not follow: `sharp` and `con` read `%2B50` and `0x32` as something other than 50, a negative `sat` reads `-5e1` as something other than -50, and `dpr`, the `border` width and the `monochrome` intensity ignore an exponent. image_plug refuses those forms, or ignores them with `strict?: false`.
+imgix reads most numbers as C's `strtod` does, and so does image_plug for `w`, `h`, `q`, `rot`, `blur`, `bri`, `gam`, `sat`, `px`, `sepia`, `fp-x` and `fp-y`: spaces around the number, a sign, an exponent and hexadecimal are all read, so `w=1e2`, `w=0x64`, `w=%2B100` and `w=100.` are each `w=100`. A number past 999,999,999 is read as that, and one that is not finite, such as `1e400` or `Infinity`, is not read. The live CDN reads some numbers in ways image_plug does not follow: `sharp` and `con` read `%2B50` and `0x32` as something other than 50, a negative `sat` reads `-5e1` as something other than -50, and `dpr` and the `monochrome` intensity ignore an exponent. image_plug refuses those forms, or ignores them with `strict?: false`.
+
+### Border
+
+image_plug reads `border` as the live CDN does. With a comma, `border=W,COLOR` takes a width in pixels, which may have a fraction: `border=10.5,red` covers the eleventh pixel in from each edge half way, blended as light, and a corner pixel takes the larger of its two shares. A width written with a decimal point and no more than 1 is a fraction of the image's shorter side, so `border=0.25,red` on a 200x150 image is 37.5 pixels, while `border=1,red` is one pixel. Without a comma, the width is the whole number at the start, any one character follows it, and the rest is the colour: `border=10xFF0000` is `border=10,FF0000`, and `border=1e2` is a one-pixel border of colour `2`. A colour of letters and digits that is not a name or a hexadecimal colour is black. A width of 0, a colour with any other character, an empty colour, or more than one comma draws no border: image_plug refuses those, or ignores them with `strict?: false`.
 
 ### Colour profiles
 

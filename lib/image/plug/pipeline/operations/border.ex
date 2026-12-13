@@ -23,14 +23,26 @@ defmodule Image.Plug.Pipeline.Operations.Border do
   A `:color` with transparency keeps it outside the image, and inside it lets
   the image show through.
 
+  An `:inside` border without a `:radius` may also have widths that are a
+  fraction of a pixel, the pixel at its inner edge covered in proportion and
+  blended as light, or `{:relative, fraction}` of the image's shorter side,
+  as imgix draws them.
+
   """
+
+  @typedoc """
+  The width of one side: whole pixels, or for an `:inside` border without a
+  `:radius` a fraction of a pixel or of the image's shorter side.
+
+  """
+  @type width :: non_neg_integer() | float() | {:relative, float()}
 
   @type t :: %__MODULE__{
           color: String.t(),
-          top: non_neg_integer(),
-          right: non_neg_integer(),
-          bottom: non_neg_integer(),
-          left: non_neg_integer(),
+          top: width(),
+          right: width(),
+          bottom: width(),
+          left: width(),
           placement: :outside | :inside,
           order: :before_effects | :after_effects | :last,
           radius: nil | pos_integer() | :max,
@@ -59,7 +71,8 @@ defmodule Image.Plug.Pipeline.Operations.Border do
 
   ### Returns
 
-  * The `t:t/0` with its four widths scaled.
+  * The `t:t/0` with its four widths scaled, a fraction of a pixel kept and a
+    relative width left as it is.
 
   ### Example
 
@@ -73,10 +86,18 @@ defmodule Image.Plug.Pipeline.Operations.Border do
   def scale(%__MODULE__{} = border, scale) when is_number(scale) and scale > 0 do
     %{
       border
-      | top: round(border.top * scale),
-        right: round(border.right * scale),
-        bottom: round(border.bottom * scale),
-        left: round(border.left * scale)
+      | top: scale_width(border.top, scale),
+        right: scale_width(border.right, scale),
+        bottom: scale_width(border.bottom, scale),
+        left: scale_width(border.left, scale)
     }
+  end
+
+  defp scale_width({:relative, _fraction} = width, _scale) do
+    width
+  end
+
+  defp scale_width(width, scale) do
+    width * scale
   end
 end

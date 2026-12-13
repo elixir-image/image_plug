@@ -845,11 +845,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # ---------- Border ----------
 
   defp apply_operation(%Operations.Border{background: nil} = border, image, _options) do
-    do_border(border, image)
+    do_border(border_in_pixels(border, image), image)
   end
 
   defp apply_operation(%Operations.Border{background: background} = border, image, options) do
-    with {:ok, bordered} <- do_border(border, image) do
+    with {:ok, bordered} <- do_border(border_in_pixels(border, image), image) do
       apply_operation(background, bordered, options)
     end
   end
@@ -1852,6 +1852,40 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # A width with a fraction of a pixel covers the pixel at its inner edge in
+  # proportion: the whole pixels are drawn first, then the image seen through
+  # the colour is laid over that edge by how much of each pixel the border
+  # covers, blended as light (imgix, measured on the live CDN, 2026-12-13).
+  defp do_border(
+         %Operations.Border{
+           placement: :inside,
+           top: top,
+           right: right,
+           bottom: bottom,
+           left: left
+         } =
+           border,
+         image
+       )
+       when is_float(top) or is_float(right) or is_float(bottom) or is_float(left) do
+    whole = %{
+      border
+      | top: trunc(top),
+        right: trunc(right),
+        bottom: trunc(bottom),
+        left: trunc(left)
+    }
+
+    with {:ok, bordered} <- do_border(whole, image),
+         {:ok, with_alpha} <- ensure_layer_alpha(bordered),
+         {:ok, opacity} <- color_opacity(with_alpha, border.color) do
+      case fractional_edge(bordered, border, whole, opacity) do
+        {:ok, composed} -> {:ok, alpha_as_in(composed, bordered)}
+        {:error, reason} -> {:error, operation_error("border", reason)}
+      end
+    end
+  end
+
   defp do_border(%Operations.Border{placement: :inside} = border, image) do
     width = Image.width(image) - border.left - border.right
     height = Image.height(image) - border.top - border.bottom
@@ -1862,6 +1896,105 @@ defmodule Image.Plug.Pipeline.Interpreter do
       case border_inside(image, opacity, border, {width, height}) do
         {:ok, _} = success -> success
         {:error, reason} -> {:error, operation_error("border", reason)}
+      end
+    end
+  end
+
+  # A width relative to the image is a fraction of its shorter side. Widths
+  # that are whole numbers are drawn in whole pixels.
+  defp border_in_pixels(%Operations.Border{} = border, image) do
+    shorter = min(Image.width(image), Image.height(image))
+
+    sides =
+      Enum.map(
+        [border.top, border.right, border.bottom, border.left],
+        &width_in_pixels(&1, shorter)
+      )
+
+    [top, right, bottom, left] = whole_widths(sides)
+    %{border | top: top, right: right, bottom: bottom, left: left}
+  end
+
+  defp width_in_pixels({:relative, fraction}, shorter) do
+    fraction * shorter
+  end
+
+  defp width_in_pixels(width, _shorter) do
+    width
+  end
+
+  defp whole_widths(sides) do
+    if Enum.all?(sides, &(&1 == trunc(&1))) do
+      Enum.map(sides, &trunc/1)
+    else
+      sides
+    end
+  end
+
+  # How much of each pixel the fractional border covers beyond its whole
+  # pixels: the share of the pixel outside the border's inner edge, less what
+  # the whole pixels already cover.
+  defp border_edge(width, height, border, whole) do
+    with {:ok, fractional} <- border_coverage(width, height, border),
+         {:ok, covered} <- border_coverage(width, height, whole) do
+      Vix.Vips.Operation.subtract(fractional, covered)
+    end
+  end
+
+  # A pixel at a corner takes the larger of the two shares, as imgix draws it.
+  defp border_coverage(width, height, border) do
+    with {:ok, xy} <- Vix.Vips.Operation.xyz(width, height),
+         {:ok, x} <- Vix.Vips.Operation.extract_band(xy, 0),
+         {:ok, y} <- Vix.Vips.Operation.extract_band(xy, 1),
+         {:ok, across} <- outside_share(x, border.left, width - border.right),
+         {:ok, down} <- outside_share(y, border.top, height - border.bottom) do
+      Vix.Vips.Operation.bandrank([across, down], index: 1)
+    end
+  end
+
+  # The share of each pixel along an axis that lies before `start` or after
+  # `stop`. `clamp` stops at 0 by default; Vix 0.44.1 raises for an explicit
+  # `min: 0.0`.
+  defp outside_share(position, start, stop) do
+    with {:ok, before} <- Vix.Vips.Operation.linear(position, [-1.0], [start * 1.0]),
+         {:ok, before} <- Vix.Vips.Operation.clamp(before, max: 1.0),
+         {:ok, beyond} <- Vix.Vips.Operation.linear(position, [1.0], [1.0 - stop]),
+         {:ok, beyond} <- Vix.Vips.Operation.clamp(beyond, max: 1.0) do
+      Vix.Vips.Operation.add(before, beyond)
+    end
+  end
+
+  defp fractional_edge(bordered, border, whole, opacity) do
+    with {:ok, covered} <- cover(bordered, border.color, opacity),
+         {:ok, edge} <- border_edge(Image.width(bordered), Image.height(bordered), border, whole),
+         {:ok, layer} <- with_edge_alpha(covered, edge) do
+      Image.compose(bordered, layer, linear: true)
+    end
+  end
+
+  # `Image.compose/3` gives an opaque image an alpha band.
+  defp alpha_as_in(composed, image) do
+    if Image.has_alpha?(image) do
+      composed
+    else
+      {without_alpha, _alpha} = Image.split_alpha(composed)
+      without_alpha
+    end
+  end
+
+  defp with_edge_alpha(image, edge) do
+    if Image.has_alpha?(image) do
+      {base, alpha} = Image.split_alpha(image)
+
+      with {:ok, alpha} <- Vix.Vips.Operation.multiply(alpha, edge),
+           {:ok, alpha} <- Vix.Vips.Operation.cast(alpha, Vix.Vips.Image.format(image)) do
+        Vix.Vips.Operation.bandjoin([base, alpha])
+      end
+    else
+      with {:ok, opaque} <- Image.Pixel.alpha_for(image, 1.0),
+           {:ok, alpha} <- Vix.Vips.Operation.linear(edge, [opaque * 1.0], [0.0]),
+           {:ok, alpha} <- Vix.Vips.Operation.cast(alpha, Vix.Vips.Image.format(image)) do
+        Image.add_alpha(image, alpha)
       end
     end
   end

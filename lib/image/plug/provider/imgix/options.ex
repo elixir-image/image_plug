@@ -186,6 +186,18 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @hex_number ~r/\A([+-]?)0[xX]([0-9a-fA-F]{1,8})(?:\.([0-9a-fA-F]{0,8}))?\z/
   @largest_number 999_999_999
 
+  # `border` is a width and a colour. With a comma between them the width is
+  # whole pixels, or with a decimal point a fraction of a pixel, and up to 1
+  # a fraction of the image's shorter side. Without a comma it is the whole
+  # number before any one character, and the rest is the colour (measured on
+  # the live CDN, 2026-12-13).
+  @border_width ~r/\A(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\z/
+  @border_without_comma ~r/\A([0-9]+).(.*)\z/su
+
+  # A colour of letters and digits that is not one draws black; anything else
+  # draws no border.
+  @border_color ~r/\A[0-9A-Za-z]+\z/
+
   # The longest side of the box a resize fits in: a longer one is scaled down
   # to it, both sides by one factor (measured on the live CDN, 2026-12-13).
   @max_side 16_384
@@ -753,13 +765,6 @@ defmodule Image.Plug.Provider.Imgix.Options do
     :error
   end
 
-  defp parse_non_neg_integer(key, value) when is_binary(value) do
-    case Number.parse_integer(value) do
-      {integer, ""} when integer >= 0 -> {:ok, integer}
-      _ -> {:error, invalid(key, value)}
-    end
-  end
-
   defp parse_non_neg_number(key, value) when is_binary(value) do
     case read_number(value) do
       {:ok, number} when number >= 0 -> {:ok, number}
@@ -1152,25 +1157,20 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp apply_entry("border", value, acc, _strict?) do
-    case String.split(value, ",", parts: 2) do
-      [width_str, color] ->
-        with {:ok, width} <- parse_non_neg_integer("border", width_str),
-             {:ok, color} <- imgix_color("border", color) do
-          operation = %Operations.Border{
-            color: color,
-            top: width,
-            right: width,
-            bottom: width,
-            left: width,
-            placement: :inside,
-            order: :after_effects
-          }
+    with {:ok, width, color} <- border_parts(value),
+         {:ok, width} <- width_of_border(width, value),
+         {:ok, color} <- border_color(color, value) do
+      operation = %Operations.Border{
+        color: color,
+        top: width,
+        right: width,
+        bottom: width,
+        left: width,
+        placement: :inside,
+        order: :after_effects
+      }
 
-          {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
-        end
-
-      _ ->
-        {:error, invalid("border", value)}
+      {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
   end
 
@@ -1337,5 +1337,74 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp adjust_number(key, value) do
     parse_number(key, value)
+  end
+
+  defp border_parts(value) do
+    case String.split(value, ",") do
+      [width, color] -> width_and_color(Regex.match?(@border_width, width), width, color, value)
+      [_value] -> parts_without_comma(Regex.run(@border_without_comma, value), value)
+      _parts -> {:error, invalid("border", value)}
+    end
+  end
+
+  defp width_and_color(true, width, color, _value) do
+    {:ok, width, color}
+  end
+
+  defp width_and_color(false, _width, _color, value) do
+    {:error, invalid("border", value)}
+  end
+
+  defp parts_without_comma([_match, width, color], _value) do
+    {:ok, width, color}
+  end
+
+  defp parts_without_comma(nil, value) do
+    {:error, invalid("border", value)}
+  end
+
+  # The width is digits with at most one decimal point, which may come first
+  # or last.
+  defp width_of_border(width, value) do
+    if String.contains?(width, ".") do
+      decimal_border_width(Float.parse("0" <> width <> "0"), value)
+    else
+      whole_border_width(String.to_integer(width), value)
+    end
+  end
+
+  defp decimal_border_width({number, ""}, _value) when number > 1 do
+    {:ok, number}
+  end
+
+  defp decimal_border_width({number, ""}, _value) when number > 0 do
+    {:ok, {:relative, number}}
+  end
+
+  defp decimal_border_width(_parsed, value) do
+    {:error, invalid("border", value)}
+  end
+
+  defp whole_border_width(0, value) do
+    {:error, invalid("border", value)}
+  end
+
+  defp whole_border_width(width, _value) do
+    {:ok, width}
+  end
+
+  defp border_color(color, value) do
+    if Regex.match?(@border_color, color) do
+      {:ok, readable_border_color(color)}
+    else
+      {:error, invalid("border", value)}
+    end
+  end
+
+  defp readable_border_color(color) do
+    case imgix_color("border", String.downcase(color)) do
+      {:ok, color} -> color
+      {:error, _exception} -> "#000000"
+    end
   end
 end

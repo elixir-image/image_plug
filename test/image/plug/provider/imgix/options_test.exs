@@ -598,8 +598,77 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                Enum.find(operations, &is_struct(&1, Operations.Border))
     end
 
+    test "border is read as the live CDN reads it" do
+      # Measured on the live CDN, 2026-12-13.
+      for {value, width, color} <- [
+            {"10,FF0000", 10, "#ff0000"},
+            {"10xFF0000", 10, "#ff0000"},
+            {"10;RED", 10, "red"},
+            {"1e2", 1, "#000000"},
+            {"10.5xFF0000", 10, "#000000"},
+            {"1,e2", 1, "#000000"},
+            {"10,FF00GG", 10, "#000000"},
+            {"10,e20", 10, "#e20"},
+            {"10.5,FF0000", 10.5, "#ff0000"},
+            {"1.5,000", 1.5, "#000"},
+            {".5,FF0000", {:relative, 0.5}, "#ff0000"},
+            {"1.0,FF0000", {:relative, 1.0}, "#ff0000"},
+            {"1,FF0000", 1, "#ff0000"}
+          ] do
+        {:ok, %Pipeline{operations: [border]}} = Options.parse("border=" <> value)
+        assert {value, border.top, border.left, border.color} == {value, width, width, color}
+      end
+    end
+
+    test "border draws nothing for the forms the live CDN draws nothing for" do
+      for value <-
+            ~w(10 10%2C 10x 0%2CFF0000 0.0%2CFF0000 0.5xFF0000 %2B10%2CFF0000 %2010%2CFF0000) ++
+              ~w(10%20%2CFF0000 10%2C%2CFF0000 10%2CFF0000%2Cextra 10%2C%23FF0000 1e2%2CFF0000) do
+        assert {^value, {:error, %Error{tag: :invalid_option}}} =
+                 {value, Options.parse("border=" <> value)}
+
+        assert {^value, {:ok, %Pipeline{operations: []}}} =
+                 {value, Options.parse("border=" <> value, strict?: false)}
+      end
+    end
+
+    test "a fractional border covers its edge pixel in proportion, blended as light" do
+      black = Image.new!(20, 20, color: [0, 0, 0])
+
+      for {query, pixels} <- [
+            # A corner takes the larger share, as live does.
+            {"border=2.5,FF0000",
+             [{1, 10, [255, 0, 0]}, {2, 10, [188, 0, 0]}, {2, 2, [188, 0, 0]}]},
+            {"border=0.1,FF0000", [{1, 10, [255, 0, 0]}, {2, 10, [0, 0, 0]}]},
+            {"border=0.125,FF0000", [{2, 10, [188, 0, 0]}, {3, 10, [0, 0, 0]}]}
+          ] do
+        {:ok, pipeline} = Options.parse(query)
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, bordered} = Interpreter.execute(pipeline, black)
+
+        # Half of red in linear light is 187.5 encoded.
+        for {x, y, pixel} <- pixels,
+            {got, want} <- Enum.zip(Image.get_pixel!(bordered, x, y), pixel) do
+          assert {query, x, y, abs(got - want) <= 1} == {query, x, y, true}
+        end
+      end
+    end
+
+    test "a fractional border on a transparent image covers its edge in proportion" do
+      clear = Image.new!(20, 20, color: [0, 0, 0, 0])
+      {:ok, pipeline} = Options.parse("border=2.5,FF0000")
+      {:ok, pipeline} = Normaliser.normalise(pipeline)
+      {:ok, bordered} = Interpreter.execute(pipeline, clear)
+
+      assert Image.has_alpha?(bordered)
+      assert [255, 0, 0, 255] = Image.get_pixel!(bordered, 1, 10)
+      assert [_red, 0, 0, alpha] = Image.get_pixel!(bordered, 2, 10)
+      assert alpha in 100..160
+      assert [_, _, _, 0] = Image.get_pixel!(bordered, 10, 10)
+    end
+
     test "a colour that is not one is an invalid option" do
-      for options <- ["border=5,notacolour", "bg=12345", "w=10&h=10&fit=fill&fill-color=nope"] do
+      for options <- ["border=5,%23nope", "bg=12345", "w=10&h=10&fit=fill&fill-color=nope"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse(options)
       end
     end
