@@ -9,9 +9,8 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   * Sizing: `w`, `h`, `dpr`, `c` (crop strategy), `cm` (crop mode), `fo` (focus =
     gravity), `x` / `y` (top-left of the crop, in resized pixels with
-    `maintain_ratio` and original pixels with `extract`; decimals in
-    0..1 place it by the slack fraction, an image_plug extension), `xc`
-    / `yc` (centre of the crop, in the same pixels).
+    `maintain_ratio` and original pixels with `extract`), `xc` / `yc`
+    (centre of the crop, in the same pixels).
 
   * Output: `q`, `f`.
 
@@ -114,6 +113,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   @layer_parameters ~w(i ie lx ly lxc lyc lap lfo lm f)
 
   @unsupported_layers ~w(text video subtitles subtitle raw)
+
+  # A crop coordinate: whole pixels, or pixels with a fraction.
+  @coordinate ~r/\A[0-9]+(\.[0-9]+)?\z/
 
   @flips %{"h" => :horizontal, "v" => :vertical, "h_v" => :both}
 
@@ -526,14 +528,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # ImageKit places a crop with `x`/`y`, its top-left corner, or `xc`/`yc`,
   # its centre: in the pixels of the resized image with `maintain_ratio`,
-  # and of the original with `extract`, which does not resize. As an
-  # extension, decimal `x`/`y` in 0..1 place it by the fraction of the
-  # slack. `fo-custom` without them gives a centred crop: ImageKit would
+  # and of the original with `extract`, which does not resize.
+  # `fo-custom` without them gives a centred crop: ImageKit would
   # use a focus area stored with the asset, which image_plug has not.
   defp apply_focal_point(%{resize: %Operations.Resize{} = resize} = acc) do
     resize = unpadded(resize, acc)
 
-    with {:ok, placement} <- focal_gravity(acc.focal_point) do
+    with {:ok, placement} <- focal_gravity(acc.focal_point, resize.fit) do
       {:ok, %{acc | resize: placed(resize, placed_gravity(placement, resize.gravity))}}
     end
   end
@@ -585,78 +586,50 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     placement
   end
 
-  defp focal_gravity(%{x: x, y: y, xc: nil, yc: nil}) do
-    corner_gravity(x, y)
+  defp focal_gravity(%{x: nil, y: nil, xc: nil, yc: nil}, _fit) do
+    {:ok, nil}
   end
 
-  defp focal_gravity(%{x: nil, y: nil, xc: xc, yc: yc}) do
+  defp focal_gravity(%{x: nil, y: nil, xc: xc, yc: yc}, _fit) do
     {:ok, {:crop_center, xc || 0, yc || 0}}
-  end
-
-  defp focal_gravity(%{x: {:relative, _}} = point) do
-    relative_with_centre(point)
-  end
-
-  defp focal_gravity(%{y: {:relative, _}} = point) do
-    relative_with_centre(point)
   end
 
   # Each axis is placed on its own: by `x` or `y` where it is given, which
   # wins over `xc` or `yc`, by `xc` or `yc` otherwise, and from the edge
   # without either, so `x-10,yc-200` is `x-10,y-100` for a box 200 high
   # (measured on the live CDN, 2026-12-13).
-  defp focal_gravity(%{x: x, y: y, xc: xc, yc: yc}) do
-    {:ok, {:crop_offset, axis_offset(x, xc), axis_offset(y, yc)}}
+  defp focal_gravity(%{x: x, y: y, xc: xc, yc: yc}, fit) do
+    with {:ok, left} <- axis_offset(x, xc, fit),
+         {:ok, top} <- axis_offset(y, yc, fit) do
+      {:ok, {:crop_offset, left, top}}
+    end
   end
 
-  # One coordinate without the other places the crop from the left or top edge
-  # on the axis that is not given.
-  defp corner_gravity({:pixel, x}, nil) do
-    {:ok, {:crop_offset, x, 0}}
+  defp axis_offset(nil, nil, _fit) do
+    {:ok, 0}
   end
 
-  defp corner_gravity(nil, {:pixel, y}) do
-    {:ok, {:crop_offset, 0, y}}
+  defp axis_offset(nil, centre, _fit) do
+    {:ok, {:center, centre}}
   end
 
-  defp corner_gravity({:pixel, x}, {:pixel, y}) do
-    {:ok, {:crop_offset, x, y}}
-  end
-
-  defp corner_gravity({:relative, x}, {:relative, y}) do
-    {:ok, {:xy, x, y}}
-  end
-
-  defp corner_gravity({_x_form, x}, {_y_form, y}) do
+  # A corner with a fraction rounds half up where the crop does not resize,
+  # and fails the request where it does, as on the live CDN (2026-12-13),
+  # which serves the original then. The live CDN rounds a centre with a
+  # fraction in either, and so does the interpreter.
+  defp axis_offset(offset, _centre, :cover) when is_float(offset) do
     {:error,
-     Error.new(:invalid_option, "x and y must both be pixels or both be relative",
-       details: %{x: x, y: y}
+     Error.new(:invalid_option, "x and y must be whole pixels in a crop that resizes",
+       details: %{offset: offset}
      )}
   end
 
-  defp corner_gravity(_x, _y) do
-    {:ok, nil}
+  defp axis_offset(offset, _centre, _fit) when is_float(offset) do
+    {:ok, round(offset)}
   end
 
-  defp axis_offset({:pixel, offset}, _centre) do
-    offset
-  end
-
-  defp axis_offset(nil, nil) do
-    0
-  end
-
-  defp axis_offset(nil, centre) do
-    {:center, centre}
-  end
-
-  # A relative `x` or `y`, an image_plug extension, places the crop by the
-  # slack, which says nothing of a centre in pixels.
-  defp relative_with_centre(%{x: x, y: y, xc: xc, yc: yc}) do
-    {:error,
-     Error.new(:invalid_option, "a relative x or y cannot be given with xc or yc",
-       details: %{x: x, y: y, xc: xc, yc: yc}
-     )}
+  defp axis_offset(offset, _centre, _fit) do
+    {:ok, offset}
   end
 
   # The operations of a stage, in groups that run one after the other.
@@ -1218,26 +1191,28 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp parse_unit_float(key, value) when is_binary(value) do
-    case Number.parse_float(value) do
-      {float, ""} when float >= 0.0 and float <= 1.0 -> {:ok, float}
-      _ -> {:error, invalid(key, value)}
-    end
-  end
-
-  # An integer is a coordinate in pixels; a decimal in 0..1 is relative.
+  # A coordinate is a number of pixels, which may have a fraction. One whose
+  # fraction is zero is whole.
   defp parse_coordinate(key, value) do
-    case Number.parse_integer(value) do
-      {integer, ""} when integer >= 0 -> {:ok, {:pixel, integer}}
-      {_integer, "." <> _fraction} -> relative_coordinate(key, value)
-      _ -> {:error, invalid(key, value)}
+    if Regex.match?(@coordinate, value) do
+      coordinate_number(key, value)
+    else
+      {:error, invalid(key, value)}
     end
   end
 
-  defp relative_coordinate(key, value) do
-    case parse_unit_float(key, value) do
-      {:ok, float} -> {:ok, {:relative, float}}
-      error -> error
+  defp coordinate_number(key, value) do
+    case Number.parse_float(value) do
+      {number, ""} -> {:ok, whole_number(number)}
+      _other -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp whole_number(number) do
+    if number == trunc(number) do
+      trunc(number)
+    else
+      number
     end
   end
 
@@ -1341,13 +1316,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp apply_entry("xc", value, acc, _strict?) do
-    with {:ok, xc} <- parse_non_neg_integer("xc", value) do
+    with {:ok, xc} <- parse_coordinate("xc", value) do
       {:ok, %{acc | focal_point: %{acc.focal_point | xc: xc}}}
     end
   end
 
   defp apply_entry("yc", value, acc, _strict?) do
-    with {:ok, yc} <- parse_non_neg_integer("yc", value) do
+    with {:ok, yc} <- parse_coordinate("yc", value) do
       {:ok, %{acc | focal_point: %{acc.focal_point | yc: yc}}}
     end
   end

@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * imgix, ImageKit and Cloudinary signatures are those of the vendors, so URLs signed by their SDKs verify and URLs signed by earlier versions of image_plug or image_components do not. Upgrade both together and sign stored URLs again.
 
+* ImageKit `x-`/`y-` decimals are pixels, as on the live CDN, not the fraction of the slack: `cm-extract` rounds them half up, and a crop that resizes refuses them, as the live CDN fails such a request.
+
 * The seeded `"public"` variant needs a signature when signing is required. Store it with `never_require_signed_urls?: true` to serve it unsigned.
 
 * With no format in the URL, `/cdn-cgi/image/`, imgix and Cloudinary images keep the source's format, as on the live CDNs, instead of being negotiated from `Accept`. Ask for `format=auto`, `auto=format` or `f_auto` to negotiate.

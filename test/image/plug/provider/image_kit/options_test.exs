@@ -92,9 +92,36 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
-    test "fo-custom + decimal x-/y- place the crop by the slack fraction (an extension)" do
-      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:xy, +0.25, +0.75}}]}} =
-               Options.parse("w-100,cm-extract,fo-custom,x-0.25,y-0.75")
+    # Measured on the live CDN, 2026-12-13: x-0.5 is x-1 and x-0.4 is x-0.
+    test "an extract rounds decimal x-/y- half up to a pixel" do
+      for {options, gravity} <- [
+            {"x-0.5,y-0.4", {:crop_offset, 1, 0}},
+            {"x-1.5,y-2.5", {:crop_offset, 2, 3}},
+            {"x-1.0,y-10.6", {:crop_offset, 1, 11}},
+            {"x-0.9,yc-300.5", {:crop_offset, 1, {:center, 300.5}}}
+          ] do
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: ^gravity}]}} =
+                 Options.parse("w-200,h-200,cm-extract," <> options)
+
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: ^gravity}]}} =
+                 Options.parse("w-200,h-200,cm-pad_extract," <> options)
+      end
+    end
+
+    # The live CDN fails such a request and serves the original.
+    test "a crop that resizes refuses x-/y- with a fraction" do
+      for options <- ["y-0.5", "x-0,y-10.5", "x-0.5,y-0", "fo-custom,x-1.5,y-0", "x-0.5,yc-5"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-300,h-200," <> options)
+      end
+
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:crop_offset, 1, 10}}]}} =
+               Options.parse("w-300,h-200,x-1.0,y-10.0")
+    end
+
+    test "xc-/yc- may have a fraction" do
+      assert {:ok,
+              %Pipeline{operations: [%Operations.Resize{gravity: {:crop_center, 150.5, 100}}]}} =
+               Options.parse("w-300,h-200,xc-150.5,yc-100")
     end
 
     test "fo-custom + integer x-/y- are the crop's top-left corner in resized pixels" do
@@ -152,30 +179,14 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
-    test "a relative x- or y- with xc- or yc- errors" do
-      for options <- ["x-0.5,y-0.5,xc-5", "x-0.5,yc-5", "y-0.5,xc-5"] do
-        assert {:error, %Error{tag: :invalid_option}} =
-                 Options.parse("w-60,h-300,fo-custom," <> options)
-      end
-    end
-
-    for options <- ["xc--1,yc-5", "xc-0.5,yc-5", "xc-abc,yc-5"] do
+    for options <- ["xc--1,yc-5", "xc-.5,yc-5", "xc-abc,yc-5", "xc-5.,yc-5"] do
       test "fo-custom with malformed #{options} errors" do
         assert {:error, %Error{tag: :invalid_option}} =
                  Options.parse("w-60,h-300,fo-custom," <> unquote(options))
       end
     end
 
-    for {x, y} <- [{"300", "0.5"}, {"0.5", "300"}] do
-      test "mixing pixel and relative x/y (#{x}, #{y}) errors" do
-        assert {:error, %Error{tag: :invalid_option}} =
-                 Options.parse(
-                   "w-100,cm-extract,fo-custom,x-" <> unquote(x) <> ",y-" <> unquote(y)
-                 )
-      end
-    end
-
-    for value <- ["-1", "1.5", "abc", "1e2", "0.5.5", ""] do
+    for value <- ["-1", "-1.5", "abc", "1e2", "0.5.5", ".5", "5.", ""] do
       test "malformed focal coordinate #{inspect(value)} errors" do
         assert {:error, %Error{tag: :invalid_option}} =
                  Options.parse("w-100,cm-extract,fo-custom,x-" <> unquote(value) <> ",y-10")

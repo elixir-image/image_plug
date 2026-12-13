@@ -1545,6 +1545,15 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         assert {options, Image.shape(image)} == {options, {150, 150, 3}}
       end
 
+      # A centre with a fraction rounds the corner half up: 300.5 - 100.5 is
+      # 200, as is 300 - 100.5 rounded, on a box 201 wide.
+      for centre <- ["300.5", "300", "300.4"] do
+        image = imagekit("w-201,h-200,cm-extract,yc-300,xc-" <> centre, banded())
+
+        assert {centre, rgb(image, 99, 5), rgb(image, 100, 5)} ==
+                 {centre, [0, 127, 0], [0, 255, 0]}
+      end
+
       # A centre near the left edge starts the box at the edge.
       image = imagekit("w-200,h-200,cm-extract,xc-50,y-10", banded())
       assert Image.shape(image) == {200, 200, 3}
