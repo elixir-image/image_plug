@@ -163,9 +163,19 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                  {options, {:relative, width, :down}, {:relative, height, :down}}
       end
 
-      for value <- ["", ".5", "0.0", "0.001", "-0.5", "0.5.5", "1e2", "0"] do
+      for value <- ["", ".5", "-0.5", "0.5.5", "1e2", "0"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("w_" <> value)
       end
+    end
+
+    # A pixel on the live CDN in c_crop and c_scale, and a 400 in c_fill.
+    test "a relative side under 0.01 is 0, and only c_crop and c_scale take it" do
+      for options <- ["w_0.0", "c_scale,w_0.001", "c_crop,w_0.009,h_0.5"] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{width: {:relative, +0.0, :down}}]}} =
+                 Options.parse(options)
+      end
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("c_fill,w_0.0,h_100")
     end
 
     test "a relative side is rounded to the nearest pixel when dpr_ scales it" do
@@ -223,8 +233,8 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
-    test "a negative x_ or y_, or a relative one above 1, is for padding alone" do
-      for mode <- ["c_crop", "c_fill,g_xy_center"],
+    test "a negative x_ or y_, or a relative one above 1, is for padding and c_crop alone" do
+      for mode <- ["c_fill,g_xy_center"],
           offset <- ["x_-5,y_5", "x_5,y_-5", "x_1.5,y_0.5", "x_0.5,y_-0.5"] do
         assert {:error, %Error{tag: :invalid_option}} =
                  Options.parse("w_100,h_100,#{mode},#{offset}")
@@ -236,6 +246,38 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("w_0.5,h_0.5,c_crop,x_0.1")
 
       assert gravity == {:crop_offset, {:relative, 0.1}, 0}
+    end
+
+    test "a decimal in c_crop makes all of its sides and offsets relative, to two decimals" do
+      assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+               Options.parse("c_crop,w_300,h_0.5,x_1,y_0.119")
+
+      assert resize.width == {:relative, 300.0, :down}
+      assert resize.height == {:relative, 0.5, :down}
+      assert resize.gravity == {:crop_offset, {:relative, 1.0}, {:relative, 0.11}}
+    end
+
+    test "c_crop keeps its gravity and puts its offsets in :pad_x and :pad_y" do
+      for {options, gravity, x, y} <- [
+            {"g_north,x_10,y_20", :north, {:center_up, 10}, {:start, 20}},
+            {"g_south_east,x_10", :south_east, {:end, 10}, {:end, 0}},
+            {"g_center,x_-10", :center, {:start, -10}, {:start, 0}},
+            {"g_east,x_0.1", :east, {:end, {:relative, 0.1}}, {:center_up, 0}}
+          ] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+                 Options.parse("c_crop,w_300,h_200," <> options)
+
+        assert {options, resize.gravity, resize.pad_x, resize.pad_y} == {options, gravity, x, y}
+      end
+    end
+
+    test "c_crop with g_auto or g_face ignores its offsets" do
+      for gravity <- ["g_auto", "g_face"] do
+        assert {:ok, %Pipeline{ops: [%Ops.Resize{} = resize]}} =
+                 Options.parse("c_crop,w_300,h_200,x_-10,y_20," <> gravity)
+
+        assert {resize.pad_x, resize.pad_y} == {{:center, 0}, {:center, 0}}
+      end
     end
 
     test "r_, bo_, o_ and q_ read decimals as Cloudinary does" do

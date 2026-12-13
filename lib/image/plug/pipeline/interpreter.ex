@@ -37,6 +37,19 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # Those that keep the whole image, and the one that extends its edges.
   @whole_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extend]
 
+  # The gravities that place the box of `:extract` by its edges.
+  @compass [
+    :center,
+    :north,
+    :south,
+    :east,
+    :west,
+    :north_east,
+    :north_west,
+    :south_east,
+    :south_west
+  ]
+
   # Fits that keep the whole image inside the box.
   @fit_within [:contain, :scale_down, :pad, :pad_scale_down, :scale_up, :pad_extend]
 
@@ -1720,10 +1733,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # `:extract` cuts a box out of the image, made no larger than the image less
+  # its offset, placed and then cut short where it runs past an edge, as
+  # Cloudinary and ImageKit do (measured on the live CDNs, 2026-12-13).
   defp do_resize(%Ops.Resize{fit: :extract, width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = extract_dimensions(resize, image)
-    compass_crop(image, resize.gravity, target_width, target_height)
+    extract(image, resize, target_width, target_height)
   end
 
   # libvips rounds the side that follows from the aspect ratio to the nearest
@@ -2047,6 +2063,68 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp maybe_compass_crop(image, _resize, _target_w, _target_h), do: {:ok, image}
+
+  defp extract(image, %Ops.Resize{gravity: {:crop_offset, x, y}}, box_width, box_height) do
+    extract_span(image, {:start, x}, {:start, y}, box_width, box_height)
+  end
+
+  defp extract(image, %Ops.Resize{gravity: gravity} = resize, box_width, box_height)
+       when gravity in @compass do
+    x = Ops.Resize.extract_position(resize, :x)
+    y = Ops.Resize.extract_position(resize, :y)
+    extract_span(image, x, y, box_width, box_height)
+  end
+
+  defp extract(image, %Ops.Resize{gravity: gravity}, box_width, box_height) do
+    compass_crop(image, gravity, box_width, box_height)
+  end
+
+  defp extract_span(image, x, y, box_width, box_height) do
+    {left, width} = span(x, Image.width(image), box_width)
+    {top, height} = span(y, Image.height(image), box_height)
+
+    if width > 0 and height > 0 do
+      crop(image, left, top, width, height)
+    else
+      {:error,
+       Error.new(:invalid_option, "the crop is outside the image",
+         details: %{width: Image.width(image), height: Image.height(image)}
+       )}
+    end
+  end
+
+  # The start and length of the part of a box that is in the image, on one
+  # axis. The box is no larger than the image less the offset.
+  defp span({align, offset}, side, box) do
+    box = min(box, side - offset)
+    start = span_start(align, offset, side, box)
+    first = max(start, 0)
+
+    {first, min(start + box, side) - first}
+  end
+
+  defp span_start(:start, offset, _side, _box) do
+    offset
+  end
+
+  defp span_start(:end, offset, side, box) do
+    side - box - offset
+  end
+
+  defp span_start(:center, offset, side, box) do
+    div(side - box, 2) + offset
+  end
+
+  defp span_start(:center_up, offset, side, box) do
+    div(side - box + 1, 2) + offset
+  end
+
+  defp crop(image, left, top, width, height) do
+    case Image.crop(image, left, top, width, height) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, op_error("crop", reason)}
+    end
+  end
 
   defp compass_crop(image, gravity, target_w, target_h) do
     width = Image.width(image)
@@ -2487,23 +2565,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
     extract_box(resize, Image.width(image), Image.height(image))
   end
 
-  # A dimension `:extract` is not given is the image's own.
+  # A side `:extract` is not given follows the other by the aspect ratio of the
+  # image (measured on Cloudinary and ImageKit, 2026-12-13).
   defp extract_box(%Ops.Resize{width: width, height: height, dpr: dpr}, source_w, source_h) do
-    box_width =
-      if is_number(width) do
-        whole_side(width * dpr)
-      else
-        source_w
-      end
+    case {extract_side(width, dpr), extract_side(height, dpr)} do
+      {nil, nil} -> {source_w, source_h}
+      {box_width, nil} -> {box_width, whole_side(box_width * source_h / source_w)}
+      {nil, box_height} -> {whole_side(box_height * source_w / source_h), box_height}
+      box -> box
+    end
+  end
 
-    box_height =
-      if is_number(height) do
-        whole_side(height * dpr)
-      else
-        source_h
-      end
+  defp extract_side(side, dpr) when is_number(side) do
+    whole_side(side * dpr)
+  end
 
-    {box_width, box_height}
+  defp extract_side(_side, _dpr) do
+    nil
   end
 
   defp contained({source_w, source_h}, {target_w, target_h}) do

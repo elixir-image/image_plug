@@ -609,6 +609,36 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
     # A 600×600 source in three 200-pixel bands: red, green and blue from
     # the top, with the left half of each band darker.
+    # An 864x576 image whose red and green are its x and y, a byte at a time,
+    # and whose blue holds the high bits of both.
+    defp located do
+      {:ok, x} = Vix.Vips.Operation.xyz(864, 576)
+      {:ok, across} = Vix.Vips.Operation.extract_band(x, 0)
+      {:ok, down} = Vix.Vips.Operation.extract_band(x, 1)
+      {:ok, low_x} = Vix.Vips.Operation.boolean_const(across, :VIPS_OPERATION_BOOLEAN_AND, [255])
+      {:ok, low_y} = Vix.Vips.Operation.boolean_const(down, :VIPS_OPERATION_BOOLEAN_AND, [255])
+      {:ok, high_x} = Vix.Vips.Operation.linear(across, [1 / 256], [0.0])
+      {:ok, high_y} = Vix.Vips.Operation.linear(down, [1 / 256], [0.0])
+      {:ok, high_x} = Vix.Vips.Operation.round(high_x, :VIPS_OPERATION_ROUND_FLOOR)
+      {:ok, high_y} = Vix.Vips.Operation.round(high_y, :VIPS_OPERATION_ROUND_FLOOR)
+      {:ok, high_x} = Vix.Vips.Operation.linear(high_x, [16.0], [0.0])
+      {:ok, high} = Vix.Vips.Operation.add(high_x, high_y)
+      {:ok, joined} = Vix.Vips.Operation.bandjoin([low_x, low_y, high])
+      {:ok, bytes} = Vix.Vips.Operation.cast(joined, :VIPS_FORMAT_UCHAR)
+      Vix.Vips.Operation.copy!(bytes, interpretation: :VIPS_INTERPRETATION_sRGB)
+    end
+
+    # The size of a crop of `located/0` and where its corner was in the image.
+    defp crop_box(options) do
+      {:ok, pipeline} = Image.Plug.Provider.Cloudinary.Options.parse(options)
+      {:ok, normalised} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+      {:ok, image} = Interpreter.execute(normalised, located())
+      [red, green, blue] = Image.get_pixel!(image, 0, 0)
+
+      {Image.width(image), Image.height(image), red + div(blue, 16) * 256,
+       green + rem(blue, 16) * 256}
+    end
+
     defp banded do
       source = Image.new!(600, 600, color: [0, 0, 0])
 
@@ -1066,6 +1096,77 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       end
     end
 
+    # Measured on live Cloudinary with its sample.jpg (864x576), 2026-12-13. Each
+    # is the size of the box and the corner of it in the image.
+    test "Cloudinary c_crop places, caps and cuts its box as the live CDN does" do
+      for {options, expected} <- [
+            {"w_300,h_200", {300, 200, 282, 188}},
+            {"w_300,h_200,x_10,y_20", {300, 200, 10, 20}},
+            {"w_300,h_200,g_north,x_10,y_20", {300, 200, 292, 20}},
+            {"w_300,h_200,g_north_east,x_10,y_20", {300, 200, 554, 20}},
+            {"w_300,h_200,g_west,x_10,y_20", {300, 200, 10, 208}},
+            {"w_300,h_200,g_east,y_100", {300, 200, 564, 288}},
+            {"w_300,h_200,g_south_west,x_10,y_20", {300, 200, 10, 356}},
+            {"w_300,h_200,g_south_east,x_100", {300, 200, 464, 376}},
+            {"w_300,h_200,x_-10,y_-20", {290, 180, 0, 0}},
+            {"w_300,h_200,g_south_east,x_10,y_-20", {300, 180, 10, 0}},
+            {"w_300,h_200,g_center,x_-10", {290, 200, 0, 0}},
+            {"w_300,h_200,x_800", {64, 200, 800, 0}},
+            {"w_300,h_200,x_700,y_500", {164, 76, 700, 500}},
+            {"w_300,h_200,g_center,x_500", {82, 200, 782, 188}},
+            {"w_300,h_200,g_south_east,x_600", {264, 200, 0, 376}},
+            {"w_800,h_200,g_center,x_100", {714, 200, 150, 188}},
+            {"w_800,h_200,g_east,x_100", {764, 200, 0, 188}},
+            {"w_300,h_500,g_center,y_100", {300, 426, 282, 150}},
+            {"w_1000,h_300,x_10", {854, 300, 10, 0}},
+            {"w_301,h_201,g_south_east", {301, 201, 563, 375}},
+            {"w_300", {300, 200, 282, 188}},
+            {"w_299", {299, 199, 283, 189}},
+            {"h_199", {299, 199, 283, 189}},
+            {"g_east,w_300", {300, 200, 564, 188}},
+            {"g_south,h_200,x_10,y_10", {300, 200, 292, 366}},
+            {"w_300,h_200,x_10,y_10,dpr_2", {600, 400, 10, 10}},
+            {"w_300,h_200,x_0.1,y_0.2", {778, 461, 86, 115}},
+            {"w_300,h_200,g_north,x_0.1,y_0.2", {735, 461, 129, 115}},
+            {"w_300,h_200,g_west,x_0.1,y_0.2", {778, 403, 86, 173}},
+            {"w_300,h_200,g_south_east,x_0.1,y_0.2", {778, 461, 0, 0}},
+            {"w_300,h_200,x_0.0", {864, 576, 0, 0}},
+            {"w_300,y_0.1", {864, 518, 0, 58}},
+            {"w_0.5,h_300", {432, 576, 216, 0}},
+            {"w_0.5,x_0.6", {346, 288, 518, 0}},
+            {"w_0.5,h_0.5,x_0.6,y_0.6", {346, 230, 518, 346}},
+            {"w_0.5,h_0.5,g_north,x_0.15", {432, 288, 346, 0}},
+            {"w_0.5,h_0.5,x_0.119", {432, 288, 95, 0}},
+            {"w_0.5,h_0.5,x_0.005", {432, 288, 0, 0}},
+            {"w_1,h_1,x_0.5", {432, 576, 432, 0}},
+            {"w_0.5,h_0.5,x_0.1,y_0.1,dpr_2", {778, 518, 86, 58}},
+            {"w_0.5,h_0.5,g_east,x_0.1,dpr_1.5", {648, 432, 130, 72}},
+            {"w_300,h_200,x_-0.1", {864, 576, 0, 0}},
+            {"w_0.0,h_0.5", {1, 288, 432, 144}},
+            {"w_300,h_200,g_auto,x_-10", {300, 200, 282, 188}}
+          ] do
+        assert {options, crop_box("c_crop," <> options)} == {options, expected}
+      end
+    end
+
+    # Each of these is a 400 on the live CDN.
+    test "Cloudinary c_crop refuses a box that is not in the image" do
+      for options <- [
+            "w_300,h_200,x_864",
+            "w_300,h_200,x_900",
+            "w_300,h_200,x_1.0",
+            "w_0.5,h_0.5,x_86,y_0",
+            "w_0.5,h_300,y_10",
+            "w_0.2,h_0.2,x_1,y_0",
+            "w_0.0,x_10"
+          ] do
+        {:ok, pipeline} = Image.Plug.Provider.Cloudinary.Options.parse("c_crop," <> options)
+
+        result = Interpreter.execute(pipeline, located())
+        assert {options, {:error, %Error{tag: :invalid_option}}} = {options, result}
+      end
+    end
+
     test "a fit that keeps the whole image does not crop by its gravity" do
       for fit <- [:pad, :pad_scale_down, :pad_unscaled, :pad_extend],
           gravity <- [:face, :auto, :north, {:pixel, 5, 5}, {:crop_offset, 900, 900}] do
@@ -1288,11 +1389,29 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       assert rgb(image, 99, 99) == [0, 0, 127]
     end
 
-    test "ImageKit extract takes a missing dimension from the image" do
+    # Measured on live ImageKit with an 864x576 image, 2026-12-13.
+    test "ImageKit extract takes a missing dimension from the aspect ratio" do
       image = imagekit("w-100,cm-extract,fo-left", banded())
 
-      assert Image.shape(image) == {100, 600, 3}
-      assert rgb(image, 50, 500) == [0, 0, 127]
+      assert Image.shape(image) == {100, 100, 3}
+      assert rgb(image, 50, 50) == [0, 127, 0]
+
+      for {options, shape} <- [{"w-301", {301, 201, 3}}, {"h-199", {299, 199, 3}}] do
+        image = imagekit(options <> ",cm-extract", Image.new!(864, 576))
+        assert Image.shape(image) == shape
+      end
+    end
+
+    # Measured on live ImageKit, 2026-12-13.
+    test "ImageKit extract cuts a box short where it runs past an edge" do
+      for {options, shape} <- [
+            {"w-300,h-200,cm-extract,x-800", {64, 200, 3}},
+            {"w-300,h-200,cm-extract,x-800,y-500", {64, 76, 3}},
+            {"w-1000,h-200,cm-extract,x-10", {854, 200, 3}}
+          ] do
+        image = imagekit(options, Image.new!(864, 576))
+        assert {options, Image.shape(image)} == {options, shape}
+      end
     end
 
     test "ImageKit at_least covers the box without cropping" do

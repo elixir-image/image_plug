@@ -22,8 +22,10 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
 
   `:outside` scales the image, keeping its aspect ratio, to the smallest
   size that covers the box, cropping nothing. `:extract` cuts the box
-  out of the image without resizing it; a dimension it is not given is
-  the image's own. `:aspect_crop` crops to the box's aspect ratio and
+  out of the image without resizing it; a dimension it is not given
+  follows the other by the aspect ratio of the image, and the box is the
+  whole image when neither is given. A box that runs past an edge is cut
+  short there. `:aspect_crop` crops to the box's aspect ratio and
   never enlarges: an image smaller than the box in either dimension
   gives the largest region of that aspect ratio, unscaled.
 
@@ -53,7 +55,11 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
 
   `:pad_x` and `:pad_y` place the image in the padding of the four pad fits, as
   `{align, offset}`, with the offset in pixels and possibly negative. An image
-  moved past an edge of the box is clipped there.
+  moved past an edge of the box is clipped there. For `:extract` they place
+  the box in the image instead, and the box is first made no larger than the
+  image less the offset. On an axis left at the default, `{:center, 0}`, the
+  box of `:extract` is placed by a compass `:gravity`, with a spare pixel
+  before it.
 
   * `{:start, offset}` is `offset` pixels in from the left or top edge.
 
@@ -262,8 +268,9 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   end
 
   @doc """
-  Places the image in its padding by the gravity of a resize that pads, and
-  leaves any other resize unchanged.
+  Places the image in its padding by the gravity of a resize that pads, or the
+  box that an `:extract` resize cuts out of the image, and leaves any other
+  resize unchanged.
 
   A compass gravity puts the image against the edges it names. On an axis it
   does not name, and for any other gravity, the image is centred. The gravity is
@@ -286,7 +293,8 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
 
   ### Returns
 
-  * The resize, with `:pad_x` and `:pad_y` set when `pad?/1` is true.
+  * The resize, with `:pad_x` and `:pad_y` set when `pad?/1` is true or the
+    fit is `:extract`.
 
   ### Examples
 
@@ -303,7 +311,7 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
   """
   @spec place_padding(t(), Keyword.t()) :: t()
   def place_padding(%__MODULE__{gravity: gravity} = resize, options \\ []) do
-    if pad?(resize) do
+    if pad?(resize) or resize.fit == :extract do
       center = Keyword.get(options, :center, :center)
       x = {alignment(gravity, @at_left, @at_right, center), Keyword.get(options, :x, 0)}
       y = {alignment(gravity, @at_top, @at_bottom, center), Keyword.get(options, :y, 0)}
@@ -312,6 +320,49 @@ defmodule Image.Plug.Pipeline.Ops.Resize do
     else
       resize
     end
+  end
+
+  @doc """
+  Returns where an `:extract` resize places its box on an axis.
+
+  ### Arguments
+
+  * `resize` is an `Image.Plug.Pipeline.Ops.Resize`.
+
+  * `axis` is `:x` or `:y`.
+
+  ### Returns
+
+  * `{align, offset}`: the `:pad_x` or `:pad_y` of the resize, or, when it is
+    the default `{:center, 0}`, the alignment of a compass `:gravity` on that
+    axis with an offset of `0`. A centred box has the spare pixel before it.
+
+  ### Examples
+
+      iex> alias Image.Plug.Pipeline.Ops.Resize
+      iex> Resize.extract_position(%Resize{fit: :extract, gravity: :south_east}, :y)
+      {:end, 0}
+
+      iex> alias Image.Plug.Pipeline.Ops.Resize
+      iex> Resize.extract_position(%Resize{fit: :extract, pad_x: {:start, -10}}, :x)
+      {:start, -10}
+
+  """
+  @spec extract_position(t(), :x | :y) :: pad_position()
+  def extract_position(%__MODULE__{pad_x: {:center, 0}, gravity: gravity}, :x) do
+    {alignment(gravity, @at_left, @at_right, :center_up), 0}
+  end
+
+  def extract_position(%__MODULE__{pad_x: position}, :x) do
+    position
+  end
+
+  def extract_position(%__MODULE__{pad_y: {:center, 0}, gravity: gravity}, :y) do
+    {alignment(gravity, @at_top, @at_bottom, :center_up), 0}
+  end
+
+  def extract_position(%__MODULE__{pad_y: position}, :y) do
+    position
   end
 
   defp alignment(gravity, at_start, at_end, center) do

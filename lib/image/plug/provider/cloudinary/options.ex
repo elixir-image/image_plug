@@ -276,6 +276,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp reduce_stages([entries | rest], output, stages, strict?) do
     with {:ok, acc} <- reduce_stage(entries, output, strict?),
          :ok <- check_gravity(acc),
+         :ok <- check_sides(acc),
          {:ok, acc} <- place_image(relate_sides(acc)) do
       reduce_stages(rest, acc.output, [acc | stages], strict?)
     end
@@ -327,6 +328,28 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp check_gravity(_acc) do
     :ok
+  end
+
+  # A relative side under 0.01 is a pixel in `c_crop` and `c_scale`, and the
+  # other modes refuse it (measured on the live CDN, 2026-12-13).
+  defp check_sides(%{resize: %Ops.Resize{width: width, height: height}} = acc) do
+    if acc.crop in [nil, "scale", "crop"] or not (zero_side?(width) or zero_side?(height)) do
+      :ok
+    else
+      {:error, invalid("w", "0.0")}
+    end
+  end
+
+  defp check_sides(_acc) do
+    :ok
+  end
+
+  defp zero_side?({:relative, fraction, _rounding}) do
+    fraction == 0
+  end
+
+  defp zero_side?(_side) do
+    false
   end
 
   defp gravity_error(message, %{crop: crop, resize: resize}) do
@@ -586,6 +609,11 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # What `x` and `y` mean depends on the crop mode.
+  defp place_image(%{resize: %Ops.Resize{fit: :extract, gravity: gravity}} = acc)
+       when gravity != :focalpoint do
+    place_crop(relative_crop(acc))
+  end
+
   defp place_image(acc) do
     if not is_nil(acc.resize) and Ops.Resize.pad?(acc.resize) do
       place_padding(acc)
@@ -595,6 +623,97 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
         apply_focal_point(acc)
       end
     end
+  end
+
+  # A decimal in any of `w`, `h`, `x` and `y` of `c_crop` makes all four
+  # relative to the image, so `x_1` is its whole width and `h_300` three
+  # hundred times its height (measured on the live CDN, 2026-12-13).
+  defp relative_crop(%{resize: resize, focal_point: %{x: x, y: y}} = acc) do
+    values = [resize.width, resize.height, x, y]
+
+    if Enum.any?(values, &relative?/1) do
+      %{
+        acc
+        | resize: %{
+            resize
+            | width: relative_side(resize.width),
+              height: relative_side(resize.height)
+          },
+          focal_point: %{x: relative_offset(x), y: relative_offset(y)}
+      }
+    else
+      acc
+    end
+  end
+
+  defp relative?({:relative, _fraction}) do
+    true
+  end
+
+  defp relative?({:relative, _fraction, _rounding}) do
+    true
+  end
+
+  defp relative?(_value) do
+    false
+  end
+
+  defp relative_side(side) when is_number(side) do
+    {:relative, side * 1.0, :down}
+  end
+
+  defp relative_side(side) do
+    side
+  end
+
+  defp relative_offset({:pixel, value}) do
+    {:relative, value * 1.0}
+  end
+
+  defp relative_offset({:relative, value}) do
+    {:relative, hundredths(value)}
+  end
+
+  defp relative_offset(nil) do
+    nil
+  end
+
+  # `x` and `y` move the box of `c_crop` in from the edges its gravity names,
+  # or right and down where it is centred, and from the top left with no
+  # gravity. A negative one moves it from the top left whatever the gravity,
+  # and the box is cut short where it runs past an edge. `g_auto` and `g_face`
+  # ignore them (measured on the live CDN, 2026-12-13).
+  defp place_crop(%{focal_point: %{x: nil, y: nil}} = acc) do
+    {:ok, acc}
+  end
+
+  defp place_crop(%{resize: %Ops.Resize{gravity: gravity}} = acc)
+       when gravity in [:auto, :face] do
+    {:ok, acc}
+  end
+
+  defp place_crop(%{resize: resize, focal_point: %{x: x, y: y}} = acc) do
+    x = crop_offset(x)
+    y = crop_offset(y)
+
+    cond do
+      not acc.gravity_given? or resize.gravity == :north_west ->
+        {:ok, %{acc | resize: %{resize | gravity: {:crop_offset, x, y}}}}
+
+      negative?(x) or negative?(y) ->
+        {:ok, %{acc | resize: %{resize | pad_x: {:start, x}, pad_y: {:start, y}}}}
+
+      true ->
+        {:ok, %{acc | resize: Ops.Resize.place_padding(resize, center: :center_up, x: x, y: y)}}
+    end
+  end
+
+  defp negative?({:relative, value}) do
+    value < 0
+  end
+
+  defp negative?(value) do
+    value < 0
   end
 
   # With padding, the gravity says which edges the image is against, and `x`
@@ -651,17 +770,6 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp check_coordinate(key, {_form, value}) do
     {:error, invalid(key, to_string(value))}
-  end
-
-  # With `c_crop` and no gravity, or `g_north_west`, `x` and `y` are the
-  # region's top-left corner in the original, in pixels or, as decimals,
-  # relative to it; a missing one is 0.
-  defp apply_focal_point(
-         %{resize: %Ops.Resize{fit: :extract} = resize, focal_point: %{x: x, y: y}} = acc
-       )
-       when (not is_nil(x) or not is_nil(y)) and
-              (not acc.gravity_given? or resize.gravity == :north_west) do
-    {:ok, %{acc | resize: %{resize | gravity: {:crop_offset, crop_offset(x), crop_offset(y)}}}}
   end
 
   # `x` and `y` are a focal point in source pixels (integers, as the CDN
@@ -779,7 +887,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # With a point, a side is a fraction of the image's, to two decimals, and
-  # `1.0` is the whole of it. Without one it is in pixels.
+  # `1.0` is the whole of it. Without one it is in pixels. A fraction under
+  # 0.01 is 0, which `check_sides/1` allows in some modes.
   defp parse_side(key, value) when is_binary(value) do
     if String.contains?(value, ".") do
       parse_relative_side(key, value)
@@ -790,12 +899,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp parse_relative_side(key, value) do
     case Number.parse(value) do
-      {:ok, number} when number >= 0.01 ->
-        {:ok, {:relative, trunc(Float.round(number * 100.0, 6)) / 100, :down}}
+      {:ok, number} when number >= 0 ->
+        {:ok, {:relative, hundredths(number), :down}}
 
       _ ->
         {:error, invalid(key, value)}
     end
+  end
+
+  defp hundredths(number) do
+    trunc(Float.round(number * 100.0, 6)) / 100
   end
 
   # A number of pixels, whose fraction Cloudinary drops.

@@ -80,6 +80,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudinary `e_sepia` is ImageMagick's sepia tone, as on the live CDN, at a default of 80 and any integer. imgix `sepia` and `monochrome` match the live CDN, with decimals, over 100, and the alpha of the colour.
 
+* Cloudinary `c_crop` places, sizes and cuts its region as the live CDN does: `x_`/`y_` with any gravity, negative offsets, and a decimal making all of `w_`, `h_`, `x_` and `y_` relative.
+
+* Cloudinary `c_crop` and ImageKit `cm-extract` with one side follow the image's aspect ratio, and a region past an edge is cut short there, not moved back.
+
 * imgix `auto=enhance` comes before the adjustments and `monochrome` between `gam` and `sat`, as on the live CDN, and they run in one pass.
 
 * Cloudinary `b_` fills the corners that `a_` leaves around an opaque image before the effect of the component, as on the live CDN.
