@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Cloudinary takes `g_face:center`, `g_face:auto`, `g_face:xy_center` and `g_auto`'s qualifiers, and `g_xy_center` without `x_`/`y_` is the top left. imgix takes a `crop` list in any order and case, and `fit=facearea` is face-aware.
 
+* Cloudinary `c_crop,g_auto`, ImageKit `cm-extract` and `cm-pad_extract` with `fo-auto`, and `:aspect_crop` with `:auto` cut their region where `Image.smart_crop/3` finds the most interest, not at the centre.
+
 * Cloudflare `border` refuses a value outside its `color`, `width` and per-side fields, each given once as `key=value`, where it drew no border or ignored the rest. An empty `border=` is ignored, as on the live CDN.
 
 * `:request_timeout` is enforced on a response to a slow client, which could hold a render slot for as long as it kept reading. The slot is freed when the time runs out.

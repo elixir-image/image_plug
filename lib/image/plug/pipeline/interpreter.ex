@@ -1734,7 +1734,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
         do_resize(%{resize | fit: :crop}, image)
 
       {box_width, box_height} ->
-        compass_crop(image, without_face(resize).gravity, box_width, box_height)
+        aspect_crop(image, without_face(resize).gravity, box_width, box_height)
     end
   end
 
@@ -1773,13 +1773,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
        )
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
-    {width, height} = {Image.width(image), Image.height(image)}
     gravity = without_face(resize).gravity
-    {x, y} = section_offset(gravity, width, height, target_width, target_height)
-    cut_width = min(target_width, width - x)
-    cut_height = min(target_height, height - y)
 
-    with {:ok, cut} <- compass_crop(image, {:crop_offset, x, y}, cut_width, cut_height) do
+    with {:ok, cut} <- section(image, gravity, target_width, target_height) do
       maybe_pad(resize, cut, target_width, target_height)
     end
   end
@@ -2179,6 +2175,12 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # A box placed by `:auto` is cut where libvips' attention measure finds
+  # the most interest.
+  defp extract(image, %Operations.Resize{gravity: :auto}, box_width, box_height) do
+    smart_crop(image, box_width, box_height)
+  end
+
   defp extract(image, %Operations.Resize{gravity: gravity} = resize, box_width, box_height)
        when gravity in @compass do
     x = Operations.Resize.extract_position(resize, :x)
@@ -2249,6 +2251,25 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  defp aspect_crop(image, :auto, box_width, box_height) do
+    smart_crop(image, box_width, box_height)
+  end
+
+  defp aspect_crop(image, gravity, box_width, box_height) do
+    compass_crop(image, gravity, box_width, box_height)
+  end
+
+  defp smart_crop(image, box_width, box_height) do
+    case Image.smart_crop(
+           image,
+           min(box_width, Image.width(image)),
+           min(box_height, Image.height(image))
+         ) do
+      {:ok, _cropped} = success -> success
+      {:error, reason} -> {:error, operation_error("crop", reason)}
+    end
+  end
+
   defp compass_crop(image, gravity, target_w, target_h) do
     width = Image.width(image)
     height = Image.height(image)
@@ -2258,6 +2279,20 @@ defmodule Image.Plug.Pipeline.Interpreter do
       {:ok, _} = success -> success
       {:error, reason} -> {:error, operation_error("crop", reason)}
     end
+  end
+
+  # The section `:pad_extract` cuts: where libvips' attention measure finds
+  # the most interest for `:auto`, otherwise at its position.
+  defp section(image, :auto, target_width, target_height) do
+    smart_crop(image, target_width, target_height)
+  end
+
+  defp section(image, gravity, target_width, target_height) do
+    {width, height} = {Image.width(image), Image.height(image)}
+    {x, y} = section_offset(gravity, width, height, target_width, target_height)
+    cut_width = min(target_width, width - x)
+    cut_height = min(target_height, height - y)
+    compass_crop(image, {:crop_offset, x, y}, cut_width, cut_height)
   end
 
   # The corner of the section that `:pad_extract` cuts. A position given in

@@ -1242,6 +1242,32 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       end
     end
 
+    test "an :auto box cut without scaling is the region Image.smart_crop/3 picks" do
+      image = Image.open!(@landscape)
+
+      for {fit, width, height} <- [
+            {:extract, 200, 120},
+            {:pad_extract, 200, 120},
+            {:aspect_crop, 4000, 1000}
+          ] do
+        resize = %Operations.Resize{fit: fit, width: width, height: height}
+
+        {:ok, auto} =
+          Interpreter.execute(%Pipeline{operations: [%{resize | gravity: :auto}]}, image)
+
+        {:ok, centred} = Interpreter.execute(%Pipeline{operations: [resize]}, image)
+        {box_width, box_height, _bands} = Image.shape(auto)
+        {:ok, expected} = Image.smart_crop(image, box_width, box_height)
+
+        {:ok, from_smart_crop, _image} = Image.compare(auto, expected)
+        {:ok, from_centre, _image} = Image.compare(auto, centred)
+
+        assert {fit, Image.shape(auto)} == {fit, Image.shape(centred)}
+        assert {fit, from_smart_crop} == {fit, 0.0}
+        assert {fit, from_centre > 0.0} == {fit, true}
+      end
+    end
+
     test "a fit that keeps the whole image does not crop by its gravity" do
       for fit <- [:pad, :pad_scale_down, :pad_unscaled, :pad_extend],
           gravity <- [:face, :auto, :north, {:pixel, 5, 5}, {:crop_offset, 900, 900}] do

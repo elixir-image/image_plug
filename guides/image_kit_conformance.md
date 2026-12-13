@@ -59,7 +59,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `c-` with a crop mode, `cm-` with a crop strategy | ✅ | Refused as an invalid option. ImageKit reads crop strategies only under `c-` and crop modes only under `cm-`, and ignores them elsewhere. |
 | `fo-<position>` | ✅ | `top`, `bottom`, `left`, `right`, `top_left`, etc. → compass gravities. |
 | `fo-face` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded. Where no face is found, or without it, the crop is centred, as on the live CDN. |
-| `fo-auto` | ⚠️ | Maps to libvips' `:entropy` crop; ImageKit's content-aware crop is approximated. |
+| `fo-auto` | ⚠️ | Maps to libvips' `:attention` saliency crop, and `cm-extract` and `cm-pad_extract` cut their region there with `Image.smart_crop/3`. ImageKit's content-aware crop is approximated. |
 | `x-<n>` + `y-<n>` / `xc-<n>` + `yc-<n>` | ✅ | `x`/`y` place the crop's top-left corner and `xc`/`yc` its centre: in the pixels of the resized image with `c-maintain_ratio`, and of the original with `cm-extract`, as ImageKit does. One without the other counts the other as 0, and they take precedence over a `fo-` position. As an extension, decimal `x`/`y` in 0..1 place the crop by the fraction of the slack. |
 | `fo-custom` | ⚠️ | A centred crop: ImageKit would use a focus area stored with the asset, which image_plug has not. |
 
