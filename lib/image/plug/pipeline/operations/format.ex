@@ -24,6 +24,12 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   own colours and writes its profile with it, whatever `:metadata` is. See
   `Image.Plug.Pipeline.ColorProfile`.
 
+  `:progressive` is whether a JPEG is progressive. `nil` and `false`
+  write a baseline JPEG and `true` a progressive one, and
+  `{:above_pixels, limit}` writes a progressive JPEG only when the image
+  has more than `limit` pixels, as imgix, Cloudflare and Cloudinary do by
+  default. A PNG takes `true` as interlaced.
+
   """
 
   @type type ::
@@ -55,7 +61,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           compression: compression(),
           scq_quality: nil | 1..100,
           lossy: nil | boolean(),
-          progressive: nil | boolean(),
+          progressive: nil | boolean() | {:above_pixels, pos_integer()},
           chroma_subsampling: chroma_subsampling(),
           matte: String.t()
         }

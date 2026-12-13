@@ -54,7 +54,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 | Key (alias) | Status | Notes |
 | --- | --- | --- |
 | `quality` (`q`) | ✅ | `1..100` or named (`high`, `medium-high`, `medium-low`, `low`). |
-| `format` (`f`) | ✅ | `auto`, `avif`, `webp`, `jpeg`, `baseline-jpeg`, `json`, plus `png` (we add this; Cloudflare emits PNG only via source-format pass-through). |
+| `format` (`f`) | ✅ | `auto`, `avif`, `webp`, `jpeg`, `baseline-jpeg`, `json`, plus `png` (we add this; Cloudflare emits PNG only via source-format pass-through). A JPEG is progressive from 22,500 pixels (150 × 150) and baseline below, as on Cloudflare; `baseline-jpeg` always baseline. |
 | `metadata` | ✅ | `keep` preserves all EXIF; `none` strips everything; `copyright` (default) preserves copyright + orientation via `Image.minimize_metadata/2`. |
 | `anim` | ⚠️ | Parsed and stored on the IR; encoder does not yet act on it. Animated WebP and GIF sources are decoded and encoded as their first frame only. |
 | `compression` | ⚠️ | `fast` is parsed and stored; encoder does not yet wire it through to libvips' speed knobs. |

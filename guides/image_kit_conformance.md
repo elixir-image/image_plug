@@ -71,7 +71,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | A JPEG is black behind transparency, except for the corners of a rotation, which are white, as on the live CDN. |
 | `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. It is also what a URL with no `f-` gets, as with ImageKit's automatic format conversion, which is on unless the account turns it off. |
 | `lo-true` / `lo-false` (lossless) | ✅ | Sets `Format.lossy`; threaded to libvips for WebP / AVIF (lossless wire format) and PNG (palette quantisation). |
-| `pr-true` / `pr-false` (progressive) | ✅ | Sets `Format.progressive`; threaded to libvips on JPEG / PNG. |
+| `pr-true` / `pr-false` (progressive) | ✅ | Sets `Format.progressive`; threaded to libvips on JPEG / PNG. Without it a JPEG is baseline at any size, as on ImageKit. |
 | `cp-true` / `cp-false` | ✅ | The response is in sRGB without a colour profile either way. See [Colour profiles](#colour-profiles). |
 | `cp-<n>` (chroma subsampling) | ⚠️ | An extension, not an ImageKit parameter. `cp-0` = `:auto` (libvips default); `cp-1` = `:on` (4:2:0); `cp-2` / `cp-3` = `:off` (4:4:4 full chroma). Threaded to libvips on JPEG / AVIF. |
 

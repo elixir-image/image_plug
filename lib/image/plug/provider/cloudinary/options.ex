@@ -277,7 +277,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp reduce_entries(entries, strict?) do
     entries
     |> Enum.chunk_by(fn {_key, _value, stage} -> stage end)
-    |> reduce_stages(%Operations.Format{type: :source, color_profile: :keep}, [], strict?)
+    |> reduce_stages(initial_output(), [], strict?)
+  end
+
+  # A JPEG of more than 13,000 pixels is progressive on the live CDN
+  # without `fl_progressive` (measured 2026-12-13).
+  defp initial_output do
+    %Operations.Format{
+      type: :source,
+      color_profile: :keep,
+      progressive: {:above_pixels, 13_000}
+    }
   end
 
   defp reduce_stages([], output, stages, _strict?) do
@@ -1234,7 +1244,15 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   defp apply_entry("fl", "preserve_transparency", acc, _strict?), do: {:ok, acc}
 
-  defp apply_entry("fl", "progressive", acc, _strict?) do
+  # Bare, `:semi` and `:steep` are progressive at any size and `:none`
+  # baseline (measured 2026-12-13); the scan scripts of `:semi` and
+  # `:steep` are not reproduced.
+  defp apply_entry("fl", "progressive:none", acc, _strict?) do
+    {:ok, %{acc | output: %{acc.output | progressive: false}}}
+  end
+
+  defp apply_entry("fl", progressive, acc, _strict?)
+       when progressive in ["progressive", "progressive:semi", "progressive:steep"] do
     {:ok, %{acc | output: %{acc.output | progressive: true}}}
   end
 

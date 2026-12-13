@@ -81,7 +81,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `f_jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
 | `fl_strip_profile` | ✅ | Converts to sRGB by the colour profile of the source, and removes it. |
 | `fl_force_strip` / `fl_preserve_transparency` | ⚠️ | Recognised and silently accepted (force-strip is implicit when `metadata=:none`; preserve-transparency is implicit on RGBA pipelines). |
-| `fl_progressive` | ✅ | Sets `Format.progressive = true`; threaded through to libvips on JPEG / PNG output. |
+| `fl_progressive` | ✅ | Bare, `:semi` and `:steep` make a progressive JPEG and `:none` a baseline one; the scan scripts of `:semi` and `:steep` are not reproduced. Without the flag a JPEG is progressive when it has more than 13,000 pixels, as on Cloudinary. |
 | `fl_lossy` | ✅ | Sets `Format.lossy = true`; threaded through to libvips on WebP (lossless = false), AVIF (lossless = false), and PNG (palette quantisation). |
 
 ### Effects

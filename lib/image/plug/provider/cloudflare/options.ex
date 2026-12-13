@@ -165,7 +165,14 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
     options_string
     |> split_entries()
-    |> reduce_entries(%Operations.Format{type: default_format}, strict?)
+    |> reduce_entries(initial_output(default_format), strict?)
+  end
+
+  # `format=jpeg`, and a JPEG of any other format option, is progressive
+  # from 150 × 150 pixels on the live CDN (measured 2026-12-13);
+  # `format=baseline-jpeg` never is.
+  defp initial_output(default_format) do
+    %Operations.Format{type: default_format, progressive: {:above_pixels, 22_499}}
   end
 
   defp split_entries(""), do: []

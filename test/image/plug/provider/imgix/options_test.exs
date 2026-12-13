@@ -164,6 +164,16 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
+    test "a JPEG is progressive above 128 × 128 pixels, and fm=pjpg at any size" do
+      for options <- ["", "fm=jpg", "fm=jpeg", "auto=format"] do
+        assert {:ok, %Pipeline{output: %Operations.Format{progressive: {:above_pixels, 16_384}}}} =
+                 Options.parse(options)
+      end
+
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :jpeg, progressive: true}}} =
+               Options.parse("fm=pjpg")
+    end
+
     test "auto=format sets type to :auto" do
       assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} =
                Options.parse("auto=format")

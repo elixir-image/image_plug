@@ -72,6 +72,35 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       end
     end
 
+    test "{:above_pixels, limit} makes a JPEG progressive only above the limit" do
+      for {width, height, progressive?} <- [
+            {128, 128, false},
+            {129, 128, true},
+            {1000, 16, false}
+          ] do
+        image = Image.new!(width, height, color: [90, 120, 150])
+        format = %Operations.Format{type: :jpeg, progressive: {:above_pixels, 16_384}}
+
+        assert {:ok, {:bytes, bytes}, "image/jpeg"} =
+                 Encoder.encode(image, format, buffer: :bytes)
+
+        assert {{width, height}, progressive?} ==
+                 {{width, height}, progressive_jpeg?(IO.iodata_to_binary(bytes))}
+      end
+    end
+
+    test "{:above_pixels, limit} leaves other formats as they are" do
+      image = Image.new!(300, 300, color: [90, 120, 150])
+
+      for type <- [:baseline_jpeg, :png] do
+        format = %Operations.Format{type: type, progressive: {:above_pixels, 16_384}}
+        plain = %Operations.Format{type: type}
+        assert {:ok, {:bytes, bytes}, _type} = Encoder.encode(image, format, buffer: :bytes)
+        assert {:ok, {:bytes, expected}, _type} = Encoder.encode(image, plain, buffer: :bytes)
+        assert IO.iodata_to_binary(bytes) == IO.iodata_to_binary(expected)
+      end
+    end
+
     test "PNG keeps transparency" do
       transparent = Image.new!(10, 10, color: [255, 0, 0, 0])
       format = %Operations.Format{type: :png}
@@ -360,5 +389,17 @@ defmodule Image.Plug.Pipeline.EncoderTest do
         assert header(encoded, "orientation") == 6, inspect(type)
       end
     end
+  end
+
+  # Whether a JPEG's start-of-frame marker is the progressive one.
+  defp progressive_jpeg?(<<0xFF, 0xD8, segments::binary>>) do
+    progressive_frame?(segments)
+  end
+
+  defp progressive_frame?(<<0xFF, 0xC2, _rest::binary>>), do: true
+  defp progressive_frame?(<<0xFF, marker, _rest::binary>>) when marker in [0xC0, 0xC1], do: false
+
+  defp progressive_frame?(<<0xFF, _marker, length::16, rest::binary>>) do
+    progressive_frame?(binary_part(rest, length - 2, byte_size(rest) - length + 2))
   end
 end

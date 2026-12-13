@@ -967,6 +967,23 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       assert {:error, %Error{tag: :unknown_option}} = Options.parse("e_sepia,e_bogus")
     end
 
+    test "a JPEG is progressive above 13,000 pixels, or as fl_progressive says" do
+      assert {:ok, %Pipeline{output: %Operations.Format{progressive: {:above_pixels, 13_000}}}} =
+               Options.parse("w_200")
+
+      for {flag, progressive} <- [
+            {"fl_progressive", true},
+            {"fl_progressive:semi", true},
+            {"fl_progressive:steep", true},
+            {"fl_progressive:none", false}
+          ] do
+        assert {:ok, %Pipeline{output: %Operations.Format{progressive: ^progressive}}} =
+                 Options.parse("f_jpg,#{flag}")
+      end
+
+      assert {:error, %Error{tag: :invalid_option}} = Options.parse("fl_progressive:bogus")
+    end
+
     test "flags add up, and each is checked" do
       {:ok, progressive} = Options.parse("f_jpg,fl_progressive")
       {:ok, lossy} = Options.parse("f_jpg,fl_lossy")

@@ -381,7 +381,7 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   defp do_encode_raster(image, %Operations.Format{} = format, encode_options) do
     buffer = Keyword.get(encode_options, :buffer, :stream)
-    {suffix, content_type, write_options} = format_settings(format)
+    {suffix, content_type, write_options} = format_settings(settle_progressive(format, image))
 
     with :ok <- check_sides(image, format.type) do
       case flatten_and_prepare(image, suffix, format) do
@@ -529,6 +529,21 @@ defmodule Image.Plug.Pipeline.Encoder do
   defp tiff_compression(:fast), do: :lzw
   defp tiff_compression(nil), do: :lzw
   defp tiff_compression(other) when is_atom(other), do: other
+
+  # `{:above_pixels, limit}` is a JPEG rule of the CDNs: a progressive JPEG
+  # only for an image of more than `limit` pixels, and nothing for another
+  # format.
+  defp settle_progressive(%Operations.Format{progressive: {:above_pixels, limit}} = format, image) do
+    if format.type == :jpeg do
+      %{format | progressive: Image.width(image) * Image.height(image) > limit}
+    else
+      %{format | progressive: nil}
+    end
+  end
+
+  defp settle_progressive(format, _image) do
+    format
+  end
 
   defp append_progressive(opts, nil), do: opts
   defp append_progressive(opts, value) when is_boolean(value), do: opts ++ [progressive: value]

@@ -90,6 +90,13 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
       end
     end
 
+    test "a JPEG is progressive from 150 × 150 pixels" do
+      for options <- ["format=jpeg", "width=200", "format=baseline-jpeg"] do
+        assert {:ok, %Pipeline{output: %Operations.Format{progressive: {:above_pixels, 22_499}}}} =
+                 Options.parse(options)
+      end
+    end
+
     test "unknown format errors :invalid_option" do
       assert {:error, %Error{tag: :invalid_option, details: %{key: "format"}}} =
                Options.parse("format=bmp")

@@ -123,7 +123,6 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @fm_atoms %{
     "jpg" => :jpeg,
     "jpeg" => :jpeg,
-    "pjpg" => :baseline_jpeg,
     "png" => :png,
     "png8" => :png,
     "png32" => :png,
@@ -239,7 +238,13 @@ defmodule Image.Plug.Provider.Imgix.Options do
        %{
          resize: nil,
          adjust: nil,
-         output: %Operations.Format{type: :source, color_profile: :keep},
+         # A JPEG of more than 128 × 128 pixels is progressive on the live
+         # CDN, whatever `fm` names (measured 2026-12-13).
+         output: %Operations.Format{
+           type: :source,
+           color_profile: :keep,
+           progressive: {:above_pixels, 16_384}
+         },
          draw_layer: draw_operation,
          appended: [],
          focal_point: %{x: nil, y: nil},
@@ -714,6 +719,11 @@ defmodule Image.Plug.Provider.Imgix.Options do
         {:error, invalid("q", value)}
       end
     end
+  end
+
+  # Progressive at any size (measured 2026-12-13).
+  defp apply_entry("fm", "pjpg", acc, _strict?) do
+    {:ok, %{acc | output: %{acc.output | type: :jpeg, progressive: true}}}
   end
 
   defp apply_entry("fm", value, acc, _strict?) do
