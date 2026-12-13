@@ -343,6 +343,19 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
         assert {options, size} == {options, {Image.width(resized), Image.height(resized)}}
       end
     end
+
+    test "a cover is cut from the covering box with its covered side rounded down" do
+      # 1000x666: 300 wide covers at 199.8 high, rounded down to 199, and the
+      # box is cut from its middle, half a pixel rounding up.
+      image = Image.open!(Path.expand("../../../../fixtures/images/landscape.jpg", __DIR__))
+      assert {:ok, pipeline} = Options.parse("width=300,height=101,fit=cover")
+      assert {:ok, resized} = Interpreter.execute(pipeline, image)
+
+      covering = Image.thumbnail!(image, "300x199", fit: :fill)
+      expected = Image.crop!(covering, 0, 49, 300, 101)
+      assert Image.shape(resized) == Image.shape(expected)
+      assert {:ok, +0.0, _difference} = Image.compare(resized, expected)
+    end
   end
 
   describe "border" do

@@ -1925,6 +1925,29 @@ defmodule Image.Plug.Pipeline.Interpreter do
     extract(image, resize, target_width, target_height)
   end
 
+  # A cover rounds its covered side as the other fits do: down on Cloudflare
+  # (measured on the live CDN, 2026-12-13). The image is stretched to the
+  # rounded covering box and the box cut from it at the gravity's position. A
+  # `:crop` that would enlarge, and a covering box too large to make, keep the
+  # usual path.
+  defp do_resize(
+         %Operations.Resize{rounding: rounding, fit: fit, gravity: gravity} = resize,
+         image
+       )
+       when rounding in [:down, :up] and fit in [:cover, :crop] and gravity not in [:auto, :face] and
+              not is_nil(resize.width) and not is_nil(resize.height) do
+    {target_width, target_height} = resolve_dimensions(resize, image)
+    {width, height} = rounded_cover(image, {target_width, target_height}, rounding)
+
+    if rounded_cover?(fit, image, width, height) do
+      with {:ok, covering} <- stretch(image, width, height) do
+        compass_crop(covering, gravity, target_width, target_height)
+      end
+    else
+      do_resize(%{resize | rounding: :nearest}, image)
+    end
+  end
+
   # libvips rounds the side that follows from the aspect ratio to the nearest
   # pixel and scales both sides by one factor. To round it down or up, or to
   # stretch the image to the rounded box as Cloudinary does, both sides are
@@ -2062,6 +2085,23 @@ defmodule Image.Plug.Pipeline.Interpreter do
         crop(scaled, 0, top, target_width, target_height)
       end
     end
+  end
+
+  # The box that covers the target, its covered side rounded down or up.
+  defp rounded_cover(image, {target_width, target_height}, rounding) do
+    source_width = Image.width(image)
+    source_height = Image.height(image)
+
+    if target_width * source_height >= target_height * source_width do
+      {target_width, infer_from(target_width, source_width, source_height, rounding)}
+    else
+      {infer_from(target_height, source_height, source_width, rounding), target_height}
+    end
+  end
+
+  defp rounded_cover?(fit, image, width, height) do
+    enlarges? = width > Image.width(image) or height > Image.height(image)
+    width * height <= @crop_after_resize and not (fit == :crop and enlarges?)
   end
 
   # The cut side, rounded down to whole pixels: at least one, at most the side.

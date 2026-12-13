@@ -87,7 +87,9 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   nothing by itself for a fit that pads without cutting.
 
   `:rounding` is how a side that follows from the aspect ratio becomes whole
-  pixels: to the `:nearest`, or always `:down` or `:up`.
+  pixels: to the `:nearest`, or always `:down` or `:up`. For a `:cover` or
+  `:crop` placed by a gravity it is the covered side of the box the image is
+  scaled to before the box is cut from it.
 
   With `whole_pixels?: true`, as on Cloudinary, the box is worked out in whole
   pixels before the image is scaled to it. A fit within the box stretches the
