@@ -222,6 +222,16 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
+    # Measured on the live CDN, 2026-12-13.
+    test "f- that ImageKit does not encode, f-gif among them, is ignored" do
+      assert {:ok, default} = Options.parse("w-10")
+
+      for f <- ["gif", "PNG", "bogus"] do
+        assert {:ok, ignored} = Options.parse("w-10,f-" <> f)
+        assert {f, ignored.output} == {f, default.output}
+      end
+    end
+
     test "f-auto sets type :auto" do
       assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} = Options.parse("f-auto")
     end

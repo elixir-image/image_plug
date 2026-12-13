@@ -231,6 +231,20 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     end
   end
 
+  describe "gif output" do
+    test "is a GIF, or a PNG noted as the fallback where libvips cannot write GIF" do
+      image = Image.new!(8, 8, color: [200, 30, 30])
+      result = Encoder.encode(image, %Operations.Format{type: :gif}, buffer: :bytes)
+
+      if Image.Plug.Capabilities.gif_write?() do
+        assert {:ok, {:bytes, bytes}, "image/gif"} = result
+        assert binary_part(IO.iodata_to_binary(bytes), 0, 6) == "GIF89a"
+      else
+        assert {:ok, _body, "image/png", [{"x-image-plug-format-fallback", "gif->png"}]} = result
+      end
+    end
+  end
+
   describe "png_or_jpeg and unaccepted types" do
     defp content_type(image, format, accept) do
       case Encoder.encode(image, format, accept: accept, source_content_type: "image/webp") do

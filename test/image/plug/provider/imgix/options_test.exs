@@ -175,12 +175,25 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "format" do
-    test "fm=jpg/png/webp/avif" do
-      mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}]
+    test "fm=jpg/png/webp/avif/gif" do
+      mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}, {"gif", :gif}]
 
       for {wire, atom} <- mapping do
         assert {:ok, %Pipeline{output: %Operations.Format{type: ^atom}}} =
                  Options.parse("fm=#{wire}")
+      end
+    end
+
+    # Measured on the live CDN, 2026-12-13.
+    test "fm is read in any case, an unknown one is ignored, and one not encoded is refused" do
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :png}}} = Options.parse("fm=PNG")
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :gif}}} = Options.parse("fm=GIF")
+      assert {:ok, default} = Options.parse("w=10")
+      assert {:ok, ignored} = Options.parse("w=10&fm=bogus")
+      assert ignored.output == default.output
+
+      for fm <- ["jp2", "json", "mp4", "JXR"] do
+        assert {:error, %Error{tag: :unsupported_option}} = Options.parse("fm=" <> fm)
       end
     end
 

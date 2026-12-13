@@ -410,12 +410,19 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "format" do
-    test "f_jpg/png/webp/avif" do
-      mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}]
+    test "f_jpg/png/webp/avif/gif" do
+      mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}, {"gif", :gif}]
 
       for {wire, atom} <- mapping do
         assert {:ok, %Pipeline{output: %Operations.Format{type: ^atom}}} =
                  Options.parse("f_#{wire}")
+      end
+    end
+
+    # Measured on the live CDN, 2026-12-13: Cloudinary refuses both.
+    test "f_ is read as written and an unknown one is refused" do
+      for f <- ["PNG", "bogus"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse("f_" <> f)
       end
     end
 

@@ -206,6 +206,18 @@ defmodule Image.Plug.Pipeline.Encoder do
     end
   end
 
+  # ---------- :gif (with soft fallback) ----------
+
+  def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: :gif} = format, encode_options) do
+    if Capabilities.gif_write?() do
+      do_encode_raster(image, format, encode_options)
+    else
+      image
+      |> do_encode_raster(%{format | type: :png}, encode_options)
+      |> tag_fallback(:gif, :png)
+    end
+  end
+
   # ---------- raster formats ----------
 
   def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: type} = format, encode_options)

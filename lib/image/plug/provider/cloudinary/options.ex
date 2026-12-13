@@ -114,6 +114,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     "png" => :png,
     "webp" => :webp,
     "avif" => :avif,
+    "gif" => :gif,
     "auto" => :auto
   }
 

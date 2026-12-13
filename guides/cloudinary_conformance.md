@@ -76,7 +76,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 |---|---|---|
 | `q_<n>` | ✅ | 1..100. A decimal is rounded to a whole quality. |
 | `q_auto` / `q_auto:eco` / `q_auto:good` / `q_auto:best` | ⚠️ | All map to encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model is not implemented. |
-| `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` | ✅ | |
+| `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` / `f_gif` | ✅ | Written in lower case; any other value is refused, as on the live CDN. |
 | `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. Without an `f_`, the image keeps the source's format, whatever the `Accept` header names. Cloudinary serves the original file when there are no transforms; we encode it again, which removes its metadata. |
 | `f_jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
 | `fl_strip_profile` | ✅ | Converts to sRGB by the colour profile of the source, and removes it. |

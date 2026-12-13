@@ -130,8 +130,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
     "png8" => :png,
     "png32" => :png,
     "webp" => :webp,
-    "avif" => :avif
+    "avif" => :avif,
+    "gif" => :gif
   }
+
+  # The formats imgix encodes that we do not. Any other `fm` imgix ignores.
+  @unsupported_fm ["jp2", "jxr", "json", "blurhash", "mp4", "webm"]
 
   @flip_atoms %{
     "h" => :horizontal,
@@ -580,6 +584,18 @@ defmodule Image.Plug.Provider.Imgix.Options do
     )
   end
 
+  # Progressive at any size (measured 2026-12-13).
+  defp fm_output(output, "pjpg") do
+    %{output | type: :jpeg, progressive: true}
+  end
+
+  defp fm_output(output, fm) do
+    case Map.fetch(@fm_atoms, fm) do
+      {:ok, type} -> %{output | type: type}
+      :error -> output
+    end
+  end
+
   defp unsupported(key, message) do
     Error.new(:unsupported_option, message, details: %{key: key})
   end
@@ -802,15 +818,15 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  # Progressive at any size (measured 2026-12-13).
-  defp apply_entry("fm", "pjpg", acc, _strict?) do
-    {:ok, %{acc | output: %{acc.output | type: :jpeg, progressive: true}}}
-  end
-
+  # imgix reads `fm` in any case, and ignores a format it does not know
+  # (measured on the live CDN, 2026-12-13).
   defp apply_entry("fm", value, acc, _strict?) do
-    case Map.fetch(@fm_atoms, value) do
-      {:ok, atom} -> {:ok, %{acc | output: %{acc.output | type: atom}}}
-      :error -> {:error, invalid("fm", value)}
+    fm = String.downcase(value)
+
+    if fm in @unsupported_fm do
+      {:error, unsupported("fm", "imgix fm=#{fm} is not supported")}
+    else
+      {:ok, %{acc | output: fm_output(acc.output, fm)}}
     end
   end
 

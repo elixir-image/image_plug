@@ -1148,10 +1148,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
+  # ImageKit ignores a format it does not encode, `f-gif` among them, and
+  # any other value (measured on the live CDN, 2026-12-13).
   defp apply_entry("f", value, acc, _strict?) do
     case Map.fetch(@f_to_atom, value) do
       {:ok, atom} -> {:ok, %{acc | output: %{acc.output | type: atom}}}
-      :error -> {:error, invalid("f", value)}
+      :error -> {:ok, acc}
     end
   end
 

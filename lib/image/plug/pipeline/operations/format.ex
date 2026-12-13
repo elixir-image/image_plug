@@ -23,7 +23,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
 
   Which one a URL that names no format gets is the provider's choice, as
   the CDNs differ in this. The encoder may substitute a fallback format and add a header noting the substitution
-  (currently only `:avif -> :webp` when libvips lacks AVIF support).
+  (`:avif -> :webp` when libvips lacks AVIF support, and `:gif -> :png` when it lacks GIF).
 
   `:matte` is the colour behind the transparent parts of an image in a
   format without transparency (JPEG).

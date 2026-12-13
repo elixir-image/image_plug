@@ -61,8 +61,8 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Key | Status | Notes |
 |---|---|---|
 | `q` | ✅ | 1..100. |
-| `fm=jpg` / `jpeg` / `pjpg` / `png` / `webp` / `avif` | ✅ | `pjpg` is a progressive JPEG. Any other JPEG is progressive when it has more than 16,384 pixels (128 × 128) and baseline otherwise, as on imgix. |
-| `fm=jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
+| `fm=jpg` / `jpeg` / `pjpg` / `png` / `webp` / `avif` / `gif` | ✅ | Read in any case, and a value imgix does not know is ignored, as on the live CDN. `pjpg` is a progressive JPEG. Any other JPEG is progressive when it has more than 16,384 pixels (128 × 128) and baseline otherwise, as on imgix. |
+| `fm=jp2` / `jxr` / `json` / `blurhash` / `mp4` / `webm` | ❌ | Not encoded. Returns `:unsupported_option`. |
 | `auto=format` | ✅ | AVIF, then WebP, when the `Accept` header names them, and otherwise the source's format. Without it or `fm`, the image keeps the source's format, whatever the `Accept` header names. |
 | `auto=compress` | ⚠️ | Sets `Format.compression = :fast` but the encoder doesn't yet wire it through to libvips' speed knobs. |
 | `auto=enhance` | ⚠️ | Maps to `Image.enhance/2`, a sensible-defaults stack of luminance equalisation + saturation boost + mild sharpen. Imgix's hosted version is ML-driven; output is visually similar but not byte-identical. |
@@ -154,7 +154,7 @@ An animated GIF or WebP source is served as its first frame, where the live CDN 
 |---|---|---|
 | URL forms | Full | Web folder + web proxy + signed. |
 | Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | Every documented fit mode. |
-| Output format (`fm`, `auto=format`) | High | `auto=enhance` approximated with `Image.enhance/2`; `fm=jp2` not encoded. |
+| Output format (`fm`, `auto=format`) | High | `auto=enhance` approximated with `Image.enhance/2`; `fm=jp2`, `jxr`, `json`, `blurhash`, `mp4` and `webm` not encoded. |
 | Effects (`bg`/`blur`/`sharp`/colour adjusts/`monochrome`/`sepia`) | High | Measured against the live CDN. |
 | Geometry (`flip`/`rot`/`trim`/`border`) | High | `rot` takes any angle. |
 | Overlays (`mark*`) | High | Every documented watermark parameter, measured on the live CDN; tiling with an explicit alignment follows imgix's default grid. |
