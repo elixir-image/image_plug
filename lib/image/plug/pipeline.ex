@@ -37,6 +37,7 @@ defmodule Image.Plug.Pipeline do
           | Operations.Pixelate.t()
           | Operations.PixelateFaces.t()
           | Operations.Posterize.t()
+          | Operations.Cartoonify.t()
           | Operations.Threshold.t()
           | Operations.ReplaceColor.t()
           | Operations.Resize.t()

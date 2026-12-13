@@ -76,6 +76,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudinary `e_cartoonify` renders with `Image.cartoonify/2` and reads `[:<line_strength>][:<color_reduction>|bw]` as the live CDN does, where it only posterized and refused most values.
+
 * `Operations.Posterize` with 256 levels quantises a 16-bit image as `Image.posterize/2` does, where it was skipped as a no-op, which it is only for 8-bit.
 
 * imgix `cs=tinysrgb` converts to sRGB, `cs=cmyk` gives sRGB rather than CMYK, `cs` is read in any case and an unknown value is ignored, as on the live CDN.

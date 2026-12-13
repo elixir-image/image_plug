@@ -155,6 +155,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
     {Operations.ReplaceColor, 75},
     # Pixel-domain effects.
     {Operations.Posterize, 76},
+    {Operations.Cartoonify, 76},
     {Operations.Threshold, 76},
     {Operations.Pixelate, 77},
     {Operations.PixelateFaces, 78},
@@ -191,6 +192,7 @@ defmodule Image.Plug.Pipeline.Normaliser do
     Operations.Tint,
     Operations.ReplaceColor,
     Operations.Posterize,
+    Operations.Cartoonify,
     Operations.Threshold,
     Operations.Pixelate,
     Operations.PixelateFaces,

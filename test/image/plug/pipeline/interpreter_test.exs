@@ -2220,6 +2220,27 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Cartoonify" do
+    test "renders Image.cartoonify/2 with the line strength and colour reduction" do
+      image = Image.open!("test/fixtures/images/landscape.jpg")
+
+      for {line_strength, color_reduction} <- [{50, 40}, {0, 100}, {100, :bw}] do
+        cartoon = %Operations.Cartoonify{
+          line_strength: line_strength,
+          color_reduction: color_reduction
+        }
+
+        {:ok, result} = Interpreter.execute(Pipeline.append(Pipeline.new(), cartoon), image)
+
+        {:ok, expected} =
+          Image.cartoonify(image, line_strength: line_strength, color_reduction: color_reduction)
+
+        assert Image.shape(result) == Image.shape(expected)
+        assert {:ok, +0.0, _} = Image.compare(result, expected)
+      end
+    end
+  end
+
   describe "Posterize" do
     defp posterized(image, levels) do
       pipeline = Pipeline.append(Pipeline.new(), %Operations.Posterize{levels: levels})

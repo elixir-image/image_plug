@@ -1041,6 +1041,54 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
     end
   end
 
+  describe "e_cartoonify" do
+    # Each pair rendered identical pixels on the live CDN, 2026-12-13.
+    @cartoons [
+      {"e_cartoonify", 50, 40},
+      {"e_cartoonify:50", 50, 40},
+      {"e_cartoonify:50:", 50, 40},
+      {"e_cartoonify:50::", 50, 40},
+      {"e_cartoonify::", 50, 40},
+      {"e_cartoonify:25", 25, 20},
+      {"e_cartoonify:33", 33, 26},
+      {"e_cartoonify:0", 0, 0},
+      {"e_cartoonify:100", 100, 80},
+      {"e_cartoonify:300", 100, 80},
+      {"e_cartoonify:2.5", 2, 1},
+      {"e_cartoonify:7x", 7, 5},
+      {"e_cartoonify:abc", 0, 0},
+      {"e_cartoonify:-1", 0, 0},
+      {"e_cartoonify:0050:40", 50, 40},
+      {"e_cartoonify::50", 50, 50},
+      {"e_cartoonify:50:0", 50, 0},
+      {"e_cartoonify:50:50.5", 50, 50},
+      {"e_cartoonify:50:101", 50, 100},
+      {"e_cartoonify:50:+5", 50, 5},
+      {"e_cartoonify:50:abc", 50, 0},
+      {"e_cartoonify:50:BW", 50, 0},
+      {"e_cartoonify:50:-5", 50, 0},
+      {"e_cartoonify:::bw", 50, 0},
+      {"e_cartoonify:50:80:3", 50, 80},
+      {"e_cartoonify:50:bw", 50, :bw},
+      {"e_cartoonify::bw", 50, :bw},
+      {"e_cartoonify:50:bw:9", 50, :bw},
+      {"e_cartoonify:#{String.duplicate("9", 40)}", 100, 80}
+    ]
+
+    test "is read as the live CDN reads it, and never refused" do
+      for {url, line_strength, color_reduction} <- @cartoons do
+        assert {:ok, %Pipeline{operations: [cartoon]}} = Options.parse(url)
+
+        assert {url, cartoon} ==
+                 {url,
+                  %Operations.Cartoonify{
+                    line_strength: line_strength,
+                    color_reduction: color_reduction
+                  }}
+      end
+    end
+  end
+
   describe "e_sepia" do
     test "is 80 without a value and takes any integer" do
       for {effect, strength} <- [

@@ -52,6 +52,7 @@ defmodule Image.Plug.Pipeline.Chain do
     Operations.Pixelate => 0.13,
     Operations.PixelateFaces => 0.06,
     Operations.Posterize => 0.06,
+    Operations.Cartoonify => 0.04,
     Operations.ReplaceColor => 0.13,
     Operations.Resize => 0.13,
     Operations.Rotate => 0.13,

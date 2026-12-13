@@ -1,8 +1,9 @@
 defmodule Image.Plug.Pipeline.Operations.Posterize do
   @moduledoc """
-  Tonal-quantisation operation. `:levels` in `2..256` is the
-  number of distinct values per band. Maps to Cloudinary's
-  `e_cartoonify[:level_count]` (`level_count` defaults to `5`).
+  Tonal-quantisation operation with `Image.posterize/2`. `:levels`
+  in `2..256` is the number of distinct values per band. No provider
+  parser produces it: Cloudinary's `e_cartoonify` is
+  `Image.Plug.Pipeline.Operations.Cartoonify`.
 
   """
 

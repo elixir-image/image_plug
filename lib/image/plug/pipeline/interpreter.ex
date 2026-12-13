@@ -727,6 +727,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
+  # ---------- Cartoonify ----------
+
+  defp apply_operation(%Operations.Cartoonify{} = cartoon, image, _options) do
+    options = [line_strength: cartoon.line_strength, color_reduction: cartoon.color_reduction]
+
+    case Image.cartoonify(image, options) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, operation_error("cartoonify", reason)}
+    end
+  end
+
   # ---------- Posterize ----------
 
   defp apply_operation(%Operations.Posterize{levels: levels}, image, _options) do

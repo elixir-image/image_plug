@@ -913,7 +913,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
       find_one(acc.appended, Operations.Sepia),
       find_one(acc.appended, Operations.Tint),
       find_one(acc.appended, Operations.ReplaceColor),
-      find_one(acc.appended, Operations.Posterize),
+      find_one(acc.appended, Operations.Cartoonify),
       find_one(acc.appended, Operations.Pixelate),
       find_one(acc.appended, Operations.PixelateFaces),
       find_one(acc.appended, Operations.Sharpen),
@@ -970,6 +970,61 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     Error.new(:invalid_option, "invalid value for cloudinary option",
       details: %{key: key, value: value}
     )
+  end
+
+  defp cartoonify([]) do
+    cartoonify([""])
+  end
+
+  defp cartoonify([line]) do
+    line_strength = cartoon_line_strength(line)
+
+    %Operations.Cartoonify{
+      line_strength: line_strength,
+      color_reduction: trunc(line_strength * 0.8)
+    }
+  end
+
+  defp cartoonify([line, color | _ignored]) do
+    %Operations.Cartoonify{
+      line_strength: cartoon_line_strength(line),
+      color_reduction: cartoon_color_reduction(color)
+    }
+  end
+
+  defp cartoon_line_strength("") do
+    50
+  end
+
+  defp cartoon_line_strength(value) do
+    cartoon_number(value)
+  end
+
+  defp cartoon_color_reduction("bw") do
+    :bw
+  end
+
+  defp cartoon_color_reduction(value) do
+    cartoon_number(value)
+  end
+
+  # An optional sign and the leading digits, clamped to 0..100. Leading
+  # zeros are dropped first, so a long run of digits is over 100 by its
+  # length alone and never parsed.
+  defp cartoon_number(value) do
+    case Regex.run(~r/^([+-]?)0*(\d*)/, value) do
+      [_, _sign, ""] -> 0
+      [_, "-", _digits] -> 0
+      [_, _sign, digits] when byte_size(digits) > 3 -> 100
+      [_, _sign, digits] -> min(String.to_integer(digits), 100)
+    end
+  end
+
+  defp drop_trailing_empty(parts) do
+    parts
+    |> Enum.reverse()
+    |> Enum.drop_while(&(&1 == ""))
+    |> Enum.reverse()
   end
 
   defp unsupported(key, message) do
@@ -1677,23 +1732,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  # `e_cartoonify[:level_count]` — `level_count` defaults to
-  # `5`. We map straight through to `Image.posterize/2`'s
-  # tonal-quantisation; Cloudinary's full effect also adds an
-  # edge-detect overlay we don't model.
-  defp apply_effect("cartoonify", "", acc) do
-    apply_effect("cartoonify", "5", acc)
-  end
-
+  # `e_cartoonify[:<line_strength>][:<color_reduction>|bw]`, read as the
+  # live CDN reads it (measured 2026-12-13): the parts are split on `:` with
+  # empty ones at the end dropped, and any after the second ignored. Each
+  # number is read as C's `atoi` reads it, an optional sign and the leading
+  # digits (`2.5` is 2, `7x` is 7, `abc` and an empty part are 0), and
+  # clamped to 0..100. An empty or missing line strength is 50, and a missing
+  # colour reduction is 0.8 times the line strength, so `e_cartoonify` is
+  # 50:40. Only `bw` in lower case is grey. Cloudinary never refuses one.
   defp apply_effect("cartoonify", value, acc) do
-    case parse_int_in_range_value(value, 2..256) do
-      {:ok, levels} ->
-        operation = %Operations.Posterize{levels: levels}
-        {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
-
-      :error ->
-        {:error, invalid("e_cartoonify", value)}
-    end
+    operation = cartoonify(drop_trailing_empty(String.split(value, ":")))
+    {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
   # `e_fade[:N]` — N is a 0..100 length percentage applied to
