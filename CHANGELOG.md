@@ -90,6 +90,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
+* Requires `plug ~> 1.20`, `vix ~> 0.44` from 0.44.1, `telemetry ~> 1.4` and, when the HTTP resolver is used, `req ~> 0.7`, the versions the suite runs against.
+
 ### Fixed
 
 * ImageKit writes a PNG as a palette unless `lo-true` is given, with fewer colours at a lower quality, as on the live CDN. `Format` has a `:palette_quality` for it.

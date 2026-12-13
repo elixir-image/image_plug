@@ -36,12 +36,12 @@ defmodule Image.Plug.MixProject do
 
   defp deps do
     [
-      {:plug, "~> 1.16"},
+      {:plug, "~> 1.20"},
       {:image, "~> 1.0"},
-      {:vix, "~> 0.38"},
-      {:telemetry, "~> 1.2"},
-      {:req, "~> 0.5", optional: true},
-      {:bandit, "~> 1.5", only: [:dev, :test]},
+      {:vix, "~> 0.44 and >= 0.44.1"},
+      {:telemetry, "~> 1.4"},
+      {:req, "~> 0.7", optional: true},
+      {:bandit, "~> 1.16", only: [:dev, :test]},
       {:bypass, "~> 2.1", only: [:test]},
       {:stream_data, "~> 1.1", only: [:test]},
       {:ex_doc, "~> 0.34", only: [:dev, :release], runtime: false},
@@ -83,7 +83,7 @@ defmodule Image.Plug.MixProject do
         "mix.exs",
         "README.md",
         "CHANGELOG.md",
-        "LICENSE.md",
+        "LICENSE*",
         "logo.jpg",
         "guides"
       ]
@@ -131,6 +131,10 @@ defmodule Image.Plug.MixProject do
         ],
         "Pipeline operations": ~r/^Image\.Plug\.Pipeline\.Operations/,
         "Cloudflare provider": ~r/^Image\.Plug\.Provider\.Cloudflare/,
+        "Cloudinary provider": ~r/^Image\.Plug\.Provider\.Cloudinary/,
+        "imgix provider": ~r/^Image\.Plug\.Provider\.Imgix/,
+        "ImageKit provider": ~r/^Image\.Plug\.Provider\.ImageKit/,
+        "IIIF provider": ~r/^Image\.Plug\.Provider\.IIIF/,
         "Default source resolvers": ~r/^Image\.Plug\.SourceResolver\.[A-Z]/,
         "Default variant stores": ~r/^Image\.Plug\.VariantStore\.[A-Z]/,
         "Derivative cache": ~r/^Image\.Plug\.DerivativeCache/,

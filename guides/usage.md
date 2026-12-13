@@ -36,7 +36,7 @@ For the URL grammar itself, see the conformance guide for whichever provider you
 def deps do
   [
     {:image_plug, "~> 0.5"},
-    {:req, "~> 0.5"}  # optional, only if you use the HTTP source resolver
+    {:req, "~> 0.7"}  # optional, only if you use the HTTP source resolver
   ]
 end
 ```
@@ -288,6 +288,8 @@ Every successful response carries:
 * `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` by default. Override per-request by having the source resolver populate `meta.cache_control`.
 
 * `Vary: Accept` when the `Accept` header chooses the format (`format=auto`), so caches keep the formats apart.
+
+* `Vary` also names the client-hint headers a URL reads, as the live CDN does: `DPR` and `Sec-CH-DPR` for Cloudinary `dpr_auto` and ImageKit `dpr-auto`, the headers imgix `ch=` names (`DPR`, `Width`, `Save-Data`), and `Save-Data` for an ImageKit URL without `q-`.
 
 * `Last-Modified` when the source resolver provides one.
 

@@ -79,7 +79,7 @@ defmodule Image.Plug.Provider.Imgix.Watermark do
   * `{:error, %Image.Plug.Error{tag: :invalid_option}}` for an invalid
     value.
 
-  ### Examples
+  ### Example
 
       iex> {:ok, [layer], %{"w" => "400"}} =
       ...>   Image.Plug.Provider.Imgix.Watermark.layers(%{

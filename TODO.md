@@ -14,17 +14,23 @@ Post-v0.1.0 feature gaps. Each adapter ships with a documented gap matrix (`✅`
 
 * [ ] **Content-aware auto-contrast** — ImageKit `e-contrast` is approximated as `Adjust{contrast: 1.1}`; one of the `enhance/1` family would be sharper.
 
-## In progress
-
-* [ ] **Shrink-on-load** — decode a JPEG or WebP source at a fraction of its size when the pipeline starts with a resize, as ImageKit does (exact live) and for far less memory. Whole-image fits on ImageKit, Cloudinary and imgix are done; crops, pads with a background, Cloudflare and IIIF remain, in [plans/0005-shrink-on-load.md](plans/0005-shrink-on-load.md).
-
 ## Deferred
+
+* [ ] **Cloudinary `g_auto` model and face crops** — `g_auto` uses libvips saliency, not Cloudinary's model, and `c_fill`/`c_thumb` with a face present crop differently from live. Kept out of 0.5.0 (Kip, 2026-12-13).
+
+* [ ] **16-bit imgix tones** — the imgix tone operations run on 8 bits; only a 16-bit PNG output differs, and live serves 8 bits. Kept out of 0.5.0 (Kip, 2026-12-13).
+
+* [ ] **ImageKit arithmetic and layer types** — `lx-bw_mul_0.2`-style arithmetic, `l-text`, `i-ik_canvas` solid blocks and `lm-` layer modes are refused. Kept out of 0.5.0 (Kip, 2026-12-12).
+
+* [ ] **imgix JPEG tables** — imgix writes one quantisation table for both colour channels, so its quality numbers map only roughly onto ours. Found 2026-12-13.
 
 * [ ] **Auto-quality model** — a content-aware quality picker for Cloudinary `q_auto`. Out of scope for `Image`; would need a calibrated heuristic.
 
 * [ ] **Other AI-driven calls** — super-resolution and generative edits. A permanent `:image` gap; they live in `:image_vision`, and only the face-aware wire-up pattern would transplant cleanly.
 
 ## Done
+
+* [x] **Shrink-on-load** — a JPEG or WebP source is decoded at a fraction of its size when the pipeline starts with a whole-image fit, a squeeze or a placed crop, on every provider; see [plans/0005-shrink-on-load.md](plans/0005-shrink-on-load.md). 2026-12-13, v0.5.0.
 
 * [x] **Animated sources** — GIF and WebP output keep every frame on every provider, each frame running the whole URL; Cloudinary `pg_`, imgix `frame=1` and Cloudflare `anim=false` pick one. 2026-12-13, v0.5.0.
 
