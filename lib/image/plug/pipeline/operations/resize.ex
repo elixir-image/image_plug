@@ -68,8 +68,8 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   moved past an edge of the box is clipped there. For `:extract` they place
   the box in the image instead, and the box is first made no larger than the
   image less the offset. On an axis left at the default, `{:center, 0}`, the
-  box of `:extract` is placed by a compass `:gravity`, with a spare pixel
-  before it.
+  box of `:extract`, and of a `:cover` or `:crop` placed by a compass
+  `:gravity`, is placed by the gravity, with a spare pixel before it.
 
   * `{:start, offset}` is `offset` pixels in from the left or top edge.
 
@@ -81,6 +81,10 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
 
   * `{:center_up, offset}` is the same, with the spare pixel at the left or
     top.
+
+  * `{:center_down, offset}` is `{:center, offset}` kept as it is on an axis
+    that the gravity would otherwise place, as imgix places the box of a crop
+    across the image.
 
   An offset of `{:relative, fraction}` is that fraction of the same side of the
   image being resized. `place/2` sets both from `:gravity`, which says
@@ -163,7 +167,7 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   @type offset :: non_neg_integer() | {:relative, number()}
 
   @type position ::
-          {:start | :center | :center_up | :end, integer() | {:relative, number()}}
+          {:start | :center | :center_up | :center_down | :end, integer() | {:relative, number()}}
 
   @type side ::
           number()
@@ -357,7 +361,8 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   end
 
   @doc """
-  Returns where an `:extract` resize places its box on an axis.
+  Returns where an `:extract` resize, or a `:cover` or `:crop` placed by a
+  compass gravity, places its box on an axis.
 
   ### Arguments
 

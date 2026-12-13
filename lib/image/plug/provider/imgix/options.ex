@@ -90,6 +90,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
                     txtfit txtfont txtlead txtline txtlineclr txtlinecolor txtpad txtshad txtsize
                     txttrack txtwidth txtx txty)
 
+  # The gravities that centre a crop across the image.
+  @centred_across [:center, :north, :south]
+
   @fit_atoms %{
     "clip" => :contain,
     "clamp" => :pad_extend,
@@ -272,7 +275,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
     pipeline =
       Pipeline.new(provider: Image.Plug.Provider.Imgix)
       |> Pipeline.put_output(acc.output)
-      |> append_in_canonical_order(apply_focal_point(order_rotation(pad_background(acc))))
+      |> append_in_canonical_order(
+        apply_focal_point(order_rotation(place_crop(pad_background(acc))))
+      )
 
     {:ok, pipeline}
   end
@@ -481,6 +486,27 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp place_padding(resize) do
     resize
+  end
+
+  # A crop centred across the image has its spare column after it, and one
+  # centred down the image has its spare row before it, as the other CDNs do
+  # (measured on the live CDN, 2026-12-13). `crop=faces` falls back to such a
+  # crop where it finds no face.
+  defp place_crop(%{resize: %Operations.Resize{fit: fit, gravity: gravity} = resize} = acc)
+       when fit in [:cover, :crop] and gravity in @centred_across do
+    %{acc | resize: %{resize | x_position: {:center_down, 0}}}
+  end
+
+  defp place_crop(
+         %{resize: %Operations.Resize{fit: fit, gravity: :face, face_fallback: fallback} = resize} =
+           acc
+       )
+       when fit in [:cover, :crop] and fallback in @centred_across do
+    %{acc | resize: %{resize | x_position: {:center_down, 0}}}
+  end
+
+  defp place_crop(acc) do
+    acc
   end
 
   # `rot` turns the image in its own frame, which is then padded or extended to

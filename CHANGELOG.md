@@ -74,6 +74,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `fit=crop` puts a spare half pixel after the box across the image, as imgix does, up to 9 levels nearer the live CDN. `Resize` positions gain `:center_down`, and a `:cover` or `:crop` placed by a compass gravity follows `:x_position` and `:y_position`.
+
 * Cloudflare `fit=cover` and `fit=crop` round the covered side down, as its other fits do, so the box is cut a pixel nearer the live CDN, up to 4 levels closer.
 
 * Cloudinary works out its boxes in whole pixels: fits stretch to the rounded box, and a reducing `c_fill`, `c_lfill` or `c_thumb` cuts whole pixels before it scales, up to 12 levels nearer the live CDN. `Resize` gains `:whole_pixels?`.

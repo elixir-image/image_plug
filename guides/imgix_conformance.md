@@ -43,7 +43,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `dpr` | ⚠️ | Any positive number, such as `1.5`, with the size rounded to whole pixels. imgix accepts up to 5; we cap at 3 (matches what every browser actually requests). |
 | `fit=clip` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `fit=clamp` | ✅ | The `fit=clip` result, centred in the box and filled to it by repeating its edge pixels, as imgix does (`crop` and `bg` do not apply). Matches the live CDN pixel for pixel. |
-| `fit=crop` | ✅ | + `crop=` for position. |
+| `fit=crop` | ⚠️ | + `crop=` for position. The image is scaled to cover the box and the box cut from it, a spare half pixel going after it across the image and before it down the image, as imgix does. imgix resamples differently: of 20 crops measured on three images, 16 are 0.5 to 3.5 levels off the live CDN, and four are 4 to 8.2 off, where imgix cuts a pixel lower down the image or scales to a covering width a pixel narrower. |
 | `fit=facearea` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded. Where no face is found, or without it, it is `fit=crop` with its `crop`, as on the live CDN. |
 | `fit=fill` | ✅ | Maps to `Resize{fit: :pad}`; combine with `bg=`. The image is rounded up to whole pixels, a spare row of padding goes above it and a spare column right of it, and `crop` does nothing, as on live imgix. Where the padding is at the sides, imgix repeats the last column of the image once or twice and we do not. |
 | `fit=fillmax` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it as `fit=fill` is. Matches live imgix. |

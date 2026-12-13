@@ -2425,6 +2425,10 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       resized
     end
 
+    defp execute_resize(resize, image) do
+      Interpreter.execute(Pipeline.append(Pipeline.new(), resize), image)
+    end
+
     defp stretched(image, width, height) do
       Image.thumbnail!(image, "#{width}x#{height}", fit: :fill)
     end
@@ -2504,6 +2508,26 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       pipeline = Pipeline.append(Pipeline.new(), resize)
       {:ok, expected} = Interpreter.execute(pipeline, image)
       assert difference(whole_pixels(resize, image), expected) == 0.0
+    end
+  end
+
+  describe "Resize :cover placement" do
+    setup do
+      # 1000x666.
+      {:ok, landscape: Image.open!(@landscape)}
+    end
+
+    test "a cover's spare half pixel goes after the box with :center_down", %{landscape: image} do
+      # 101x200 covers at 300x200, with 199 columns to spare.
+      resize = %Operations.Resize{width: 101, height: 200, fit: :cover}
+      {:ok, down} = execute_resize(%{resize | x_position: {:center_down, 0}}, image)
+      {:ok, at_99} = execute_resize(%{resize | x_position: {:start, 99}}, image)
+      {:ok, default} = execute_resize(resize, image)
+      {:ok, at_100} = execute_resize(%{resize | x_position: {:start, 100}}, image)
+
+      assert difference(down, at_99) == 0.0
+      assert difference(default, at_100) == 0.0
+      assert difference(down, default) > 0.0
     end
   end
 

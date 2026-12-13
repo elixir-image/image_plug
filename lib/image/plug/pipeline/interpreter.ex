@@ -1941,7 +1941,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
     if rounded_cover?(fit, image, width, height) do
       with {:ok, covering} <- stretch(image, width, height) do
-        compass_crop(covering, gravity, target_width, target_height)
+        place_box(covering, resize, target_width, target_height)
       end
     else
       do_resize(%{resize | rounding: :nearest}, image)
@@ -2443,13 +2443,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # For the others libvips has already cropped it.
   defp maybe_compass_crop(
          image,
-         %Operations.Resize{fit: fit, gravity: gravity},
+         %Operations.Resize{fit: fit, gravity: gravity} = resize,
          target_w,
          target_h
        )
        when fit in [:cover, :crop] do
     if placed_gravity?(gravity) do
-      compass_crop(image, gravity, target_w, target_h)
+      place_box(image, resize, target_w, target_h)
     else
       {:ok, image}
     end
@@ -2457,6 +2457,20 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp maybe_compass_crop(image, _resize, _target_w, _target_h) do
     {:ok, image}
+  end
+
+  # A box placed by a compass gravity is cut where an `:extract` box would be:
+  # at an edge, or in the middle with a spare pixel before it unless the
+  # provider puts it after.
+  defp place_box(image, %Operations.Resize{gravity: gravity} = resize, width, height)
+       when gravity in @compass do
+    x = Operations.Resize.extract_position(resize, :x)
+    y = Operations.Resize.extract_position(resize, :y)
+    extract_span(image, x, y, width, height)
+  end
+
+  defp place_box(image, %Operations.Resize{gravity: gravity}, width, height) do
+    compass_crop(image, gravity, width, height)
   end
 
   defp extract(image, %Operations.Resize{gravity: {:crop_offset, x, y}}, box_width, box_height) do
@@ -2539,6 +2553,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp span_start(:center, offset, side, box) do
+    div(side - box, 2) + offset
+  end
+
+  defp span_start(:center_down, offset, side, box) do
     div(side - box, 2) + offset
   end
 
@@ -2750,6 +2768,10 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   defp aligned_offset(:center, slack, offset) do
+    div(slack, 2) + offset
+  end
+
+  defp aligned_offset(:center_down, slack, offset) do
     div(slack, 2) + offset
   end
 

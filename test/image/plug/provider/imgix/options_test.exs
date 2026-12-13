@@ -45,6 +45,26 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
+    test "a crop centred across the image has its spare column after it" do
+      for options <- [
+            "fit=crop&w=101&h=200",
+            "fit=crop&crop=top&w=9&h=9",
+            "fit=crop&crop=faces&w=9"
+          ] do
+        assert {:ok, %Pipeline{operations: [resize]}} = Options.parse(options)
+        assert {options, resize.x_position} == {options, {:center_down, 0}}
+      end
+
+      for options <- [
+            "fit=crop&crop=left&w=9&h=9",
+            "fit=crop&crop=entropy&w=9&h=9",
+            "fit=clip&w=9"
+          ] do
+        assert {:ok, %Pipeline{operations: [resize]}} = Options.parse(options)
+        assert {options, resize.x_position} == {options, {:center, 0}}
+      end
+    end
+
     test "rot turns the image before a fit that fills the rest of the box" do
       for {fit, before?} <- [{"fill", true}, {"fillmax", true}, {"clamp", true}, {"max", false}] do
         assert {:ok, %Pipeline{operations: operations}} =
