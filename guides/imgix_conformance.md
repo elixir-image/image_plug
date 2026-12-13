@@ -44,16 +44,16 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `fit=clip` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `fit=clamp` | ✅ | The `fit=clip` result, centred in the box and filled to it by repeating its edge pixels, as imgix does (`crop` and `bg` do not apply). Matches the live CDN pixel for pixel. |
 | `fit=crop` | ✅ | + `crop=` for position. |
-| `fit=facearea` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded; falls back to libvips' `:attention` saliency crop otherwise. |
+| `fit=facearea` | ✅ | Face-aware crop via YuNet when the optional [`:image_vision`](https://hex.pm/packages/image_vision) dep is loaded. Where no face is found, or without it, it is `fit=crop` with its `crop`, as on the live CDN. |
 | `fit=fill` | ✅ | Maps to `Resize{fit: :pad}`; combine with `bg=`. The image is rounded up to whole pixels, a spare row of padding goes above it and a spare column right of it, and `crop` does nothing, as on live imgix. Where the padding is at the sides, imgix repeats the last column of the image once or twice and we do not. |
 | `fit=fillmax` | ✅ | Maps to `Resize{fit: :pad_scale_down}`: fitted inside the box without enlarging, then padded to it as `fit=fill` is. Matches live imgix. |
 | `fit=max` | ✅ | Never upscale. |
 | `fit=min` | ✅ | Maps to `Resize{fit: :aspect_crop}`: cropped to the requested aspect ratio and never enlarged, so an image smaller than the box gives the largest region of that ratio. |
 | `fit=scale` | ✅ | Force exact dimensions. |
 | `crop=top/bottom/left/right` | ✅ | Maps to compass gravities. |
-| `crop=top,left` etc. | ✅ | Combined corner gravities. |
-| `crop=faces` | ✅ | |
-| `crop=entropy` / `edges` | ✅ | Both map to libvips' `:entropy` crop. |
+| `crop=top,left` etc. | ✅ | A list, in any order and any case. `entropy` and `edges` win over the rest, then `focalpoint`, then the edges, of which `top` wins over `bottom` and `left` over `right`, as on the live CDN. A value imgix does not define is an `:invalid_option`, where imgix ignores it. |
+| `crop=faces` | ✅ | Face-aware crop when `:image_vision` is loaded. Where no face is found, or without it, the rest of the list applies (`crop=faces,top` is the top), or the centre, as on the live CDN. |
+| `crop=entropy` / `edges` | ⚠️ | Both map to libvips' `:attention` saliency crop, which picks other regions than imgix. |
 | `crop=focalpoint` + `fp-x` + `fp-y` | ✅ | 0..1 focal point; the crop is centred on it and clamped to the image, as imgix does. |
 
 ### Format / output

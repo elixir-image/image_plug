@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* `Resize` `:face_fallback` — the gravity used in place of `:face` where no face is found or `:image_vision` is not loaded, set by each provider to what its CDN uses. Cloudinary `c_crop,g_face` centres its region on the largest face.
+
 * `Image.Plug.Pipeline.Operations.Pixelate` and `PixelateFaces` take `scale: {:auto, ratio}`, which sizes the blocks from the image or the face.
 
 * `Image.Plug.Renderer.load/2` runs a source load in a task, within a deadline and without a render slot.
@@ -67,6 +69,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 * Declares `image_vision ~> 0.6` as an optional dependency and handles its `{:ok, faces}` returns in `Image.Plug.FaceAware`.
 
 ### Fixed
+
+* A face crop with no face found, or without `:image_vision`, takes each CDN's fallback rather than a saliency crop: the centre for Cloudflare and ImageKit, the rest of `crop` for imgix, and north or the gravity after `g_face` for Cloudinary.
+
+* Cloudinary takes `g_face:center`, `g_face:auto`, `g_face:xy_center` and `g_auto`'s qualifiers, and `g_xy_center` without `x_`/`y_` is the top left. imgix takes a `crop` list in any order and case, and `fit=facearea` is face-aware.
 
 * Cloudflare `border` refuses a value outside its `color`, `width` and per-side fields, each given once as `key=value`, where it drew no border or ignored the rest. An empty `border=` is ignored, as on the live CDN.
 

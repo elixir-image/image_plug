@@ -20,6 +20,11 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   times the other side, which may be relative. `:dpr` multiplies both sides and
   need not be whole.
 
+  A `:gravity` of `:face` crops to the largest face when `:image_vision`
+  finds one. When it finds none, or is not loaded, `:face_fallback` takes
+  its place, as each CDN does: the centre (the default), north for
+  Cloudinary, or another gravity a URL names.
+
   `:outside` scales the image, keeping its aspect ratio, to the smallest
   size that covers the box, cropping nothing. `:extract` cuts the box
   out of the image without resizing it; a dimension it is not given
@@ -155,6 +160,7 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
           upscale?: boolean(),
           dpr: number(),
           face_zoom: float(),
+          face_fallback: gravity(),
           size_pct: nil | number(),
           background: nil | :transparent | String.t(),
           clear_padding?: boolean(),
@@ -171,6 +177,8 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
             upscale?: true,
             dpr: 1,
             face_zoom: 0.0,
+            # The gravity used when no face is found.
+            face_fallback: :center,
             # Percentage-of-source resize. When set (a positive number,
             # typically `0.0..100.0`), the interpreter resizes by this
             # percentage instead of using `width`/`height`. Mutually

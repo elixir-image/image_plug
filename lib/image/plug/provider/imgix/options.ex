@@ -94,7 +94,6 @@ defmodule Image.Plug.Provider.Imgix.Options do
     "clip" => :contain,
     "clamp" => :pad_extend,
     "crop" => :cover,
-    "facearea" => :cover,
     "fill" => :pad,
     "fillmax" => :pad_scale_down,
     "max" => :scale_down,
@@ -102,19 +101,23 @@ defmodule Image.Plug.Provider.Imgix.Options do
     "scale" => :squeeze
   }
 
-  @crop_to_gravity %{
-    "top" => :north,
-    "bottom" => :south,
-    "left" => :west,
-    "right" => :east,
-    "top,left" => :north_west,
-    "top,right" => :north_east,
-    "bottom,left" => :south_west,
-    "bottom,right" => :south_east,
-    "faces" => :face,
-    "entropy" => :auto,
-    "edges" => :auto,
-    "focalpoint" => :focalpoint
+  # `crop` is a list of these, in any order and any case. `entropy` and
+  # `edges` win over the rest, then `focalpoint`, then the edges, of which
+  # `top` wins over `bottom` and `left` over `right`. `faces` falls back to
+  # what the rest gives when no face is found (measured on the live CDN,
+  # 2026-12-13).
+  @crop_values ["top", "bottom", "left", "right", "faces", "entropy", "edges", "focalpoint", ""]
+
+  @edges_to_gravity %{
+    {nil, nil} => :center,
+    {"top", nil} => :north,
+    {"bottom", nil} => :south,
+    {nil, "left"} => :west,
+    {nil, "right"} => :east,
+    {"top", "left"} => :north_west,
+    {"top", "right"} => :north_east,
+    {"bottom", "left"} => :south_west,
+    {"bottom", "right"} => :south_east
   }
 
   @fm_atoms %{
@@ -279,6 +282,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_focal_point(%{resize: %Operations.Resize{gravity: :focalpoint} = resize} = acc) do
     # focalpoint crop without fp-x/fp-y → centre
     %{acc | resize: %{resize | gravity: :center}}
+  end
+
+  # `crop=faces,focalpoint` falls back to the focal point.
+  defp apply_focal_point(
+         %{resize: %Operations.Resize{gravity: :face, face_fallback: :focalpoint} = resize} = acc
+       ) do
+    %{resize: %{gravity: fallback}} =
+      apply_focal_point(%{acc | resize: %{resize | gravity: :focalpoint}})
+
+    %{acc | resize: %{resize | face_fallback: fallback}}
   end
 
   defp apply_focal_point(acc), do: acc
@@ -647,6 +660,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  # `fit=facearea` crops to the face, and where no face is found it is
+  # `fit=crop` with its `crop` (measured on the live CDN, 2026-12-13). The
+  # parameters are applied in sorted order, so `crop` is already set.
+  defp apply_entry("fit", "facearea", acc, _strict?) do
+    resize = ensure_resize(acc.resize)
+    {:ok, %{acc | resize: Map.merge(%{resize | fit: :cover}, face_area(resize.gravity))}}
+  end
+
   defp apply_entry("fit", value, acc, _strict?) do
     case Map.fetch(@fit_atoms, value) do
       {:ok, atom} ->
@@ -658,12 +679,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp apply_entry("crop", value, acc, _strict?) do
-    case Map.fetch(@crop_to_gravity, value) do
-      {:ok, gravity} ->
-        {:ok, %{acc | resize: ensure_resize(acc.resize) |> Map.put(:gravity, gravity)}}
+    crops =
+      value
+      |> String.downcase()
+      |> String.split(",")
+      |> Enum.map(&String.trim/1)
 
-      :error ->
-        {:error, invalid("crop", value)}
+    if Enum.all?(crops, &(&1 in @crop_values)) do
+      {:ok, %{acc | resize: Map.merge(ensure_resize(acc.resize), crop_gravity(crops))}}
+    else
+      {:error, invalid("crop", value)}
     end
   end
 
@@ -932,6 +957,44 @@ defmodule Image.Plug.Provider.Imgix.Options do
       Logger.debug(fn -> "image_plug: ignoring query parameter #{inspect(key)}" end)
       {:ok, acc}
     end
+  end
+
+  defp face_area(:face) do
+    %{}
+  end
+
+  defp face_area(gravity) do
+    %{gravity: :face, face_fallback: gravity}
+  end
+
+  defp crop_gravity(crops) do
+    gravity = crop_position(crops)
+
+    if "faces" in crops do
+      %{gravity: :face, face_fallback: gravity}
+    else
+      %{gravity: gravity}
+    end
+  end
+
+  defp crop_position(crops) do
+    cond do
+      "entropy" in crops or "edges" in crops ->
+        :auto
+
+      "focalpoint" in crops ->
+        :focalpoint
+
+      true ->
+        Map.fetch!(
+          @edges_to_gravity,
+          {crop_edge(crops, "top", "bottom"), crop_edge(crops, "left", "right")}
+        )
+    end
+  end
+
+  defp crop_edge(crops, first, second) do
+    Enum.find([first, second], &(&1 in crops))
   end
 
   defp imgix_parameter?(key) do

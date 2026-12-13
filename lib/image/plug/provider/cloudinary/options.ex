@@ -83,13 +83,24 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     "west" => :west,
     "center" => :center,
     "centre" => :center,
-    "face" => :face,
-    "faces" => :face,
-    "auto" => :auto,
-    "auto:subject" => :auto,
-    "auto:classic" => :auto,
     "xy_center" => :focalpoint
   }
+
+  # `g_face` and `g_faces` fall back to north when no face is found, or to
+  # what follows them: `north`, `center`, `xy_center`, or `auto` and its
+  # qualifiers. North wins over the others and `auto` over all (measured on
+  # the live CDN, 2026-12-13).
+  @face_fallbacks ["", "face", "north", "center", "xy_center"]
+
+  # What `g_auto` takes after it, in any order: an algorithm, a focal
+  # gravity (a name such as `faces`, `dog` or `dog_avoid`, or one
+  # `aoi_<x>_<y>_<width>_<height>` box), a thumb aggressiveness and
+  # `thirds_0`. The names are not checked against Cloudinary's models,
+  # which depend on the account; positions are refused, as live.
+  @auto_name ~r/^[a-z][a-z0-9_-]*$/
+  @auto_area ~r/^aoi_\d+_\d+_\d+_\d+$/
+  @auto_digits ~r/^\d+$/
+  @auto_refused ["custom", "centre", "xy_center" | Map.keys(@g_to_gravity)]
 
   # The gravities that say what to keep when the image is cropped, and the crop
   # modes that Cloudinary takes them with.
@@ -277,7 +288,8 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     with {:ok, acc} <- reduce_stage(entries, output, strict?),
          :ok <- check_gravity(acc),
          :ok <- check_sides(acc),
-         {:ok, acc} <- place_image(relate_sides(acc)) do
+         {:ok, acc} <- place_face_fallback(relate_sides(acc)),
+         {:ok, acc} <- place_image(acc) do
       reduce_stages(rest, acc.output, [acc | stages], strict?)
     end
   end
@@ -794,12 +806,41 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
+  # Without `x` or `y`, `g_xy_center` takes 0 for it, so the top left
+  # (measured on the live CDN, 2026-12-13).
   defp apply_focal_point(%{resize: %Operations.Resize{gravity: :focalpoint} = resize} = acc) do
-    {:ok, %{acc | resize: %{resize | gravity: :center}}}
+    with {:ok, gravity} <- focal_gravity_at(acc.focal_point) do
+      {:ok, %{acc | resize: %{resize | gravity: gravity}}}
+    end
   end
 
   defp apply_focal_point(acc) do
     {:ok, acc}
+  end
+
+  # `g_face:xy_center` falls back to the point `g_xy_center` would take.
+  defp place_face_fallback(
+         %{resize: %Operations.Resize{gravity: :face, face_fallback: :focalpoint} = resize} = acc
+       ) do
+    with {:ok, gravity} <- focal_gravity_at(acc.focal_point) do
+      {:ok, %{acc | resize: %{resize | face_fallback: gravity}}}
+    end
+  end
+
+  defp place_face_fallback(acc) do
+    {:ok, acc}
+  end
+
+  defp focal_gravity_at(%{x: x, y: y}) do
+    focal_gravity(x || zero_like(y), y || zero_like(x))
+  end
+
+  defp zero_like({:relative, _value}) do
+    {:relative, 0.0}
+  end
+
+  defp zero_like(_pixel_or_nil) do
+    {:pixel, 0}
   end
 
   defp crop_offset(nil), do: 0
@@ -1063,13 +1104,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   defp apply_entry("g", value, acc, _strict?) do
-    case Map.fetch(@g_to_gravity, value) do
-      {:ok, gravity} ->
-        resize = ensure_resize(acc.resize)
-        {:ok, %{acc | resize: %{resize | gravity: gravity}, gravity_given?: true}}
-
-      :error ->
-        {:error, invalid("g", value)}
+    with {:ok, fields} <- parse_gravity(value) do
+      resize = Map.merge(ensure_resize(acc.resize), fields)
+      {:ok, %{acc | resize: resize, gravity_given?: true}}
     end
   end
 
@@ -1301,6 +1338,79 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
      Error.new(:unknown_option, "unknown cloudinary option key",
        details: %{key: key, value: value}
      )}
+  end
+
+  defp parse_gravity(value) do
+    case String.split(value, ":") do
+      [face | fallbacks] when face in ["face", "faces"] ->
+        face_gravity(fallbacks, [], value)
+
+      ["auto" | qualifiers] ->
+        auto_gravity(qualifiers, value)
+
+      [_name] ->
+        fixed_gravity(value)
+
+      _other ->
+        {:error, invalid("g", value)}
+    end
+  end
+
+  defp fixed_gravity(value) do
+    case Map.fetch(@g_to_gravity, value) do
+      {:ok, gravity} -> {:ok, %{gravity: gravity}}
+      :error -> {:error, invalid("g", value)}
+    end
+  end
+
+  defp face_gravity(["auto" | qualifiers], _fallbacks, value) do
+    with {:ok, _fields} <- auto_gravity(qualifiers, value) do
+      {:ok, %{gravity: :face, face_fallback: :auto}}
+    end
+  end
+
+  defp face_gravity([fallback | rest], fallbacks, value) when fallback in @face_fallbacks do
+    face_gravity(rest, [fallback | fallbacks], value)
+  end
+
+  defp face_gravity([], fallbacks, _value) do
+    {:ok, %{gravity: :face, face_fallback: face_fallback(fallbacks)}}
+  end
+
+  defp face_gravity(_fallbacks, _given, value) do
+    {:error, invalid("g", value)}
+  end
+
+  defp face_fallback(fallbacks) do
+    cond do
+      "north" in fallbacks -> :north
+      "xy_center" in fallbacks -> :focalpoint
+      "center" in fallbacks -> :center
+      true -> :north
+    end
+  end
+
+  defp auto_gravity(qualifiers, value) do
+    areas = Enum.count(qualifiers, &String.starts_with?(&1, "aoi_"))
+
+    if areas <= 1 and Enum.all?(qualifiers, &auto_qualifier?/1) do
+      {:ok, %{gravity: :auto}}
+    else
+      {:error, invalid("g", value)}
+    end
+  end
+
+  defp auto_qualifier?("aoi_" <> _box = qualifier) do
+    Regex.match?(@auto_area, qualifier)
+  end
+
+  defp auto_qualifier?(qualifier) do
+    qualifier in ["", "thirds_0"] or digits?(qualifier) or
+      (Regex.match?(@auto_name, qualifier) and qualifier not in @auto_refused)
+  end
+
+  defp digits?(qualifier) do
+    Regex.match?(@auto_digits, qualifier)
   end
 
   # ---------- effect dispatch ----------

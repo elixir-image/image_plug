@@ -7,8 +7,8 @@ defmodule Image.Plug.FaceAware do
   This is the single seam between `image_plug` and
   `Image.FaceDetection`. The interpreter calls
   `available?/0` to decide whether to do face-aware work or
-  fall back to today's saliency-based behaviour
-  (libvips' `:attention` crop). `Image.FaceDetection` needs
+  to use the `Resize`'s `:face_fallback` gravity, the one its
+  CDN uses when it finds no face. `Image.FaceDetection` needs
   `:image_vision` (an optional dependency, `~> 0.6`) and
   `:ortex` in the consumer's deps. Without them, `available?/0`
   returns `false`, every other function returns
@@ -120,6 +120,54 @@ defmodule Image.Plug.FaceAware do
 
   def face_crop(_image, _face_zoom) do
     {:error, :invalid_face_zoom}
+  end
+
+  @doc """
+  Returns the box of the largest detected face.
+
+  Used to place a box cut out of the image, such as a Cloudinary
+  `c_crop,g_face` region, on the face.
+
+  ### Arguments
+
+  * `image` is any `t:Vix.Vips.Image.t/0`.
+
+  ### Returns
+
+  * `{:ok, {x, y, width, height}}`, the box of the largest face in
+    pixels, or
+
+  * `{:error, :no_face}` if no face was detected, or detection
+    failed, or
+
+  * `{:error, :unavailable}` if `Image.FaceDetection` isn't loaded.
+
+  ### Example
+
+      iex> image = Image.new!(10, 10)
+      iex> Image.Plug.FaceAware.largest_face(image) in [{:error, :no_face}, {:error, :unavailable}]
+      true
+
+  """
+  @spec largest_face(Vimage.t()) ::
+          {:ok, {non_neg_integer(), non_neg_integer(), pos_integer(), pos_integer()}}
+          | {:error, :no_face | :unavailable}
+  def largest_face(%Vimage{} = image) do
+    if available?() do
+      image
+      |> Image.FaceDetection.boxes()
+      |> largest_box()
+    else
+      {:error, :unavailable}
+    end
+  end
+
+  defp largest_box({:ok, [_ | _] = boxes}) do
+    {:ok, Enum.max_by(boxes, fn {_x, _y, width, height} -> width * height end)}
+  end
+
+  defp largest_box(_other) do
+    {:error, :no_face}
   end
 
   @doc """

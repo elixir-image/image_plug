@@ -1178,7 +1178,27 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
             {"w_0.5,h_0.5,g_east,x_0.1,dpr_1.5", {648, 432, 130, 72}},
             {"w_300,h_200,x_-0.1", {864, 576, 0, 0}},
             {"w_0.0,h_0.5", {1, 288, 432, 144}},
-            {"w_300,h_200,g_auto,x_-10", {300, 200, 282, 188}}
+            {"w_300,h_200,g_xy_center", {300, 200, 0, 0}},
+            {"w_300,h_200,g_xy_center,x_400,y_300", {300, 200, 250, 200}}
+          ] do
+        assert {options, crop_box("c_crop," <> options)} == {options, expected}
+      end
+    end
+
+    # The image has no face, so each takes the gravity Cloudinary falls back
+    # to, as measured on the live CDN (2026-12-13).
+    test "Cloudinary c_crop with g_face takes its fallback where there is no face" do
+      for {options, expected} <- [
+            {"w_300,h_200,g_face", {300, 200, 282, 0}},
+            {"w_300,h_200,g_faces", {300, 200, 282, 0}},
+            {"w_300,h_200,g_face,x_400,y_300", {300, 200, 282, 0}},
+            {"w_300,h_200,g_face:", {300, 200, 282, 0}},
+            {"w_300,h_200,g_face:center", {300, 200, 282, 188}},
+            {"w_300,h_200,g_faces:center", {300, 200, 282, 188}},
+            {"w_300,h_200,g_face:center:north", {300, 200, 282, 0}},
+            {"w_300,h_200,g_face:north:center", {300, 200, 282, 0}},
+            {"w_300,h_200,g_face:xy_center", {300, 200, 0, 0}},
+            {"w_300,h_200,g_face:xy_center,x_400,y_300", {300, 200, 250, 200}}
           ] do
         assert {options, crop_box("c_crop," <> options)} == {options, expected}
       end
@@ -1199,6 +1219,26 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
         result = Interpreter.execute(pipeline, located())
         assert {^options, {:error, %Error{tag: :invalid_option}}} = {options, result}
+      end
+    end
+
+    test "a face gravity with no face found is sized as its fallback gravity" do
+      image = Image.open!(@landscape)
+
+      for fit <- [:cover, :extract, :aspect_crop, :pad_extract],
+          fallback <- [:north, :south_east, :center, {:focal, 0.2, 0.8}] do
+        resize = %Operations.Resize{fit: fit, width: 200, height: 120}
+        face = %{resize | gravity: :face, face_fallback: fallback}
+
+        {:ok, by_face} = Interpreter.execute(%Pipeline{operations: [face]}, image)
+
+        {:ok, by_fallback} =
+          Interpreter.execute(%Pipeline{operations: [%{resize | gravity: fallback}]}, image)
+
+        assert {fit, fallback, Image.shape(by_face)} == {fit, fallback, Image.shape(by_fallback)}
+
+        {:ok, difference, _image} = Image.compare(by_face, by_fallback)
+        assert {fit, fallback, difference} == {fit, fallback, 0.0}
       end
     end
 

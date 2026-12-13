@@ -12,7 +12,7 @@ The integration point is `Image.Plug.FaceAware`. It calls into `Image.FaceDetect
 
 Two operations in the IR consume face detections:
 
-* `Operations.Resize{gravity: :face, face_zoom: float}` — pre-crops the image to the most prominent detected face plus padding (derived from `face_zoom`) before the regular thumbnail resize pass. The thumbnail then sees a face-centred region and produces a face-centred result. With `:image_vision` absent or with no detected face, the existing `:attention` saliency crop takes over.
+* `Operations.Resize{gravity: :face, face_zoom: float}` — pre-crops the image to the most prominent detected face plus padding (derived from `face_zoom`) before the regular thumbnail resize pass. The thumbnail then sees a face-centred region and produces a face-centred result. With `:image_vision` absent or with no detected face, `face_fallback` takes the place of `:face` (see below).
 
 * `Operations.PixelateFaces{scale: float}` — detects every face above the confidence threshold and pixelates each region in place, leaving the rest of the image untouched. With `:image_vision` absent, the operation is a no-operation (the original image is returned unchanged).
 
@@ -52,7 +52,7 @@ The mapping inside `Image.Plug.FaceAware.face_crop/2` is `padding = max(1.0 - fa
 
 ## Behaviour when no face is detected
 
-`Image.FaceDetection.crop_largest/2` returns `{:error, :no_face_detected}` when nothing scores above the YuNet confidence threshold (default `0.6`). The interpreter catches this and falls through to the normal thumbnail flow with the original image and the original `gravity` setting. The request still succeeds — you don't see a placeholder; you get a saliency-based crop.
+`Image.FaceDetection.crop_largest/2` returns `{:error, :no_face_detected}` when nothing scores above the YuNet confidence threshold (default `0.6`). The interpreter catches this and sizes the original image with the `Resize`'s `face_fallback` gravity in place of `:face`, as it does when `:image_vision` is not loaded. Each provider sets the fallback its CDN uses, measured on the live CDNs: the centre for Cloudflare `gravity=face` and ImageKit `fo-face`, the rest of the `crop` list for imgix (`crop=faces,top` is the top), and north for Cloudinary `g_face`, or the gravity after it (`g_face:center`, `g_face:auto`). The request still succeeds — you don't see a placeholder.
 
 ## Model loading
 

@@ -17,7 +17,6 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
         {"clip", :contain},
         {"clamp", :pad_extend},
         {"crop", :cover},
-        {"facearea", :cover},
         {"fill", :pad},
         {"fillmax", :pad_scale_down},
         {"max", :scale_down},
@@ -53,6 +52,59 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
 
         assert %Operations.Rotate{zoom: true, before_resize: ^before?} =
                  Enum.find(operations, &is_struct(&1, Operations.Rotate))
+      end
+    end
+
+    test "crop is a list in any order and case, and faces falls back to the rest" do
+      for {crop, gravity, fallback} <- [
+            {"top", :north, :center},
+            {"TOP", :north, :center},
+            {"left,top", :north_west, :center},
+            {"top,left", :north_west, :center},
+            {"right,bottom", :south_east, :center},
+            {"top,bottom", :north, :center},
+            {"left,right", :west, :center},
+            {"entropy,top", :auto, :center},
+            {"edges", :auto, :center},
+            {"faces", :face, :center},
+            {"faces,", :face, :center},
+            {"faces,top", :face, :north},
+            {"top,faces", :face, :north},
+            {"faces,left,top", :face, :north_west},
+            {"faces,entropy", :face, :auto},
+            {"faces,focalpoint", :face, :center}
+          ] do
+        assert {:ok, %Pipeline{operations: [resize]}} =
+                 Options.parse("w=100&h=90&fit=crop&crop=" <> crop)
+
+        assert {crop, resize.gravity, resize.face_fallback} == {crop, gravity, fallback}
+      end
+    end
+
+    test "crop=faces,focalpoint falls back to the focal point" do
+      assert {:ok, %Pipeline{operations: [resize]}} =
+               Options.parse("w=100&h=90&fit=crop&crop=faces,focalpoint&fp-x=0.25&fp-y=0.75")
+
+      assert {resize.gravity, resize.face_fallback} == {:face, {:focal, 0.25, 0.75}}
+    end
+
+    test "fit=facearea crops to the face, and falls back to crop" do
+      for {query, fallback} <- [
+            {"fit=facearea", :center},
+            {"fit=facearea&crop=top", :north},
+            {"fit=facearea&crop=faces,bottom", :south}
+          ] do
+        assert {:ok, %Pipeline{operations: [resize]}} = Options.parse("w=100&h=90&" <> query)
+
+        assert {query, resize.fit, resize.gravity, resize.face_fallback} ==
+                 {query, :cover, :face, fallback}
+      end
+    end
+
+    test "a crop value that is not one is an invalid option" do
+      for crop <- ["bogus", "faces,bogus", "center"] do
+        result = Options.parse("w=100&h=90&fit=crop&crop=" <> crop)
+        assert {^crop, {:error, %Error{tag: :invalid_option}}} = {crop, result}
       end
     end
 

@@ -1693,8 +1693,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # A focal point in source pixels becomes a focal point relative to the
   # image, so it survives the resize; the crop is then centred on it.
   defp do_resize(%Operations.Resize{gravity: {:pixel, x, y}} = resize, image) do
-    focal = {:focal, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
-    do_resize(%{resize | gravity: focal}, image)
+    do_resize(%{resize | gravity: pixel_focal(x, y, image)}, image)
+  end
+
+  defp do_resize(
+         %Operations.Resize{gravity: :face, face_fallback: {:pixel, x, y}} = resize,
+         image
+       ) do
+    do_resize(%{resize | face_fallback: pixel_focal(x, y, image)}, image)
   end
 
   defp do_resize(%Operations.Resize{size_pct: pct} = resize, image)
@@ -1728,7 +1734,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
         do_resize(%{resize | fit: :crop}, image)
 
       {box_width, box_height} ->
-        compass_crop(image, resize.gravity, box_width, box_height)
+        compass_crop(image, without_face(resize).gravity, box_width, box_height)
     end
   end
 
@@ -1768,7 +1774,8 @@ defmodule Image.Plug.Pipeline.Interpreter do
        when not is_nil(width) or not is_nil(height) do
     {target_width, target_height} = resolve_dimensions(resize, image)
     {width, height} = {Image.width(image), Image.height(image)}
-    {x, y} = section_offset(resize.gravity, width, height, target_width, target_height)
+    gravity = without_face(resize).gravity
+    {x, y} = section_offset(gravity, width, height, target_width, target_height)
     cut_width = min(target_width, width - x)
     cut_height = min(target_height, height - y)
 
@@ -1944,11 +1951,25 @@ defmodule Image.Plug.Pipeline.Interpreter do
         {cropped, %{resize | gravity: :center}}
 
       {:error, _reason} ->
-        {image, resize}
+        {image, without_face(resize)}
     end
   end
 
   defp maybe_face_aware_precrop(image, resize), do: {image, resize}
+
+  defp pixel_focal(x, y, image) do
+    {:focal, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
+  end
+
+  # Where no face is found, or face detection is not loaded, the gravity
+  # each CDN falls back to takes the place of `:face`.
+  defp without_face(%Operations.Resize{gravity: :face, face_fallback: fallback} = resize) do
+    %{resize | gravity: fallback}
+  end
+
+  defp without_face(resize) do
+    resize
+  end
 
   defp resolve_dimensions(
          %Operations.Resize{width: width, height: height, dpr: dpr} = resize,
@@ -2144,6 +2165,20 @@ defmodule Image.Plug.Pipeline.Interpreter do
     extract_span(image, {:start, x}, {:start, y}, box_width, box_height)
   end
 
+  # A box placed by `:face` is centred on the largest face, and moved back
+  # into the image where it would run past an edge.
+  defp extract(image, %Operations.Resize{gravity: :face} = resize, box_width, box_height) do
+    case Image.Plug.FaceAware.largest_face(image) do
+      {:ok, face} ->
+        x = on_face(face, 0, Image.width(image), box_width)
+        y = on_face(face, 1, Image.height(image), box_height)
+        extract_span(image, {:start, x}, {:start, y}, box_width, box_height)
+
+      {:error, _reason} ->
+        extract(image, without_face(resize), box_width, box_height)
+    end
+  end
+
   defp extract(image, %Operations.Resize{gravity: gravity} = resize, box_width, box_height)
        when gravity in @compass do
     x = Operations.Resize.extract_position(resize, :x)
@@ -2153,6 +2188,18 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp extract(image, %Operations.Resize{gravity: gravity}, box_width, box_height) do
     compass_crop(image, gravity, box_width, box_height)
+  end
+
+  # The start of a box centred on a face along one axis (0 for x, 1 for y),
+  # kept in the image.
+  defp on_face(face, axis, side, box) do
+    start = elem(face, axis)
+    length = elem(face, axis + 2)
+    centred = round(start + length / 2 - box / 2)
+
+    centred
+    |> min(side - box)
+    |> max(0)
   end
 
   defp extract_span(image, x, y, box_width, box_height) do

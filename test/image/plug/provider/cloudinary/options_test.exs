@@ -133,9 +133,83 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("w_100,c_fill,g_north")
     end
 
-    test "g_face maps to :face" do
-      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :face}]}} =
-               Options.parse("w_100,c_fill,g_face")
+    test "g_face and g_faces fall back to north, or to the gravity after them" do
+      for {gravity, fallback} <- [
+            {"g_face", :north},
+            {"g_faces", :north},
+            {"g_face:", :north},
+            {"g_face:face", :north},
+            {"g_face:center", :center},
+            {"g_faces:north", :north},
+            {"g_face:center:north", :north},
+            {"g_face:north:center", :north},
+            {"g_face:auto", :auto},
+            {"g_face:auto:subject:faces:50", :auto},
+            {"g_face:center:auto", :auto},
+            {"g_face:xy_center", {:pixel, 0, 0}}
+          ] do
+        assert {:ok, %Pipeline{operations: [resize]}} =
+                 Options.parse("w_100,h_100,c_fill," <> gravity)
+
+        assert {gravity, resize.gravity, resize.face_fallback} == {gravity, :face, fallback}
+      end
+    end
+
+    test "g_face:xy_center falls back to the point x and y give" do
+      assert {:ok, %Pipeline{operations: [resize]}} =
+               Options.parse("c_crop,w_300,h_200,g_face:xy_center,x_400,y_300")
+
+      assert {resize.gravity, resize.face_fallback} == {:face, {:pixel, 400, 300}}
+    end
+
+    test "g_auto takes an algorithm, focal gravities, an area, an aggressiveness and thirds_0" do
+      for gravity <- [
+            "g_auto",
+            "g_auto:",
+            "g_auto:subject",
+            "g_auto:classic:faces:20:thirds_0",
+            "g_auto:50:faces",
+            "g_auto:101",
+            "g_auto:faces_avoid",
+            "g_auto:dog:cat",
+            "g_auto:leg-warmer",
+            "g_auto:aoi_10_10_100_100",
+            "g_auto:subject:classic"
+          ] do
+        result = Options.parse("w_100,h_100,c_fill," <> gravity)
+
+        assert {^gravity, {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :auto}]}}} =
+                 {gravity, result}
+      end
+    end
+
+    test "a g_face fallback or g_auto qualifier the live CDN refuses is an invalid option" do
+      for gravity <- [
+            "g_face:south",
+            "g_face:north_east",
+            "g_face:centre",
+            "g_face:North",
+            "g_face:bogus",
+            "g_face:auto:center",
+            "g_faces:auto:center",
+            "g_Face",
+            "g_auto:custom",
+            "g_auto:-1",
+            "g_auto:FACES",
+            "g_auto:Subject",
+            "g_auto:north",
+            "g_auto:aoi_10_10",
+            "g_auto:aoi_0.5_0.5_0.1_0.1",
+            "g_auto:aoi_1_1_1_1:aoi_2_2_2_2"
+          ] do
+        result = Options.parse("w_100,h_100,c_fill," <> gravity)
+        assert {^gravity, {:error, %Error{tag: :invalid_option}}} = {gravity, result}
+      end
+    end
+
+    test "g_xy_center without x and y is the top left" do
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: {:pixel, 0, 0}}]}} =
+               Options.parse("w_100,h_100,c_fill,g_xy_center")
     end
 
     test "dpr is capped at 3" do
