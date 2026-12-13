@@ -2418,6 +2418,95 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
     end
   end
 
+  describe "Resize with whole_pixels?" do
+    defp whole_pixels(resize, image) do
+      pipeline = Pipeline.append(Pipeline.new(), %{resize | whole_pixels?: true})
+      {:ok, resized} = Interpreter.execute(pipeline, image)
+      resized
+    end
+
+    defp stretched(image, width, height) do
+      Image.thumbnail!(image, "#{width}x#{height}", fit: :fill)
+    end
+
+    defp cut(image, left, top, width, height) do
+      Image.crop!(image, left, top, width, height)
+    end
+
+    # `Image.compare/3` pads the smaller of two images, so the sizes are
+    # compared first.
+    defp difference(image, other) do
+      assert Image.shape(image) == Image.shape(other)
+      {:ok, difference, _image} = Image.compare(image, other)
+      difference
+    end
+
+    setup do
+      # 1000x666.
+      {:ok, landscape: Image.open!(@landscape)}
+    end
+
+    test "a fit within the box stretches the image to the rounded box", %{landscape: image} do
+      # 205 wide is 136.53 high, rounded to 137.
+      for fit <- [:contain, :scale_down, :pad] do
+        resized = whole_pixels(%Operations.Resize{width: 205, fit: fit}, image)
+        assert {fit, difference(resized, stretched(image, 205, 137))} == {fit, 0.0}
+      end
+    end
+
+    test "a reducing cover cuts whole pixels, the offset rounded down, then scales them",
+         %{landscape: image} do
+      # 100x200 cuts 333 of 333.33 wide, at 333 of 333.5.
+      resized = whole_pixels(%Operations.Resize{width: 100, height: 200, fit: :cover}, image)
+      expected = stretched(cut(image, 333, 0, 333, 666), 100, 200)
+      assert difference(resized, expected) == 0.0
+
+      one_to_the_right = stretched(cut(image, 334, 0, 333, 666), 100, 200)
+      assert difference(resized, one_to_the_right) > 0.0
+    end
+
+    test "a point centres the cut, rounding half a pixel up", %{landscape: image} do
+      # 400 less half of 333 is 233.5.
+      resize = %Operations.Resize{
+        width: 100,
+        height: 200,
+        fit: :crop,
+        gravity: {:pixel, 400, 300}
+      }
+
+      expected = stretched(cut(image, 234, 0, 333, 666), 100, 200)
+      assert difference(whole_pixels(resize, image), expected) == 0.0
+    end
+
+    test "the pixel the rounded side leaves over is cut at the gravity's side",
+         %{landscape: image} do
+      # 91x209 cuts 289 wide at 355, which scales to 91x210.
+      for {gravity, top} <- [center: 0, north: 0, south: 1] do
+        resize = %Operations.Resize{width: 91, height: 209, fit: :cover, gravity: gravity}
+        scaled = stretched(cut(image, 355, 0, 289, 666), 91, 210)
+        expected = cut(scaled, 0, top, 91, 209)
+
+        assert {gravity, difference(whole_pixels(resize, image), expected)} ==
+                 {gravity, 0.0}
+      end
+    end
+
+    test "a cover given one side covers the box that side and the rounded other make",
+         %{landscape: image} do
+      # 205 wide makes a box of 205x137, which cuts 996 of 996.57 wide at 2.
+      resized = whole_pixels(%Operations.Resize{width: 205, fit: :cover}, image)
+      expected = stretched(cut(image, 2, 0, 996, 666), 205, 137)
+      assert difference(resized, expected) == 0.0
+    end
+
+    test "an enlarging cover scales the image first, as without it", %{landscape: image} do
+      resize = %Operations.Resize{width: 1201, height: 601, fit: :cover}
+      pipeline = Pipeline.append(Pipeline.new(), resize)
+      {:ok, expected} = Interpreter.execute(pipeline, image)
+      assert difference(whole_pixels(resize, image), expected) == 0.0
+    end
+  end
+
   describe "Equalize" do
     defp equalized(image) do
       pipeline = Pipeline.append(Pipeline.new(), %Operations.Equalize{})

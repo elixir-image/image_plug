@@ -12,6 +12,13 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("w_200,h_100")
     end
 
+    test "every resize works its box out in whole pixels" do
+      for options <- ["w_200", "c_fill,w_100,h_201", "c_fit,h_103", "c_pad,w_10,h_10"] do
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{whole_pixels?: true}]}} =
+                 Options.parse(options)
+      end
+    end
+
     test "c_crop x_/y_ are the region's top-left corner, with no gravity or g_north_west" do
       for options <- ["w_300,h_60,c_crop,x_100,y_50", "w_300,h_60,c_crop,g_north_west,x_100,y_50"] do
         assert {:ok,

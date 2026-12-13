@@ -931,9 +931,10 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   end
 
   # Cloudinary's default crop mode is `c_scale`: both dimensions given
-  # stretch to them; one keeps the aspect ratio.
+  # stretch to them; one keeps the aspect ratio. Cloudinary works out its
+  # boxes in whole pixels (measured on the live CDN, 2026-12-13).
   defp ensure_resize(nil) do
-    %Operations.Resize{fit: :squeeze}
+    %Operations.Resize{fit: :squeeze, whole_pixels?: true}
   end
 
   defp ensure_resize(%Operations.Resize{} = resize) do

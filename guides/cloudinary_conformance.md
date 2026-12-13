@@ -49,10 +49,10 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `h_<n>` | ✅ | As `w_`, relative to the height. |
 | `dpr_<n>` | ⚠️ | Any positive number, such as `1.5` or `2.0`, with the size rounded to whole pixels. With relative sides and both of them given, `c_fit` is a pixel larger on the live CDN in places. We cap it at 3, which Cloudinary does not; `dpr_auto` is not supported. |
 | `c_scale` | ✅ | Maps to `Resize{fit: :squeeze}` (force exact dims). It is also the default when no `c_` is given. |
-| `c_fit` | ✅ | Maps to `Resize{fit: :contain}`. |
+| `c_fit` | ✅ | Maps to `Resize{fit: :contain}`. The side that follows from the aspect ratio is rounded and the image stretched to the rounded box, as on the live CDN, for `c_limit`, `c_mfit` and the pad modes too. |
 | `c_limit` | ✅ | Maps to `Resize{fit: :scale_down}`. |
 | `c_mfit` | ✅ | Maps to `Resize{fit: :scale_up}`: an image smaller than the box is enlarged to fit; one larger in either dimension is returned untouched. Matches live Cloudinary. |
-| `c_fill` | ✅ | Maps to `Resize{fit: :cover}`. |
+| `c_fill` | ✅ | Maps to `Resize{fit: :cover}`. A reduction cuts the box's aspect ratio out of the image in whole pixels, the cut side and its offset rounded down (a point centres it, rounding half up), then scales the cut, as `c_lfill` and `c_thumb` do. With one side, the other is rounded and that box filled. Measured on the live CDN at 1 to 2 levels, its resampling. |
 | `c_lfill` | ✅ | Maps to `Resize{fit: :crop}`: fills the box but never enlarges, so an image smaller than the box is returned at its size. |
 | `c_crop` | ✅ | Maps to `Resize{fit: :extract}`: the region is cut out of the original without resizing, and cut short where it runs past an edge; nothing left is a 400. A missing side follows the image's aspect ratio. With no gravity or `g_north_west`, `x_`/`y_` are its top-left corner; with another compass gravity they move it in from the edges it names, or right and down where it is centred, and the region is first made no larger than the image less the offset. A negative offset counts from the top left whatever the gravity. A decimal in any of `w_`, `h_`, `x_` and `y_` makes all four relative to the image, to two decimals, so `x_1` is the whole width. `g_xy_center` centres it on `x_`/`y_`, and `g_auto` and `g_face` ignore them. Matches the live CDN in 44 measured cases. |
 | `c_thumb` | ✅ | Maps to `Resize{fit: :cover}` (face-aware thumbnail when combined with `g_face`). |

@@ -1796,6 +1796,28 @@ defmodule Image.Plug.Pipeline.Interpreter do
   # gravity / face-aware logic applies.
   # A focal point in source pixels becomes a focal point relative to the
   # image, so it survives the resize; the crop is then centred on it.
+  # Cloudinary works out a cover's box in whole pixels: given one side, the
+  # other is rounded, and a reduction cuts whole pixels out of the image
+  # before it scales them (measured on the live CDN, 2026-12-13). It comes
+  # before a point in pixels becomes a fraction, which can move a centred
+  # cut by a pixel.
+  defp do_resize(
+         %Operations.Resize{whole_pixels?: true, fit: fit, gravity: gravity} = resize,
+         image
+       )
+       when fit in [:cover, :crop] and gravity not in [:auto, :face] and
+              (not is_nil(resize.width) or not is_nil(resize.height)) do
+    {target_width, target_height} = resolve_dimensions(resize, image)
+    scale = max(target_width / Image.width(image), target_height / Image.height(image))
+
+    if scale < 1 do
+      cut_then_scale(image, gravity, target_width, target_height)
+    else
+      box = %{resize | width: target_width, height: target_height, dpr: 1, whole_pixels?: false}
+      do_resize(box, image)
+    end
+  end
+
   defp do_resize(%Operations.Resize{gravity: {:pixel, x, y}} = resize, image) do
     do_resize(%{resize | gravity: pixel_focal(x, y, image)}, image)
   end
@@ -1904,12 +1926,15 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # libvips rounds the side that follows from the aspect ratio to the nearest
-  # pixel. To round it down or up, both sides are worked out here and filled.
+  # pixel and scales both sides by one factor. To round it down or up, or to
+  # stretch the image to the rounded box as Cloudinary does, both sides are
+  # worked out here and filled.
   defp do_resize(
          %Operations.Resize{rounding: rounding, fit: fit, gravity: gravity} = resize,
          image
        )
-       when rounding in [:down, :up] and fit in @fit_within and gravity != :face and
+       when (rounding in [:down, :up] or resize.whole_pixels?) and fit in @fit_within and
+              gravity != :face and
               (not is_nil(resize.width) or not is_nil(resize.height)) do
     {target_width, target_height} = resolve_dimensions(resize, image)
     {width, height} = fitted_dimensions(resize, image)
@@ -2007,6 +2032,107 @@ defmodule Image.Plug.Pipeline.Interpreter do
         {:error, reason} -> {:error, thumbnail_error(reason)}
       end
     end
+  end
+
+  # Cuts whole pixels of the box's aspect ratio out of the image, scales them
+  # by the factor that makes the cut side its length in the box, and cuts off
+  # the pixel or so that the rounded other side leaves over.
+  defp cut_then_scale(image, gravity, target_width, target_height) do
+    source_width = Image.width(image)
+    source_height = Image.height(image)
+
+    if target_width * source_height >= target_height * source_width do
+      cut_height = whole_cut(target_height * source_width, target_width, source_height)
+      top = cut_offset(gravity, :y, source_height, cut_height, source_height)
+      scaled_width = max(round(source_width * target_height / cut_height), target_width)
+
+      with {:ok, cut} <- crop(image, 0, top, source_width, cut_height),
+           {:ok, scaled} <- stretch(cut, scaled_width, target_height) do
+        left = cut_offset(gravity, :x, scaled_width, target_width, source_width)
+        crop(scaled, left, 0, target_width, target_height)
+      end
+    else
+      cut_width = whole_cut(target_width * source_height, target_height, source_width)
+      left = cut_offset(gravity, :x, source_width, cut_width, source_width)
+      scaled_height = max(round(source_height * target_width / cut_width), target_height)
+
+      with {:ok, cut} <- crop(image, left, 0, cut_width, source_height),
+           {:ok, scaled} <- stretch(cut, target_width, scaled_height) do
+        top = cut_offset(gravity, :y, scaled_height, target_height, source_height)
+        crop(scaled, 0, top, target_width, target_height)
+      end
+    end
+  end
+
+  # The cut side, rounded down to whole pixels: at least one, at most the side.
+  defp whole_cut(numerator, denominator, side) do
+    numerator
+    |> div(denominator)
+    |> max(1)
+    |> min(side)
+  end
+
+  defp stretch(image, width, height) do
+    case Image.thumbnail(image, "#{width}x#{height}", fit: :fill) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, thumbnail_error(reason)}
+    end
+  end
+
+  # Where a cut of `cut` pixels starts along a side of `side` pixels. A point
+  # centres it, rounding half a pixel up; a point in pixels is in the image,
+  # whose side is `source_side`. A compass gravity places it by the fraction
+  # of the slack, rounding down.
+  defp cut_offset({:pixel, x, _y}, :x, side, cut, source_side) do
+    centred_on(x * side / source_side, side, cut)
+  end
+
+  defp cut_offset({:pixel, _x, y}, :y, side, cut, source_side) do
+    centred_on(y * side / source_side, side, cut)
+  end
+
+  defp cut_offset({:focal, x, _y}, :x, side, cut, _source_side) do
+    centred_on(side * x, side, cut)
+  end
+
+  defp cut_offset({:focal, _x, y}, :y, side, cut, _source_side) do
+    centred_on(side * y, side, cut)
+  end
+
+  defp cut_offset(gravity, axis, side, cut, _source_side) do
+    trunc((side - cut) * slack_fraction(gravity, axis))
+  end
+
+  defp centred_on(point, side, cut) do
+    clamp_offset(round(point - cut / 2), side - cut)
+  end
+
+  defp slack_fraction({:xy, x, _y}, :x) do
+    x
+  end
+
+  defp slack_fraction({:xy, _x, y}, :y) do
+    y
+  end
+
+  defp slack_fraction(gravity, :x) when gravity in [:west, :north_west, :south_west] do
+    0.0
+  end
+
+  defp slack_fraction(gravity, :x) when gravity in [:east, :north_east, :south_east] do
+    1.0
+  end
+
+  defp slack_fraction(gravity, :y) when gravity in [:north, :north_west, :north_east] do
+    0.0
+  end
+
+  defp slack_fraction(gravity, :y) when gravity in [:south, :south_west, :south_east] do
+    1.0
+  end
+
+  defp slack_fraction(_gravity, _axis) do
+    0.5
   end
 
   defp source_side(target, scale, source) do

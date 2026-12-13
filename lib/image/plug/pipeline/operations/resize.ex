@@ -89,6 +89,17 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   `:rounding` is how a side that follows from the aspect ratio becomes whole
   pixels: to the `:nearest`, or always `:down` or `:up`.
 
+  With `whole_pixels?: true`, as on Cloudinary, the box is worked out in whole
+  pixels before the image is scaled to it. A fit within the box stretches the
+  image to the rounded box rather than scaling both sides by one factor. A
+  `:cover` or `:crop` given one side covers the box that side and the rounded
+  other side make. One that reduces the image, placed by a compass gravity or a
+  point, cuts the box's aspect ratio out of the image first: the cut side is
+  rounded down to whole pixels and so is its offset, except that a point
+  centres it, rounding half a pixel up. The cut is then scaled by the factor
+  that makes the cut side its length in the box, the other side is rounded,
+  and any pixel that leaves over is cut off at the gravity's side.
+
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
 
@@ -173,7 +184,8 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
           opaque_jpeg_padding?: boolean(),
           x_position: position(),
           y_position: position(),
-          rounding: :nearest | :down | :up
+          rounding: :nearest | :down | :up,
+          whole_pixels?: boolean()
         }
 
   defstruct width: nil,
@@ -206,7 +218,10 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
             # How a side that follows from the aspect ratio becomes whole
             # pixels: Cloudflare rounds it down, imgix up for a padded image,
             # and the other CDNs to the nearest.
-            rounding: :nearest
+            rounding: :nearest,
+            # Whether the box is worked out in whole pixels before the image
+            # is scaled to it, as Cloudinary does.
+            whole_pixels?: false
 
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
 
