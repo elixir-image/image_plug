@@ -20,6 +20,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* imgix `strict?: false` ignores a parameter whose value cannot be read, such as `monochrome=xyz` or an unknown `crop`, as the live CDN does, and logs it; `strict?: true`, the default, still refuses it.
+
 * ImageKit, Cloudinary and imgix requests that scale the whole image down open a JPEG or WebP source shrunk, as libvips `thumbnail` does, for less time and memory. ImageKit `w-` on a JPEG or WebP now matches the live CDN exactly; resolvers receive the factor as `shrink:`.
 
 * Animated GIF and WebP sources stay animated in GIF and WebP output on every provider, each frame running the whole URL; other formats get the first frame.

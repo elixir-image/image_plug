@@ -655,6 +655,43 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
+    # Measured on the live CDN for each of these, 2026-12-13: imgix serves the
+    # image as if the parameter were not there.
+    test "a value that cannot be read is refused unless strict? is false" do
+      for {name, value} <- [
+            {"monochrome", "xyz"},
+            {"monochrome", "abc,20"},
+            {"crop", "xyz"},
+            {"crop", "top,xyz"},
+            {"w", "xyz"},
+            {"h", "-99999"},
+            {"blur", ""},
+            {"fit", "abc,20"},
+            {"flip", "99999"},
+            {"q", "5,abc"},
+            {"dpr", "xyz"},
+            {"rot", "xyz"},
+            {"sat", "xyz"},
+            {"trim", "xyz"},
+            {"fp-x", "xyz"},
+            {"px", "xyz"},
+            {"auto", "xyz"}
+          ] do
+        query = URI.encode_query([{"con", "10"}, {name, value}])
+        {:ok, expected} = Options.parse("con=10")
+
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(query)
+
+        assert {name, value, Options.parse(query, strict?: false)} ==
+                 {name, value, {:ok, expected}}
+      end
+    end
+
+    test "a parameter with a value that cannot be read leaves the others alone" do
+      {:ok, expected} = Options.parse("w=100&sepia=50")
+      assert Options.parse("w=100&monochrome=xyz&sepia=50", strict?: false) == {:ok, expected}
+    end
+
     # imgix serves the same image with any of these.
     test "a parameter that is not imgix's is ignored" do
       for query <-

@@ -25,7 +25,10 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   A parameter that imgix defines and this parser does not implement,
   such as `txt` or `blend`, returns an `:unsupported_option` error by
-  default; pass `strict?: false` to log and ignore it. A parameter
+  default; pass `strict?: false` to log and ignore it. A value this
+  parser cannot read, such as `monochrome=xyz` or an unknown `crop`, is
+  an `:invalid_option` error by default; with `strict?: false` it is
+  logged and the parameter ignored, as imgix does. A parameter
   that is not imgix's, such as the `vsn` that Phoenix adds to a static
   path or a `utm_source`, is always ignored, as imgix does.
 
@@ -175,8 +178,10 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   * `:strict?` — when `true`, the default, a parameter imgix defines
     and this parser does not implement returns an `:unsupported_option`
-    error; when `false` it is logged and ignored. Parameters that are
-    not imgix's are ignored either way.
+    error, and a value it cannot read an `:invalid_option` error; when
+    `false` both are logged and the parameter ignored, as imgix ignores
+    a value it cannot read. Parameters that are not imgix's are ignored
+    either way.
 
   ### Returns
 
@@ -267,12 +272,26 @@ defmodule Image.Plug.Provider.Imgix.Options do
     params
     |> Enum.sort()
     |> Enum.reduce_while(initial, fn {key, value}, {:ok, acc} ->
-      case apply_entry(key, value, acc, strict?) do
-        {:ok, acc} -> {:cont, {:ok, acc}}
-        {:error, _} = error -> {:halt, error}
-      end
+      key
+      |> apply_entry(value, acc, strict?)
+      |> next_entry(acc, strict?)
     end)
     |> finalise()
+  end
+
+  defp next_entry({:ok, acc}, _acc, _strict?) do
+    {:cont, {:ok, acc}}
+  end
+
+  # imgix serves a parameter with a value it cannot read as if it were not
+  # there (measured on the live CDN for every parameter here, 2026-12-13).
+  defp next_entry({:error, %Error{tag: :invalid_option} = error}, acc, false) do
+    Logger.debug(fn -> "image_plug: ignoring imgix #{inspect(error.details)}" end)
+    {:cont, {:ok, acc}}
+  end
+
+  defp next_entry({:error, _} = error, _acc, _strict?) do
+    {:halt, error}
   end
 
   defp finalise({:error, _} = error) do

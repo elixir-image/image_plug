@@ -26,7 +26,7 @@ plug Image.Plug,
 
 * `:mount` — path prefix to strip before treating the rest as the source. Defaults to `""` (root). Most imgix deployments live at the root of their (sub)domain.
 
-* `:strict?` — `true` (default) rejects an imgix parameter that isn't implemented, such as `txt`, with `:unsupported_option`. `false` logs and ignores it. Parameters that aren't imgix's, such as `?vsn=d` from Phoenix or `utm_source`, are ignored either way, as imgix does. So a misspelled name is ignored too.
+* `:strict?` — `true` (default) rejects an imgix parameter that isn't implemented, such as `txt`, with `:unsupported_option`, and a value that can't be read, such as `monochrome=xyz` or an unknown `crop`, with `:invalid_option`. `false` logs and ignores either parameter, as imgix ignores a value it can't read (measured for every parameter in this guide). Parameters that aren't imgix's, such as `?vsn=d` from Phoenix or `utm_source`, are ignored either way, as imgix does. So a misspelled name is ignored too.
 
 * `:signing` — `nil` or `%{keys: [...], required?: bool}`, the keys being imgix secure URL tokens.
 
@@ -51,7 +51,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `fit=min` | ✅ | Maps to `Resize{fit: :aspect_crop}`: cropped to the requested aspect ratio and never enlarged, so an image smaller than the box gives the largest region of that ratio. |
 | `fit=scale` | ✅ | Force exact dimensions. |
 | `crop=top/bottom/left/right` | ✅ | Maps to compass gravities. |
-| `crop=top,left` etc. | ✅ | A list, in any order and any case. `entropy` and `edges` win over the rest, then `focalpoint`, then the edges, of which `top` wins over `bottom` and `left` over `right`, as on the live CDN. A value imgix does not define is an `:invalid_option`, where imgix ignores it. |
+| `crop=top,left` etc. | ✅ | A list, in any order and any case. `entropy` and `edges` win over the rest, then `focalpoint`, then the edges, of which `top` wins over `bottom` and `left` over `right`, as on the live CDN. A value imgix does not define is an `:invalid_option`, or ignored with `strict?: false`, as imgix ignores it. |
 | `crop=faces` | ✅ | Face-aware crop when `:image_vision` is loaded. Where no face is found, or without it, the rest of the list applies (`crop=faces,top` is the top), or the centre, as on the live CDN. |
 | `crop=entropy` / `edges` | ⚠️ | Both map to libvips' `:attention` saliency crop, which picks other regions than imgix. |
 | `crop=focalpoint` + `fp-x` + `fp-y` | ✅ | 0..1 focal point; the crop is centred on it and clamped to the image, as imgix does. |
