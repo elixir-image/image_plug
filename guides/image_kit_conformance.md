@@ -46,7 +46,8 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 |---|---|---|
 | `w-<n>` | ✅ | Pixels from 1, or below 1 a fraction of the image's width: `w-0.5` is half of it, as on ImageKit. |
 | `h-<n>` | ✅ | As `w-`, relative to the height. |
-| `dpr-<n>` | ⚠️ | Any positive number, such as `1.5`, with the size rounded to whole pixels. ImageKit accepts up to 5; we cap at 3. `dpr-auto` is not supported. |
+| `dpr-<n>` | ✅ | A number from 0.1 to 5, such as `1.5` or `.5`, with the size rounded to whole pixels. Any other number is ignored, as on the live CDN. |
+| `dpr-auto` | ✅ | The `Sec-CH-DPR` request header, or the `DPR` header, when it is from 0.1 to 5, and ignored otherwise, as on the live CDN. The response varies on both headers, where the live CDN names only the one sent. |
 | `c-maintain_ratio` | ✅ | The default when no `c-` is given. Maps to `Resize{fit: :cover}`: exactly the requested size, the excess cropped. |
 | `c-force` | ✅ | Maps to `Resize{fit: :squeeze}`. |
 | `c-at_max` | ✅ | Maps to `Resize{fit: :scale_down}`: within the requested size, never enlarged. |
@@ -183,7 +184,7 @@ An animated GIF or WebP source keeps its animation when the response is GIF or W
 |---|---|---|
 | URL forms | Full | Path-prefix, query-string, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
-| Output format (`f-`, `q-`, `dpr-`, `lo-`, `pr-`, `cp-`) | High | `dpr-` capped at 3 and `dpr-auto` not supported. |
+| Output format (`f-`, `q-`, `dpr-`, `lo-`, `pr-`, `cp-`) | High | `Save-Data` does not lower the quality. |
 | Effects (`bg-`/`bl-`/`e-sharpen`/`e-grayscale`/`e-contrast`/`e-usm`) | Medium | Common effects and `e-shadow` work; `e-gradient` and the AI-driven effects are not implemented. |
 | Geometry (`rt-`/`fl-`/`b-`/`t-`/`r-`) | High | `rt-auto` adds nothing, as every image is turned upright. |
 | Overlays (`l-image`) | Medium | Image layers work; text, video, solid blocks, layer modes and arithmetic are not implemented. |

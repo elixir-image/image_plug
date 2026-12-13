@@ -21,6 +21,22 @@ defmodule Image.Plug.Integration.ImgixTest do
     assert Image.width(decoded) == 200
   end
 
+  test "ch=dpr reads the DPR header and varies on it", %{base_url: base_url} do
+    for {headers, width} <- [
+          {[], 100},
+          {[{"dpr", "2"}], 200},
+          {[{"sec-ch-dpr", "2"}], 100}
+        ] do
+      {:ok, response} =
+        request("/portrait.jpg?w=100&ch=dpr", base_url: base_url, headers: headers)
+
+      assert response.status == 200
+      assert "DPR" in response.headers["vary"]
+      {:ok, decoded} = Image.from_binary(response.body)
+      assert {headers, Image.width(decoded)} == {headers, width}
+    end
+  end
+
   test "fit=crop with explicit dims produces exact dims", %{base_url: base_url} do
     {:ok, response} = request("/portrait.jpg?w=150&h=150&fit=crop&fm=jpeg", base_url: base_url)
 

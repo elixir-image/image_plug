@@ -40,6 +40,22 @@ defmodule Image.Plug.Integration.ImageKitTest do
     end
   end
 
+  test "dpr-auto reads Sec-CH-DPR, then DPR, and varies on both", %{base_url: base_url} do
+    for {headers, width} <- [
+          {[], 100},
+          {[{"dpr", "2"}], 200},
+          {[{"sec-ch-dpr", "1.5"}, {"dpr", "2"}], 150}
+        ] do
+      {:ok, response} =
+        request("/tr:w-100,dpr-auto/portrait.jpg", base_url: base_url, headers: headers)
+
+      assert response.status == 200
+      assert "Accept, Sec-CH-DPR, DPR" in response.headers["vary"]
+      {:ok, decoded} = Image.from_binary(response.body)
+      assert {headers, Image.width(decoded)} == {headers, width}
+    end
+  end
+
   test "cm-extract with explicit dims produces exact dims", %{base_url: base_url} do
     {:ok, response} =
       request("/tr:w-150,h-150,cm-extract,f-jpg/portrait.jpg", base_url: base_url)

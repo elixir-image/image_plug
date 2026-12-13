@@ -83,7 +83,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # same list: whole families by their prefix, then the names without one.
   @family ~r/\A(?:background|bg|blend|border|corner|duotone|face|fill|fp|grid|jpe?g|license-plate|lp|mark|mask|max|min|object-removal|pad|pdf|rasterize|rot|svg|trim|txt|upscale|video)-/
 
-  @unimplemented ~w(annotation ar ch chromasub colorquant colors dl dpi duotone exp faceindex
+  @unimplemented ~w(annotation ar chromasub colorquant colors dl dpi duotone exp faceindex
                     facepad faces fps high htn hue interval inv invert iptc loop lossless
                     mark mask maskbg nr nrs pad page palette prefix rect reverse rott rottype shad
                     skip transparency trimmd trimpad trimsd trimtol upscale usm usmrad vib
@@ -202,6 +202,14 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # to it, both sides by one factor (measured on the live CDN, 2026-12-13).
   @max_side 16_384
 
+  # The largest `dpr`, and the largest density a `DPR` hint gives with
+  # `ch=dpr` (measured on the live CDN, 2026-12-13).
+  @max_dpr 5
+  @max_hinted_dpr 8
+
+  # The client hints of `ch` that this parser does not implement.
+  @unimplemented_hints ["width", "save-data"]
+
   @doc """
   Parses an imgix query string into an `Image.Plug.Pipeline`.
 
@@ -219,6 +227,11 @@ defmodule Image.Plug.Provider.Imgix.Options do
     `false` both are logged and the parameter ignored, as imgix ignores
     a value it cannot read. Parameters that are not imgix's are ignored
     either way.
+
+  * `:client_dpr` is the value of the request's `DPR` header, or `nil`,
+    the default, when it has none. With `ch=dpr` a positive one is the
+    density in place of `dpr`, up to 8, and the pipeline varies on
+    `DPR`.
 
   ### Returns
 
@@ -240,6 +253,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @spec parse(String.t(), keyword()) :: {:ok, Pipeline.t()} | {:error, Error.t()}
   def parse(query_string, parser_options \\ []) when is_binary(query_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
+    client_dpr = Keyword.get(parser_options, :client_dpr)
 
     params =
       query_string
@@ -248,7 +262,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
       |> rename_aliases()
 
     with {:ok, layers, others} <- Watermark.layers(params) do
-      reduce_entries(others, draw_operation(layers), strict?)
+      reduce_entries(others, draw_operation(layers), strict?, client_dpr)
     end
   end
 
@@ -285,7 +299,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
     %Operations.Draw{layers: layers}
   end
 
-  defp reduce_entries(params, draw_operation, strict?) do
+  defp reduce_entries(params, draw_operation, strict?, client_dpr) do
     initial =
       {:ok,
        %{
@@ -302,6 +316,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
          appended: [],
          focal_point: %{x: nil, y: nil},
          trim_by_color?: false,
+         client_dpr: client_dpr,
+         hinted_dpr?: false,
+         vary: [],
          fill: nil,
          fill_color: nil
        }}
@@ -337,7 +354,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp finalise({:ok, acc}) do
     pipeline =
-      Pipeline.new(provider: Image.Plug.Provider.Imgix)
+      Pipeline.new(provider: Image.Plug.Provider.Imgix, vary: acc.vary)
       |> Pipeline.put_output(acc.output)
       |> append_in_canonical_order(
         place_crop(apply_focal_point(order_rotation(pad_background(acc))))
@@ -703,9 +720,22 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   defp parse_density(value) when is_binary(value) do
     case Number.parse(value) do
-      {:ok, number} when number > 0 -> {:ok, min(number, 3)}
+      {:ok, number} when number > 0 -> {:ok, min(number, @max_dpr)}
       _ -> {:error, invalid("dpr", value)}
     end
+  end
+
+  # The `DPR` hint of `ch=dpr`, or `nil` when there is none or it is not a
+  # positive number.
+  defp hinted_density(hint) when is_binary(hint) do
+    case Number.parse(String.trim(hint)) do
+      {:ok, number} when number > 0 -> min(number, @max_hinted_dpr)
+      _other -> nil
+    end
+  end
+
+  defp hinted_density(_hint) do
+    nil
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
@@ -919,12 +949,33 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
+  # A `DPR` hint that `ch=dpr` took is the density whatever `dpr` says.
+  defp apply_entry("dpr", _value, %{hinted_dpr?: true} = acc, _strict?) do
+    {:ok, acc}
+  end
+
   defp apply_entry("dpr", value, acc, _strict?) do
     with {:ok, dpr} <- parse_density(value) do
-      resize =
-        Map.put(ensure_resize(acc.resize), :dpr, dpr)
+      {:ok, put_density(acc, dpr)}
+    end
+  end
 
-      {:ok, %{acc | resize: resize, output: %{acc.output | dpr: dpr}}}
+  # `ch` names the client hints to read, in any case: `dpr` reads the `DPR`
+  # header, and a name imgix does not know is ignored, as on the live CDN.
+  # `width` and `save-data` are not implemented.
+  defp apply_entry("ch", value, acc, strict?) do
+    hints =
+      value
+      |> String.downcase()
+      |> String.split(",")
+      |> Enum.map(&String.trim/1)
+
+    case Enum.find(hints, &(&1 in @unimplemented_hints)) do
+      hint when is_binary(hint) and strict? ->
+        {:error, unsupported("ch", "imgix `ch=#{hint}` is not supported")}
+
+      _other ->
+        {:ok, read_hints(acc, "dpr" in hints)}
     end
   end
 
@@ -1249,6 +1300,26 @@ defmodule Image.Plug.Provider.Imgix.Options do
       Logger.debug(fn -> "image_plug: ignoring query parameter #{inspect(key)}" end)
       {:ok, acc}
     end
+  end
+
+  # `ch=dpr` reads the `DPR` header, and the response varies on it whether
+  # or not the request had one (measured on the live CDN, 2026-12-13).
+  defp read_hints(acc, false) do
+    acc
+  end
+
+  defp read_hints(acc, true) do
+    acc = %{acc | vary: ["DPR"]}
+
+    case hinted_density(acc.client_dpr) do
+      nil -> acc
+      dpr -> %{put_density(acc, dpr) | hinted_dpr?: true}
+    end
+  end
+
+  defp put_density(acc, dpr) do
+    resize = Map.put(ensure_resize(acc.resize), :dpr, dpr)
+    %{acc | resize: resize, output: %{acc.output | dpr: dpr}}
   end
 
   defp face_area(:face) do

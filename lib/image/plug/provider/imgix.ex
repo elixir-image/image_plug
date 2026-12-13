@@ -55,13 +55,23 @@ defmodule Image.Plug.Provider.Imgix do
 
       {:ok, %{shape: :imgix, options: query_string, source: source}} ->
         with :ok <- verify_signature(conn, options),
-             {:ok, pipeline} <- Options.parse(query_string, Keyword.take(options, [:strict?])) do
+             {:ok, pipeline} <- Options.parse(query_string, parser_options(conn, options)) do
           {:ok, {:pipeline, pipeline, source}}
         end
 
       {:error, _reason} = error ->
         error
     end
+  end
+
+  # imgix reads the `DPR` hint only, not `Sec-CH-DPR` (measured on the live
+  # CDN, 2026-12-13).
+  defp parser_options(conn, options) do
+    client_dpr = List.first(Plug.Conn.get_req_header(conn, "dpr"))
+
+    options
+    |> Keyword.take([:strict?])
+    |> Keyword.put(:client_dpr, client_dpr)
   end
 
   defp verify_signature(conn, options) do

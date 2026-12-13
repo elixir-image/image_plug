@@ -203,18 +203,50 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
                Options.parse("w-100,cm-extract,fo-face")
     end
 
-    test "dpr is capped at 3" do
-      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 3}]}} =
-               Options.parse("w-100,dpr-5")
+    # Measured on the live CDN, 2026-12-13.
+    test "a dpr outside 0.1 to 5 is ignored" do
+      for value <- ["5.01", "10", "0.09", "0", "-1", "-0.5"] do
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 1}]}} =
+                 Options.parse("w-100,dpr-" <> value)
+      end
+    end
+
+    test "dpr-auto is a Sec-CH-DPR or DPR hint from 0.1 to 5, and varies on both" do
+      for {hint, dpr} <- [
+            {"2", 2},
+            {" 1.37 ", 1.37},
+            {"0.5", 0.5},
+            {"5", 5},
+            {"8", 1},
+            {"0", 1},
+            {"abc", 1},
+            {nil, 1}
+          ] do
+        assert {:ok,
+                %Pipeline{
+                  operations: [%Operations.Resize{dpr: ^dpr}],
+                  vary: ["Sec-CH-DPR", "DPR"]
+                }} = Options.parse("w-100,dpr-auto", client_dpr: hint)
+      end
+
+      assert {:ok, %Pipeline{vary: []}} = Options.parse("w-100,dpr-2", client_dpr: "3")
     end
 
     test "dpr may be a decimal" do
-      for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.75", 0.75}, {"4.5", 3}] do
+      for {value, dpr} <- [
+            {"1.5", 1.5},
+            {"2.0", 2},
+            {"0.75", 0.75},
+            {"4.5", 4.5},
+            {"5", 5},
+            {"0.1", 0.1},
+            {".5", 0.5}
+          ] do
         assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: ^dpr}]}} =
                  Options.parse("w-100,dpr-" <> value)
       end
 
-      for value <- ["", "0", "-1", "abc", "1e1", "1.5.5"] do
+      for value <- ["", "abc", "1e1", "1.5.5", "-"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("w-100,dpr-" <> value)
       end
     end

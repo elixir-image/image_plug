@@ -65,9 +65,23 @@ defmodule Image.Plug.Provider.ImageKit do
 
   defp build_result(conn, parsed, options) do
     with :ok <- verify_signature(conn, options),
-         {:ok, pipeline} <-
-           Options.parse(parsed.options, Keyword.take(options, [:strict?])) do
+         {:ok, pipeline} <- Options.parse(parsed.options, parser_options(conn, options)) do
       {:ok, {:pipeline, pipeline, parsed.source}}
+    end
+  end
+
+  defp parser_options(conn, options) do
+    options
+    |> Keyword.take([:strict?])
+    |> Keyword.put(:client_dpr, client_dpr(conn))
+  end
+
+  # The client's device pixel ratio for `dpr-auto`: `Sec-CH-DPR` wins over
+  # `DPR`, as on the live CDN.
+  defp client_dpr(conn) do
+    case Plug.Conn.get_req_header(conn, "sec-ch-dpr") do
+      [hint | _rest] -> hint
+      [] -> List.first(Plug.Conn.get_req_header(conn, "dpr"))
     end
   end
 

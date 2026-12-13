@@ -110,6 +110,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # The parameters of a layer that are not transforms of its image. A layer
   # has no format of its own, and ImageKit refuses one.
+  # The densities ImageKit takes, from `dpr-` or a hint, and the request
+  # headers that carry a hint, in the order the live CDN reads them.
+  @min_dpr 0.1
+  @max_dpr 5
+  @hint_headers ["Sec-CH-DPR", "DPR"]
+
   @layer_parameters ~w(i ie lx ly lxc lyc lap lfo lm f)
 
   @unsupported_layers ~w(text video subtitles subtitle raw)
@@ -144,6 +150,12 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   * `:strict?` — when `true`, the default, an unknown key returns an
     `:unknown_option` error; when `false` it is logged and ignored.
 
+  * `:client_dpr` is the device pixel ratio the client sent as a hint,
+    the value of its `Sec-CH-DPR` or `DPR` request header, or `nil`, the
+    default, when it sent none. `dpr-auto` is that ratio when it is from
+    0.1 to 5, and is ignored otherwise. The pipeline then varies on both
+    headers.
+
   ### Returns
 
   * `{:ok, pipeline}` on success.
@@ -164,11 +176,31 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   @spec parse(String.t(), keyword()) :: {:ok, Pipeline.t()} | {:error, Error.t()}
   def parse(transform_string, parser_options \\ []) when is_binary(transform_string) do
     strict? = Keyword.get(parser_options, :strict?, true)
+    client_dpr = Keyword.get(parser_options, :client_dpr)
 
-    with {:ok, stages} <- Layer.split(transform_string) do
-      stages
-      |> split_entries()
-      |> reduce_entries(strict?)
+    with {:ok, stages} <- Layer.split(transform_string),
+         entries = split_entries(stages),
+         resolved = Enum.map(entries, &resolve_dpr(&1, client_dpr)),
+         {:ok, pipeline} <- reduce_entries(resolved, strict?) do
+      {:ok, vary_on_hints(pipeline, entries)}
+    end
+  end
+
+  defp resolve_dpr({"dpr", "auto", stage}, client_dpr) do
+    {"dpr", {:hint, client_dpr}, stage}
+  end
+
+  defp resolve_dpr(entry, _client_dpr) do
+    entry
+  end
+
+  # Live varies only on the hint the request sent; varying on both keeps a
+  # shared cache from serving one density to every client.
+  defp vary_on_hints(pipeline, entries) do
+    if Enum.any?(entries, &match?({"dpr", "auto", _stage}, &1)) do
+      %{pipeline | vary: @hint_headers}
+    else
+      pipeline
     end
   end
 
@@ -986,11 +1018,49 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp parse_density(value) when is_binary(value) do
-    case Number.parse(value) do
-      {:ok, number} when number > 0 -> {:ok, min(number, 3)}
-      _ -> {:error, invalid("dpr", value)}
+  # ImageKit takes a density from 0.1 to 5, `.5` among them, and serves any
+  # other number, negative ones too, as if there were no `dpr-`. A hint
+  # that is not a number is ignored as well (measured on the live CDN,
+  # 2026-12-13).
+  defp parse_density({:hint, hint}) when is_binary(hint) do
+    case density_number(String.trim(hint)) do
+      {:ok, number} -> density_in_range(number)
+      _other -> :ignore
     end
+  end
+
+  defp parse_density({:hint, _none}) do
+    :ignore
+  end
+
+  defp parse_density(value) when is_binary(value) do
+    case density_number(value) do
+      {:ok, number} -> density_in_range(number)
+      _other -> {:error, invalid("dpr", value)}
+    end
+  end
+
+  defp density_number("-" <> number) do
+    case density_number(number) do
+      {:ok, number} -> {:ok, -number}
+      error -> error
+    end
+  end
+
+  defp density_number("." <> _fraction = value) do
+    Number.parse("0" <> value)
+  end
+
+  defp density_number(value) do
+    Number.parse(value)
+  end
+
+  defp density_in_range(number) when number >= @min_dpr and number <= @max_dpr do
+    {:ok, number}
+  end
+
+  defp density_in_range(_number) do
+    :ignore
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
@@ -1273,11 +1343,16 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   end
 
   defp apply_entry("dpr", value, acc, _strict?) do
-    with {:ok, dpr} <- parse_density(value) do
-      resize =
-        Map.put(ensure_resize(acc.resize), :dpr, dpr)
+    case parse_density(value) do
+      {:ok, dpr} ->
+        resize = Map.put(ensure_resize(acc.resize), :dpr, dpr)
+        {:ok, %{acc | resize: resize, output: %{acc.output | dpr: dpr}}}
 
-      {:ok, %{acc | resize: resize, output: %{acc.output | dpr: dpr}}}
+      :ignore ->
+        {:ok, acc}
+
+      {:error, _reason} = error ->
+        error
     end
   end
 

@@ -227,13 +227,42 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                Options.parse("w=100&fit=crop&crop=top")
     end
 
-    test "dpr is capped at 3" do
-      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 3}]}} =
-               Options.parse("w=100&dpr=5")
+    test "dpr is capped at 5" do
+      assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: 5}]}} =
+               Options.parse("w=100&dpr=10")
+    end
+
+    # Measured on the live CDN, 2026-12-13.
+    test "ch=dpr takes a positive DPR hint up to 8 in place of dpr, and varies on DPR" do
+      for {query, hint, dpr} <- [
+            {"w=100&ch=dpr", "2", 2},
+            {"w=100&ch=dpr", " 1.37 ", 1.37},
+            {"w=100&ch=dpr", "20", 8},
+            {"w=100&ch=DPR,bogus", "2", 2},
+            {"w=100&ch=dpr&dpr=3", "2", 2},
+            {"w=100&ch=dpr&dpr=3", nil, 3},
+            {"w=100&ch=dpr&dpr=3", "abc", 3},
+            {"w=100&ch=dpr&dpr=3", "0", 3}
+          ] do
+        assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: ^dpr}], vary: ["DPR"]}} =
+                 Options.parse(query, client_dpr: hint)
+      end
+
+      assert {:ok, %Pipeline{vary: []}} = Options.parse("w=100&dpr=2", client_dpr: "3")
+    end
+
+    test "ch=width and ch=save-data are refused unless strict? is false" do
+      for value <- ["width", "Save-Data,DPR"] do
+        query = "w=100&ch=" <> value
+
+        assert {:error, %Error{tag: :unsupported_option}} = Options.parse(query, client_dpr: "2")
+
+        assert {:ok, %Pipeline{}} = Options.parse(query, client_dpr: "2", strict?: false)
+      end
     end
 
     test "dpr may be a decimal" do
-      for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.75", 0.75}, {"4.5", 3}] do
+      for {value, dpr} <- [{"1.5", 1.5}, {"2.0", 2}, {"0.75", 0.75}, {"4.5", 4.5}, {"2.", 2}] do
         assert {:ok, %Pipeline{operations: [%Operations.Resize{dpr: ^dpr}]}} =
                  Options.parse("w=100&dpr=" <> value)
       end
@@ -880,7 +909,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       blend-y blendalign blendalpha blendclr blendcolor blendcrop blendfit blendh
       blendmode blendpad blendsize blendw blendx blendy bm border-bottom border-left
       border-radius border-radius-inner border-right border-stroke-color
-      border-stroke-size border-top bp bs bw bx by ch chromasub colorquant colors
+      border-stroke-size border-top bp bs bw bx by chromasub colorquant colors
       corner-radius dl dpi duotone duotone-alpha exp face-blur face-pixel
       face-pixelate faceindex facepad faces fill-gen-fallback fill-gen-neg-prompt
       fill-gen-pos fill-gen-prompt fill-gen-seed fill-generative-fallback
