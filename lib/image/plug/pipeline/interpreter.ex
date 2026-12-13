@@ -591,6 +591,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     resize
     |> jpeg_padding(options)
     |> in_pixels(image)
+    |> cap_box(image)
     |> whole_image()
     |> do_resize(image)
   end
@@ -2022,6 +2023,49 @@ defmodule Image.Plug.Pipeline.Interpreter do
     resize
   end
 
+  # A box with a side past `:max_side` is scaled down, both sides by one
+  # factor, until that side fits. A fit within it is worked out in the box
+  # before it is rounded, and the other fits take the box rounded (imgix,
+  # measured on the live CDN, 2026-12-13).
+  defp cap_box(
+         %Operations.Resize{max_side: max_side, width: width, height: height} = resize,
+         image
+       )
+       when is_integer(max_side) and (not is_nil(width) or not is_nil(height)) do
+    source = {Image.width(image), Image.height(image)}
+    {box_width, box_height} = exact_box(resize, source)
+    largest = max(box_width, box_height)
+
+    if largest > max_side do
+      factor = max_side / largest
+      capped_box(resize, source, box_width * factor, box_height * factor)
+    else
+      resize
+    end
+  end
+
+  defp cap_box(resize, _image) do
+    resize
+  end
+
+  defp capped_box(%Operations.Resize{fit: fit} = resize, source, box_width, box_height)
+       when fit in [:contain, :scale_down] do
+    {source_width, source_height} = source
+    scale = min(box_width / source_width, box_height / source_height)
+
+    if fit == :scale_down and scale >= 1 do
+      %{resize | width: source_width, height: source_height, dpr: 1}
+    else
+      width = whole_side(source_width * scale)
+      height = whole_side(source_height * scale)
+      %{resize | width: width, height: height, dpr: 1, fit: :squeeze}
+    end
+  end
+
+  defp capped_box(resize, _source, box_width, box_height) do
+    %{resize | width: whole_side(box_width), height: whole_side(box_height), dpr: 1}
+  end
+
   # A resize with its relative sides and offsets in the pixels of the image.
   defp in_pixels(%Operations.Resize{} = resize, image) do
     width = Image.width(image)
@@ -3440,7 +3484,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp projected_dimensions(%Operations.Resize{width: width, height: height} = resize, image)
        when not is_nil(width) or not is_nil(height) do
-    resize = in_pixels(resize, image)
+    resize =
+      resize
+      |> in_pixels(image)
+      |> cap_box(image)
+
     target = resolve_dimensions(resize, image)
     resized_dimensions(resize, {Image.width(image), Image.height(image)}, target)
   end

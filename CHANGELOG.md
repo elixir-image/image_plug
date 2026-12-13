@@ -88,6 +88,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix scales a box with a side past 16384 pixels down to 16384, both sides by one factor, as the live CDN does, so `w=200&h=20000` is 164x123. `Operations.Resize` has a `:max_side` field for it.
+
 * imgix `sharp` takes a negative value, which blurs as on the live CDN: `sharp=-50` is a gaussian of sigma 1.7. It needs the negative `:amount` of `Image.unsharp_mask/2`.
 
 * imgix `fp-x` and `fp-y` place a crop by the fraction of the slack without `crop=focalpoint`, take 0.5 when one is missing, and are clamped to 0..1, as the live CDN does. A crop placed by a point rounds a half pixel as live does.

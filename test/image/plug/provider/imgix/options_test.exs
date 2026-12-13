@@ -189,6 +189,39 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
+    test "a box with a side past 16384 is scaled down to it, both sides by one factor" do
+      source = Image.new!(2560, 1920)
+
+      # Measured on the live CDN, 2026-12-13, with a 2560x1920 source.
+      for {query, size} <- [
+            {"w=200&h=16385", {200, 150}},
+            {"w=200&h=20000", {164, 123}},
+            {"w=200&h=40000", {82, 61}},
+            {"w=20000&h=200", {218, 164}},
+            {"w=200&h=10000&dpr=2", {328, 246}},
+            {"w=0.5&h=20000", {1049, 786}},
+            {"fit=max&w=200&h=20000", {164, 123}},
+            {"fit=crop&w=200&h=20000", {164, 16_384}},
+            {"fit=crop&w=200&h=16385", {200, 16_384}},
+            {"fit=min&w=200&h=20000", {19, 1920}}
+          ] do
+        {:ok, pipeline} = Options.parse(query)
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, resized} = Interpreter.execute(pipeline, source)
+
+        assert {query, {Image.width(resized), Image.height(resized)}} == {query, size}
+      end
+    end
+
+    test "a side given alone is capped at 16384 with the side that follows from it" do
+      for query <- ["h=16384", "h=20000", "w=99999"] do
+        {:ok, %Pipeline{operations: [resize]}} = Options.parse(query)
+
+        assert {query, Interpreter.scaled_size(resize, {2560, 1920})} ==
+                 {query, {:ok, {16_384, 12_288}}}
+      end
+    end
+
     test "crop=top maps to gravity :north" do
       assert {:ok, %Pipeline{operations: [%Operations.Resize{gravity: :north}]}} =
                Options.parse("w=100&fit=crop&crop=top")

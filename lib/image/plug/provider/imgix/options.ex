@@ -186,6 +186,10 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @hex_number ~r/\A([+-]?)0[xX]([0-9a-fA-F]{1,8})(?:\.([0-9a-fA-F]{0,8}))?\z/
   @largest_number 999_999_999
 
+  # The longest side of the box a resize fits in: a longer one is scaled down
+  # to it, both sides by one factor (measured on the live CDN, 2026-12-13).
+  @max_side 16_384
+
   @doc """
   Parses an imgix query string into an `Image.Plug.Pipeline`.
 
@@ -446,7 +450,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp ensure_resize(nil) do
-    %Operations.Resize{}
+    %Operations.Resize{max_side: @max_side}
   end
 
   defp ensure_resize(%Operations.Resize{} = resize) do

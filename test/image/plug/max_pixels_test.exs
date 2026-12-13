@@ -64,13 +64,16 @@ defmodule Image.Plug.MaxPixelsTest do
     end
 
     # Scaled until it covers the box, the image would be 90090x60000 pixels,
-    # which took libvips longer than a request is allowed.
-    for {provider, path} <- [
+    # which took libvips longer than a request is allowed. imgix scales a box
+    # with a side past 16384 down to it, as the live CDN does.
+    for {provider, path, size} <- [
           {Provider.Cloudflare,
-           "/cdn-cgi/image/width=100,height=60000,fit=cover,format=png/landscape.jpg"},
-          {Provider.Imgix, "/landscape.jpg?w=100&h=60000&fit=crop&fm=png"},
-          {Provider.ImageKit, "/tr:w-100,h-60000,f-png/landscape.jpg"},
-          {Provider.Cloudinary, "/demo/image/upload/w_100,h_60000,c_fill,f_png/landscape.jpg"}
+           "/cdn-cgi/image/width=100,height=60000,fit=cover,format=png/landscape.jpg",
+           {100, 60_000}},
+          {Provider.Imgix, "/landscape.jpg?w=100&h=60000&fit=crop&fm=png", {27, 16_384}},
+          {Provider.ImageKit, "/tr:w-100,h-60000,f-png/landscape.jpg", {100, 60_000}},
+          {Provider.Cloudinary, "/demo/image/upload/w_100,h_60000,c_fill,f_png/landscape.jpg",
+           {100, 60_000}}
         ] do
       test "#{inspect(provider)} crops a narrow box out of the image without scaling all of it" do
         options = [max_pixels: 25_000_000, request_timeout: 5_000]
@@ -78,7 +81,7 @@ defmodule Image.Plug.MaxPixelsTest do
 
         assert conn.status == 200
         {:ok, image} = Image.from_binary(conn.resp_body)
-        assert {Image.width(image), Image.height(image)} == {100, 60_000}
+        assert {Image.width(image), Image.height(image)} == unquote(Macro.escape(size))
       end
     end
 

@@ -40,6 +40,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 |---|---|---|
 | `w` | ✅ | Pixels above 1, or up to 1 a fraction of the image's width: `w=0.5` is half of it and `w=1` all of it, as on imgix. |
 | `h` | ✅ | As `w`, relative to the height. |
+| Sizes past 16384 | ✅ | As on the live CDN, a box with a side longer than 16384 pixels, counting `dpr` and the side that follows from the aspect ratio, is scaled down until that side is 16384, both sides by one factor: `w=200&h=20000` is a box of 163.84 by 16384, and `clip` fits the image in it at 164x123. `max_pixels` still refuses an output too large for it. |
 | `dpr` | ⚠️ | Any positive number, such as `1.5`, with the size rounded to whole pixels. imgix accepts up to 5; we cap at 3 (matches what every browser actually requests). |
 | `fit=clip` | ✅ | Maps to `Resize{fit: :contain}`. |
 | `fit=clamp` | ✅ | The `fit=clip` result, centred in the box and filled to it by repeating its edge pixels, as imgix does (`crop` and `bg` do not apply). Matches the live CDN pixel for pixel. |

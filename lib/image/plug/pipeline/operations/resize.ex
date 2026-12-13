@@ -111,6 +111,12 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
   that makes the cut side its length in the box, the other side is rounded,
   and any pixel that leaves over is cut off at the gravity's side.
 
+  With `:max_side`, a box with a side longer than that is scaled down, both
+  sides by one factor, until that side fits; a missing side counts at the
+  length the aspect ratio gives it. A `:contain` or `:scale_down` resize is
+  then worked out in that box before it is rounded, and the other fits in
+  the box rounded to whole pixels. imgix does this at 16384.
+
   A `:cover`, `:crop`, `:extract` or `:aspect_crop` resize places its
   crop by `:gravity`:
 
@@ -200,7 +206,8 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
           y_position: position(),
           rounding: :nearest | :down | :up,
           whole_pixels?: boolean(),
-          box_rounding: :nearest | :toward_source
+          box_rounding: :nearest | :toward_source,
+          max_side: nil | pos_integer()
         }
 
   defstruct width: nil,
@@ -239,7 +246,9 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
             whole_pixels?: false,
             # How the sides of that box become whole pixels: to the nearest,
             # or toward the image's own side.
-            box_rounding: :nearest
+            box_rounding: :nearest,
+            # The longest side the box may have; `nil` is no limit.
+            max_side: nil
 
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
 
