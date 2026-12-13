@@ -105,7 +105,9 @@ defmodule Image.Plug.IntegrationCase do
 
   defp on_exit_stop(pid) do
     ExUnit.Callbacks.on_exit(fn ->
-      if Process.alive?(pid), do: Process.exit(pid, :shutdown)
+      if Process.alive?(pid) do
+        Process.exit(pid, :shutdown)
+      end
     end)
   end
 end

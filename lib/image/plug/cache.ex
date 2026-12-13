@@ -317,7 +317,9 @@ defmodule Image.Plug.Cache do
     Base.url_encode64(digest, padding: false)
   end
 
-  defp quoted_etag(etag), do: ~s("#{etag}")
+  defp quoted_etag(etag) do
+    ~s("#{etag}")
+  end
 
   defp cache_control(meta) do
     case Map.get(meta, :cache_control) do

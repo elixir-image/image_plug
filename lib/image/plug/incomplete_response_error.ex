@@ -45,6 +45,11 @@ defmodule Image.Plug.IncompleteResponseError do
     }
   end
 
-  defp plug_status(:pipeline_failed), do: 500
-  defp plug_status(_tag), do: 408
+  defp plug_status(:pipeline_failed) do
+    500
+  end
+
+  defp plug_status(_tag) do
+    408
+  end
 end

@@ -21,7 +21,7 @@ Two operations in the IR consume face detections:
 The same IR field — `Resize.face_zoom`, a float in `[0.0, 1.0]` — is expressed differently in each provider's URL:
 
 | Provider | Token | Range | Notes |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | Cloudflare | `face-zoom=<float>` | `[0.0, 1.0]` | Pairs with `gravity=face`. Default `0.0` is dropped from the URL. |
 | Cloudinary | `z_<float>` | `[0.0, 1.0]` | Pairs with `g_face`. Added in this version of `image_plug`'s parser. |
 | imgix | — | — | imgix's URL grammar has no face-zoom equivalent. The IR field is silently dropped on URL projection. |
@@ -30,7 +30,7 @@ The same IR field — `Resize.face_zoom`, a float in `[0.0, 1.0]` — is express
 Gravity itself rides alongside:
 
 | Provider | Face gravity token |
-| --- | --- |
+|---|---|
 | Cloudflare | `gravity=face` |
 | Cloudinary | `g_face` |
 | imgix | `crop=faces` |

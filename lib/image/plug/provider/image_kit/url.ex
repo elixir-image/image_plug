@@ -107,7 +107,9 @@ defmodule Image.Plug.Provider.ImageKit.URL do
     end
   end
 
-  defp mount_segments(""), do: []
+  defp mount_segments("") do
+    []
+  end
 
   defp mount_segments(value) when is_binary(value) do
     value
@@ -116,7 +118,9 @@ defmodule Image.Plug.Provider.ImageKit.URL do
     |> String.split("/", trim: true)
   end
 
-  defp strip_prefix(path_info, [], _label), do: {:ok, path_info}
+  defp strip_prefix(path_info, [], _label) do
+    {:ok, path_info}
+  end
 
   defp strip_prefix(path_info, segments, _label) do
     if List.starts_with?(path_info, segments) do
@@ -155,7 +159,9 @@ defmodule Image.Plug.Provider.ImageKit.URL do
     |> Enum.join(":")
   end
 
-  defp extract_query_transforms(""), do: {:ok, ""}
+  defp extract_query_transforms("") do
+    {:ok, ""}
+  end
 
   defp extract_query_transforms(query_string) when is_binary(query_string) do
     query_string

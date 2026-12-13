@@ -11,6 +11,21 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   @portrait Path.expand("../../../fixtures/images/portrait.jpg", __DIR__)
   @landscape Path.expand("../../../fixtures/images/landscape.jpg", __DIR__)
 
+  @half_red "#ff000080"
+
+  @blended [[255, 0, 0, 128], [255, 170, 170, 192], [255, 255, 255, 255]]
+
+  @watermark Path.expand("../../../fixtures/images/watermark.png", __DIR__)
+
+  @blue [0, 0, 255]
+
+  @red [255, 0, 0]
+
+  @green [0, 255, 0]
+
+  # sample.jpg is 640x480 (307_200 pixels).
+  @limit [max_pixels: 400_000]
+
   setup do
     {:ok, image} = Image.open(@fixture)
     %{image: image}
@@ -352,8 +367,6 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   describe "Background with a translucent colour" do
-    @half_red "#ff000080"
-
     # Clear, half transparent white and opaque white, 10 pixels wide each.
     defp steps do
       [0, 128, 255]
@@ -380,8 +393,6 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
         end
       end
     end
-
-    @blended [[255, 0, 0, 128], [255, 170, 170, 192], [255, 255, 255, 255]]
 
     test "leaves the image as translucent as the colour" do
       for jpeg <- [:blend, :opaque, :drop_opacity], format <- [:png, :webp] do
@@ -1547,8 +1558,6 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   describe "Draw" do
-    @watermark Path.expand("../../../fixtures/images/watermark.png", __DIR__)
-
     defp watermark_resolver do
       fn _source ->
         Image.open(@watermark)
@@ -1615,10 +1624,6 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   describe "Draw layer fields" do
-    @blue [0, 0, 255]
-    @red [255, 0, 0]
-    @green [0, 255, 0]
-
     # A 100×80 opaque blue base and the layer drawn onto it.
     defp draw(overlay, fields, base \\ Image.new!(100, 80, color: [0, 0, 255])) do
       layer =
@@ -2322,8 +2327,13 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       end
     end
 
-    defp nearest(nil), do: nil
-    defp nearest(fraction), do: {:relative, fraction, :nearest}
+    defp nearest(nil) do
+      nil
+    end
+
+    defp nearest(fraction) do
+      {:relative, fraction, :nearest}
+    end
 
     test "a ratio takes the missing side from a relative one" do
       image = Image.new!(260, 53)
@@ -2783,9 +2793,6 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
   end
 
   describe ":max_pixels" do
-    # sample.jpg is 640x480 (307_200 pixels).
-    @limit [max_pixels: 400_000]
-
     defp run(operation, options \\ @limit) do
       image = Image.open!(@fixture)
 

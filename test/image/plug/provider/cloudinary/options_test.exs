@@ -390,8 +390,13 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
 
-    defp error_tag({:error, %Error{tag: tag}}), do: {:error, tag}
-    defp error_tag(other), do: other
+    defp error_tag({:error, %Error{tag: tag}}) do
+      {:error, tag}
+    end
+
+    defp error_tag(other) do
+      other
+    end
   end
 
   describe "format" do

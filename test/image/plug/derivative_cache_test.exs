@@ -6,6 +6,11 @@ defmodule Image.Plug.DerivativeCacheTest do
 
   @fixtures Path.expand("../../fixtures/images", __DIR__)
 
+  @path "/cdn-cgi/image/width=100,format=webp/sample.jpg"
+
+  # A rendering version no running system has: the libraries before an upgrade.
+  @before_upgrade "image_plug=0.0.0;image=0.0.0;vix=0.0.0;image_vision=none;libvips=0.0.0"
+
   @moduletag :tmp_dir
 
   # Serves `:path` sources from the root, and answers every `:url`
@@ -128,11 +133,6 @@ defmodule Image.Plug.DerivativeCacheTest do
         Process.sleep(10) && await_entries(cache_dir, count, attempts - 1)
     end
   end
-
-  @path "/cdn-cgi/image/width=100,format=webp/sample.jpg"
-
-  # A rendering version no running system has: the libraries before an upgrade.
-  @before_upgrade "image_plug=0.0.0;image=0.0.0;vix=0.0.0;image_vision=none;libvips=0.0.0"
 
   test "renders a miss, stores it, and answers the repeat from the cache", context do
     miss = call(@path, context)

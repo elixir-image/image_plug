@@ -109,28 +109,95 @@ defmodule Image.Plug.Error do
 
   """
   @spec status(t() | tag()) :: 100..599
-  def status(%__MODULE__{tag: tag}), do: status(tag)
+  def status(%__MODULE__{tag: tag}) do
+    status(tag)
+  end
 
-  def status(:unknown_option), do: 400
-  def status(:invalid_option), do: 400
-  def status(:malformed_url), do: 400
-  def status(:variant_not_found), do: 404
-  def status(:variant_already_exists), do: 409
-  def status(:source_not_found), do: 404
-  def status(:source_not_allowed), do: 403
-  def status(:source_fetch_error), do: 502
-  def status(:source_too_large), do: 413
-  def status(:unsupported_source_format), do: 415
-  def status(:unsupported_output_format), do: 415
-  def status(:unsupported_option), do: 400
-  def status(:output_too_large), do: 413
-  def status(:request_timeout), do: 504
-  def status(:overloaded), do: 503
-  def status(:pipeline_failed), do: 500
-  def status(:signature_required), do: 401
-  def status(:invalid_signature), do: 401
-  def status(:signature_expired), do: 401
-  def status(:not_implemented), do: 501
-  def status(:internal), do: 500
-  def status(_other), do: 500
+  def status(:unknown_option) do
+    400
+  end
+
+  def status(:invalid_option) do
+    400
+  end
+
+  def status(:malformed_url) do
+    400
+  end
+
+  def status(:variant_not_found) do
+    404
+  end
+
+  def status(:variant_already_exists) do
+    409
+  end
+
+  def status(:source_not_found) do
+    404
+  end
+
+  def status(:source_not_allowed) do
+    403
+  end
+
+  def status(:source_fetch_error) do
+    502
+  end
+
+  def status(:source_too_large) do
+    413
+  end
+
+  def status(:unsupported_source_format) do
+    415
+  end
+
+  def status(:unsupported_output_format) do
+    415
+  end
+
+  def status(:unsupported_option) do
+    400
+  end
+
+  def status(:output_too_large) do
+    413
+  end
+
+  def status(:request_timeout) do
+    504
+  end
+
+  def status(:overloaded) do
+    503
+  end
+
+  def status(:pipeline_failed) do
+    500
+  end
+
+  def status(:signature_required) do
+    401
+  end
+
+  def status(:invalid_signature) do
+    401
+  end
+
+  def status(:signature_expired) do
+    401
+  end
+
+  def status(:not_implemented) do
+    501
+  end
+
+  def status(:internal) do
+    500
+  end
+
+  def status(_other) do
+    500
+  end
 end

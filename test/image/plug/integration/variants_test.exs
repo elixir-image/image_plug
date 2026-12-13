@@ -68,7 +68,10 @@ defmodule Image.Plug.Integration.VariantsTest do
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server_pid)
 
     on_exit(fn ->
-      if Process.alive?(server_pid), do: Process.exit(server_pid, :shutdown)
+      if Process.alive?(server_pid) do
+        Process.exit(server_pid, :shutdown)
+      end
+
       File.rm_rf!(root)
     end)
 

@@ -11,7 +11,9 @@ defmodule Image.Plug.DerivativeCache.FileTest do
 
   @moduletag :tmp_dir
 
-  defp key(n), do: "key#{n}-#{String.duplicate("a", 20)}"
+  defp key(n) do
+    "key#{n}-#{String.duplicate("a", 20)}"
+  end
 
   # Ages an entry's `.meta` file, which is what eviction orders by.
   defp age(dir, key, seconds_ago) do

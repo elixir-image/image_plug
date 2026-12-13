@@ -30,7 +30,9 @@ defmodule Image.Plug.VariantStore.ETS.Server do
 
   @doc false
   @spec default_table() :: atom()
-  def default_table, do: @default_table
+  def default_table do
+    @default_table
+  end
 
   @doc false
   def start_link(options) do
@@ -101,7 +103,9 @@ defmodule Image.Plug.VariantStore.ETS.Server do
 
   # ---------- persistence helpers ----------
 
-  defp normalise_persistence(nil, _table), do: nil
+  defp normalise_persistence(nil, _table) do
+    nil
+  end
 
   defp normalise_persistence({module, opts}, table) when is_atom(module) and is_list(opts) do
     {module, Keyword.put_new(opts, :table, table)}
@@ -111,7 +115,9 @@ defmodule Image.Plug.VariantStore.ETS.Server do
     {module, [table: table]}
   end
 
-  defp hydrate_from_persistence(_table, nil), do: :ok
+  defp hydrate_from_persistence(_table, nil) do
+    :ok
+  end
 
   defp hydrate_from_persistence(table, {module, opts}) do
     case module.load(opts) do
@@ -130,7 +136,9 @@ defmodule Image.Plug.VariantStore.ETS.Server do
     end
   end
 
-  defp persist(%{persistence: nil}, _action, _name, _variant), do: :ok
+  defp persist(%{persistence: nil}, _action, _name, _variant) do
+    :ok
+  end
 
   defp persist(%{persistence: {module, opts}}, action, name, variant) do
     case module.write(action, name, variant, opts) do

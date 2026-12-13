@@ -264,7 +264,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
     |> finalise()
   end
 
-  defp finalise({:error, _} = error), do: error
+  defp finalise({:error, _} = error) do
+    error
+  end
 
   defp finalise({:ok, acc}) do
     pipeline =
@@ -299,7 +301,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
     %{acc | resize: %{resize | face_fallback: fallback}}
   end
 
-  defp apply_focal_point(acc), do: acc
+  defp apply_focal_point(acc) do
+    acc
+  end
 
   # Order matches the Cloudflare provider's canonical order (which
   # in turn mirrors Sharp); the normaliser will re-sort as needed.
@@ -363,11 +367,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
     Enum.find(appended, fn operation -> operation.__struct__ == module end)
   end
 
-  defp ensure_resize(nil), do: %Operations.Resize{}
-  defp ensure_resize(%Operations.Resize{} = resize), do: resize
+  defp ensure_resize(nil) do
+    %Operations.Resize{}
+  end
 
-  defp ensure_adjust(nil), do: %Operations.Adjust{method: :display_p3}
-  defp ensure_adjust(%Operations.Adjust{} = adjust), do: adjust
+  defp ensure_resize(%Operations.Resize{} = resize) do
+    resize
+  end
+
+  defp ensure_adjust(nil) do
+    %Operations.Adjust{method: :display_p3}
+  end
+
+  defp ensure_adjust(%Operations.Adjust{} = adjust) do
+    adjust
+  end
 
   # Degrees as an integer or a decimal, either sign.
   defp parse_degrees(key, value) when is_binary(value) do
@@ -556,12 +570,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # can vary the error message.
   defp parse_int_in_range_value(value, range) when is_binary(value) do
     case Number.parse_integer(value) do
-      {n, ""} -> if n in range, do: {:ok, n}, else: :error
-      _ -> :error
+      {n, ""} ->
+        if n in range do
+          {:ok, n}
+        else
+          :error
+        end
+
+      _ ->
+        :error
     end
   end
 
-  defp parse_int_in_range_value(_value, _range), do: :error
+  defp parse_int_in_range_value(_value, _range) do
+    :error
+  end
 
   defp rgb_and_alpha(key, color) do
     case Color.new(color) do
@@ -588,7 +611,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  defp parse_hex_rgb(_), do: :error
+  defp parse_hex_rgb(_) do
+    :error
+  end
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
     case Number.parse_integer(value) do
@@ -798,10 +823,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
     end
   end
 
-  defp apply_entry("bri", value, acc, _strict?), do: adjust(:brightness, value, acc, "bri")
-  defp apply_entry("con", value, acc, _strict?), do: adjust(:contrast, value, acc, "con")
-  defp apply_entry("sat", value, acc, _strict?), do: adjust(:saturation, value, acc, "sat")
-  defp apply_entry("gam", value, acc, _strict?), do: adjust(:gamma, value, acc, "gam")
+  defp apply_entry("bri", value, acc, _strict?) do
+    adjust(:brightness, value, acc, "bri")
+  end
+
+  defp apply_entry("con", value, acc, _strict?) do
+    adjust(:contrast, value, acc, "con")
+  end
+
+  defp apply_entry("sat", value, acc, _strict?) do
+    adjust(:saturation, value, acc, "sat")
+  end
+
+  defp apply_entry("gam", value, acc, _strict?) do
+    adjust(:gamma, value, acc, "gam")
+  end
 
   # Geometry ---------------------------------------------------------
 
@@ -839,7 +875,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
     {:ok, %{acc | appended: replace_or_append(acc.appended, operation), trim_by_color?: true}}
   end
 
-  defp apply_entry("trim", value, _acc, _strict?), do: {:error, invalid("trim", value)}
+  defp apply_entry("trim", value, _acc, _strict?) do
+    {:error, invalid("trim", value)}
+  end
 
   # `trimcolor` is the colour `trim=color` trims (the parameters are
   # applied in sorted order, so `trim` has been seen); imgix ignores it
@@ -1014,10 +1052,13 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   # ---------- helpers used by per-key clauses ----------
 
-  defp apply_auto_part("format", acc), do: {:ok, %{acc | output: %{acc.output | type: :auto}}}
+  defp apply_auto_part("format", acc) do
+    {:ok, %{acc | output: %{acc.output | type: :auto}}}
+  end
 
-  defp apply_auto_part("compress", acc),
-    do: {:ok, %{acc | output: %{acc.output | compression: :fast}}}
+  defp apply_auto_part("compress", acc) do
+    {:ok, %{acc | output: %{acc.output | compression: :fast}}}
+  end
 
   # `auto=enhance` adds an Enhance operation (luminance equalisation +
   # mild saturation + sharpen). Approximation; imgix's hosted

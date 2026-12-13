@@ -382,7 +382,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Rotate / Flip ----------
 
-  defp apply_operation(%Operations.Rotate{angle: 0}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Rotate{angle: 0}, image, _options) do
+    {:ok, image}
+  end
 
   defp apply_operation(%Operations.Rotate{angle: angle, zoom: true}, image, _options) do
     with {:ok, rotated} <- rotate(image, angle, :keep_bands) do
@@ -537,7 +539,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp apply_operation(%Operations.Sharpen{}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Sharpen{}, image, _options) do
+    {:ok, image}
+  end
 
   defp apply_operation(%Operations.Blur{sigma: sigma} = blur, image, _options) when sigma > 0 do
     case blur_in_light(blur, image) do
@@ -546,7 +550,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp apply_operation(%Operations.Blur{}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Blur{}, image, _options) do
+    {:ok, image}
+  end
 
   # ---------- Background ----------
 
@@ -670,7 +676,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Opacity ----------
 
-  defp apply_operation(%Operations.Opacity{factor: 1.0}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Opacity{factor: 1.0}, image, _options) do
+    {:ok, image}
+  end
 
   defp apply_operation(%Operations.Opacity{factor: factor}, image, _options) do
     case Image.multiply_alpha(image, factor) do
@@ -711,7 +719,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # ---------- Posterize ----------
 
-  defp apply_operation(%Operations.Posterize{levels: 256}, image, _options), do: {:ok, image}
+  defp apply_operation(%Operations.Posterize{levels: 256}, image, _options) do
+    {:ok, image}
+  end
 
   defp apply_operation(%Operations.Posterize{levels: levels}, image, _options) do
     case Image.posterize(image, levels) do
@@ -959,10 +969,17 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {:error, operation_error("adjust", reason)}
   end
 
-  defp apply_then({:ok, image}, fun), do: fun.(image)
-  defp apply_then({:error, _} = error, _fun), do: error
+  defp apply_then({:ok, image}, fun) do
+    fun.(image)
+  end
 
-  defp apply_brightness(image, multiplier) when multiplier == 1.0, do: {:ok, image}
+  defp apply_then({:error, _} = error, _fun) do
+    error
+  end
+
+  defp apply_brightness(image, multiplier) when multiplier == 1.0 do
+    {:ok, image}
+  end
 
   defp apply_brightness(image, multiplier) do
     case Image.brightness(image, multiplier) do
@@ -971,7 +988,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp apply_contrast(image, multiplier) when multiplier == 1.0, do: {:ok, image}
+  defp apply_contrast(image, multiplier) when multiplier == 1.0 do
+    {:ok, image}
+  end
 
   defp apply_contrast(image, multiplier) do
     case Image.contrast(image, multiplier) do
@@ -980,7 +999,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp apply_saturation(image, multiplier) when multiplier == 1.0, do: {:ok, image}
+  defp apply_saturation(image, multiplier) when multiplier == 1.0 do
+    {:ok, image}
+  end
 
   defp apply_saturation(image, multiplier) do
     case Image.saturation(image, multiplier) do
@@ -989,7 +1010,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp apply_gamma(image, multiplier) when multiplier == 1.0, do: {:ok, image}
+  defp apply_gamma(image, multiplier) when multiplier == 1.0 do
+    {:ok, image}
+  end
 
   defp apply_gamma(image, multiplier) do
     case Image.gamma(image, multiplier) do
@@ -2042,7 +2065,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp maybe_face_aware_precrop(image, resize), do: {image, resize}
+  defp maybe_face_aware_precrop(image, resize) do
+    {image, resize}
+  end
 
   defp pixel_focal(x, y, image) do
     {:focal, min(x / Image.width(image), 1.0), min(y / Image.height(image), 1.0)}
@@ -2092,16 +2117,29 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # Whether the width is the side that limits the scale.
-  defp width_binds?(_width, nil, _source_width, _source_height), do: true
-  defp width_binds?(nil, _height, _source_width, _source_height), do: false
+  defp width_binds?(_width, nil, _source_width, _source_height) do
+    true
+  end
+
+  defp width_binds?(nil, _height, _source_width, _source_height) do
+    false
+  end
 
   defp width_binds?(width, height, source_width, source_height) do
     width * source_height <= height * source_width
   end
 
-  defp scaled_side(nil, _source, _dpr), do: nil
-  defp scaled_side(:auto, source, dpr), do: whole_side(source * dpr)
-  defp scaled_side(side, _source, dpr) when is_number(side), do: whole_side(side * dpr)
+  defp scaled_side(nil, _source, _dpr) do
+    nil
+  end
+
+  defp scaled_side(:auto, source, dpr) do
+    whole_side(source * dpr)
+  end
+
+  defp scaled_side(side, _source, dpr) when is_number(side) do
+    whole_side(side * dpr)
+  end
 
   defp whole_side(side) do
     max(round(side), 1)
@@ -2227,8 +2265,13 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # libvips' own crop serves the gravities it finds by saliency, and the face
   # crop when there is no face to find.
-  defp gravity_to_crop(gravity) when gravity in [:auto, :face], do: :attention
-  defp gravity_to_crop(_other), do: :center
+  defp gravity_to_crop(gravity) when gravity in [:auto, :face] do
+    :attention
+  end
+
+  defp gravity_to_crop(_other) do
+    :center
+  end
 
   # Cuts the target out of a covering image, for the gravities placed here.
   # For the others libvips has already cropped it.
@@ -2246,7 +2289,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp maybe_compass_crop(image, _resize, _target_w, _target_h), do: {:ok, image}
+  defp maybe_compass_crop(image, _resize, _target_w, _target_h) do
+    {:ok, image}
+  end
 
   defp extract(image, %Operations.Resize{gravity: {:crop_offset, x, y}}, box_width, box_height) do
     extract_span(image, {:start, x}, {:start, y}, box_width, box_height)
@@ -2401,14 +2446,37 @@ defmodule Image.Plug.Pipeline.Interpreter do
     focal_offset(gravity, width, height, target_width, target_height)
   end
 
-  defp focal_offset(:north, w, _h, tw, _th), do: {center_x(w, tw), 0}
-  defp focal_offset(:south, w, h, tw, th), do: {center_x(w, tw), max(h - th, 0)}
-  defp focal_offset(:east, w, h, tw, th), do: {max(w - tw, 0), center_y(h, th)}
-  defp focal_offset(:west, _w, h, _tw, th), do: {0, center_y(h, th)}
-  defp focal_offset(:north_east, w, _h, tw, _th), do: {max(w - tw, 0), 0}
-  defp focal_offset(:north_west, _w, _h, _tw, _th), do: {0, 0}
-  defp focal_offset(:south_east, w, h, tw, th), do: {max(w - tw, 0), max(h - th, 0)}
-  defp focal_offset(:south_west, _w, h, _tw, th), do: {0, max(h - th, 0)}
+  defp focal_offset(:north, w, _h, tw, _th) do
+    {center_x(w, tw), 0}
+  end
+
+  defp focal_offset(:south, w, h, tw, th) do
+    {center_x(w, tw), max(h - th, 0)}
+  end
+
+  defp focal_offset(:east, w, h, tw, th) do
+    {max(w - tw, 0), center_y(h, th)}
+  end
+
+  defp focal_offset(:west, _w, h, _tw, th) do
+    {0, center_y(h, th)}
+  end
+
+  defp focal_offset(:north_east, w, _h, tw, _th) do
+    {max(w - tw, 0), 0}
+  end
+
+  defp focal_offset(:north_west, _w, _h, _tw, _th) do
+    {0, 0}
+  end
+
+  defp focal_offset(:south_east, w, h, tw, th) do
+    {max(w - tw, 0), max(h - th, 0)}
+  end
+
+  defp focal_offset(:south_west, _w, h, _tw, th) do
+    {0, max(h - th, 0)}
+  end
 
   defp focal_offset({:xy, fx, fy}, w, h, tw, th) do
     x = round((w - tw) * fx) |> clamp_offset(w - tw)
@@ -2430,15 +2498,31 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {clamp_offset(round(x - tw / 2), w - tw), clamp_offset(round(y - th / 2), h - th)}
   end
 
-  defp focal_offset(_other, w, h, tw, th), do: {center_x(w, tw), center_y(h, th)}
+  defp focal_offset(_other, w, h, tw, th) do
+    {center_x(w, tw), center_y(h, th)}
+  end
 
   # Half a pixel rounds up (measured on ImageKit, Cloudflare and Cloudinary's
   # `c_crop`, 2026-12-12).
-  defp center_x(w, tw), do: max(div(w - tw + 1, 2), 0)
-  defp center_y(h, th), do: max(div(h - th + 1, 2), 0)
-  defp clamp_offset(value, _max) when value < 0, do: 0
-  defp clamp_offset(value, max) when value > max, do: max(max, 0)
-  defp clamp_offset(value, _max), do: value
+  defp center_x(w, tw) do
+    max(div(w - tw + 1, 2), 0)
+  end
+
+  defp center_y(h, th) do
+    max(div(h - th + 1, 2), 0)
+  end
+
+  defp clamp_offset(value, _max) when value < 0 do
+    0
+  end
+
+  defp clamp_offset(value, max) when value > max do
+    max(max, 0)
+  end
+
+  defp clamp_offset(value, _max) do
+    value
+  end
 
   defp maybe_pad(%Operations.Resize{fit: fit} = resize, image, width, height)
        when fit in @pad_fits do
@@ -2470,7 +2554,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp maybe_pad(_resize, image, _width, _height), do: {:ok, image}
+  defp maybe_pad(_resize, image, _width, _height) do
+    {:ok, image}
+  end
 
   # Where a side of the image starts in its box. An image that is moved out of
   # the box is no further away than its edge, so the canvas stays small.
@@ -2732,7 +2818,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     rotated_dimensions(Image.width(image), Image.height(image), angle)
   end
 
-  defp projected_dimensions(_op, _image), do: :unchanged
+  defp projected_dimensions(_op, _image) do
+    :unchanged
+  end
 
   # A face-aware pre-crop changes the source aspect ratio before a
   # `:contain` or `:scale_down` thumbnail, so bound those by the
@@ -2948,7 +3036,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     {ceil(width * cosine + height * sine - 1.0e-9), ceil(width * sine + height * cosine - 1.0e-9)}
   end
 
-  defp check_projected(:unchanged, _max_pixels, _op), do: :ok
+  defp check_projected(:unchanged, _max_pixels, _op) do
+    :ok
+  end
 
   defp check_projected({width, height}, _max_pixels, operation)
        when width > @unbounded or height > @unbounded do
@@ -2965,7 +3055,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
      )}
   end
 
-  defp check_projected(_dimensions, nil, _op), do: :ok
+  defp check_projected(_dimensions, nil, _op) do
+    :ok
+  end
 
   defp check_projected({width, height}, max_pixels, operation) do
     if width * height > max_pixels do
@@ -2975,7 +3067,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     end
   end
 
-  defp check_growth(_input, _output, nil, _op), do: :ok
+  defp check_growth(_input, _output, nil, _op) do
+    :ok
+  end
 
   defp check_growth(input, output, max_pixels, operation) do
     width = Image.width(output)
@@ -3002,7 +3096,9 @@ defmodule Image.Plug.Pipeline.Interpreter do
     )
   end
 
-  defp operation_name(%Operations.Draw.Layer{}), do: "Draw"
+  defp operation_name(%Operations.Draw.Layer{}) do
+    "Draw"
+  end
 
   defp operation_name(operation) do
     operation.__struct__
@@ -3012,6 +3108,11 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # Image operations return `{:error, %Image.Error{message: binary}}`
   # on failure.
-  defp format_reason(%{message: message}) when is_binary(message), do: message
-  defp format_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp format_reason(%{message: message}) when is_binary(message) do
+    message
+  end
+
+  defp format_reason(reason) when is_atom(reason) do
+    Atom.to_string(reason)
+  end
 end

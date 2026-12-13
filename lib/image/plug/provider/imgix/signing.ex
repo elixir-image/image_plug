@@ -124,8 +124,13 @@ defmodule Image.Plug.Provider.Imgix.Signing do
     end
   end
 
-  defp encode_expiry(nil), do: nil
-  defp encode_expiry(value) when is_integer(value), do: "#{@expiry_param}=#{value}"
+  defp encode_expiry(nil) do
+    nil
+  end
+
+  defp encode_expiry(value) when is_integer(value) do
+    "#{@expiry_param}=#{value}"
+  end
 
   defp encode_expiry(%DateTime{} = dt) do
     "#{@expiry_param}=#{DateTime.to_unix(dt)}"
@@ -160,8 +165,13 @@ defmodule Image.Plug.Provider.Imgix.Signing do
     end
   end
 
-  defp rebuild(path, []), do: path
-  defp rebuild(path, params), do: "#{path}?#{Enum.join(params, "&")}"
+  defp rebuild(path, []) do
+    path
+  end
+
+  defp rebuild(path, params) do
+    "#{path}?#{Enum.join(params, "&")}"
+  end
 
   # An MD5 digest can be carried on without the token, which would allow
   # parameters to be added to a signed URL. What is added then follows the

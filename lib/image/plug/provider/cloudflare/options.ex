@@ -121,6 +121,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   @border_sides ["top", "right", "bottom", "left"]
   @border_keys ["color", "width" | @border_sides]
 
+  # The first sub-entry of a `draw` layer, `url(<absolute-url>)`.
+  @draw_url_re ~r/^url\((?<url>[^)]+)\)$/
+
   @doc """
   Parses an options string into a `Image.Plug.Pipeline`.
 
@@ -175,7 +178,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     %Operations.Format{type: default_format, progressive: {:above_pixels, 22_499}}
   end
 
-  defp split_entries(""), do: []
+  defp split_entries("") do
+    []
+  end
 
   defp split_entries(options_string) do
     @entry_regex
@@ -231,7 +236,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     |> finalise()
   end
 
-  defp finalise({:error, _} = error), do: error
+  defp finalise({:error, _} = error) do
+    error
+  end
 
   defp finalise({:ok, acc}) do
     pipeline =
@@ -264,10 +271,17 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp maybe_put_on_error(pipeline, nil), do: pipeline
-  defp maybe_put_on_error(pipeline, on_error), do: %{pipeline | on_error: on_error}
+  defp maybe_put_on_error(pipeline, nil) do
+    pipeline
+  end
 
-  defp canonical_key(key), do: Map.get(@aliases, key, key)
+  defp maybe_put_on_error(pipeline, on_error) do
+    %{pipeline | on_error: on_error}
+  end
+
+  defp canonical_key(key) do
+    Map.get(@aliases, key, key)
+  end
 
   # Order matches Cloudflare's documented processing order:
   # rotate -> trim -> flip -> resize -> background -> border -> adjust
@@ -375,7 +389,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     {:ok, %{acc | output: %{acc.output | anim?: false}}}
   end
 
-  defp apply_entry("anim", value, _acc, _strict?), do: {:error, invalid("anim", value)}
+  defp apply_entry("anim", value, _acc, _strict?) do
+    {:error, invalid("anim", value)}
+  end
 
   defp apply_entry("compression", "fast", acc, _strict?) do
     {:ok, %{acc | output: %{acc.output | compression: :fast}}}
@@ -395,7 +411,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     {:ok, %{acc | on_error: :fallback_to_source}}
   end
 
-  defp apply_entry("onerror", value, _acc, _strict?), do: {:error, invalid("onerror", value)}
+  defp apply_entry("onerror", value, _acc, _strict?) do
+    {:error, invalid("onerror", value)}
+  end
 
   # Effects family ---------------------------------------------------
 
@@ -406,8 +424,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp apply_entry("background", value, _acc, _strict?),
-    do: {:error, invalid("background", value)}
+  defp apply_entry("background", value, _acc, _strict?) do
+    {:error, invalid("background", value)}
+  end
 
   defp apply_entry("blur", value, acc, _strict?) do
     with {:ok, float} <- parse_effect("blur", value, 0.0) do
@@ -494,7 +513,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
   end
 
-  defp apply_entry("segment", value, _acc, _strict?), do: {:error, invalid("segment", value)}
+  defp apply_entry("segment", value, _acc, _strict?) do
+    {:error, invalid("segment", value)}
+  end
 
   defp apply_entry("draw", value, acc, _strict?) when is_binary(value) do
     with {:ok, layer} <- parse_draw_layer(value) do
@@ -502,7 +523,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp apply_entry("draw", value, _acc, _strict?), do: {:error, invalid("draw", value)}
+  defp apply_entry("draw", value, _acc, _strict?) do
+    {:error, invalid("draw", value)}
+  end
 
   # Unknown keys -----------------------------------------------------
 
@@ -561,7 +584,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp parse_pos_integer(key, value), do: {:error, invalid(key, value)}
+  defp parse_pos_integer(key, value) do
+    {:error, invalid(key, value)}
+  end
 
   defp parse_non_neg_integer(key, value) when is_binary(value) do
     case Number.parse_integer(value) do
@@ -570,7 +595,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp parse_non_neg_integer(key, value), do: {:error, invalid(key, value)}
+  defp parse_non_neg_integer(key, value) do
+    {:error, invalid(key, value)}
+  end
 
   defp parse_non_neg_float(key, value) when is_binary(value) do
     number = plain_number(value)
@@ -581,7 +608,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp parse_non_neg_float(key, value), do: {:error, invalid(key, value)}
+  defp parse_non_neg_float(key, value) do
+    {:error, invalid(key, value)}
+  end
 
   # Cloudflare takes spaces around a number, and one that starts or ends
   # with its decimal point.
@@ -597,7 +626,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     %Operations.Resize{fit: :scale_down, rounding: :down}
   end
 
-  defp ensure_resize(%Operations.Resize{} = resize), do: resize
+  defp ensure_resize(%Operations.Resize{} = resize) do
+    resize
+  end
 
   defp put_strength(acc, field, value, key) do
     with {:ok, strength} <- parse_strength(field, key, value) do
@@ -714,7 +745,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
 
   # `trim=border` triggers auto-detect; otherwise expect
   # `trim=top;right;bottom;left`.
-  defp parse_trim("border"), do: {:ok, %Operations.Trim{mode: :border}}
+  defp parse_trim("border") do
+    {:ok, %Operations.Trim{mode: :border}}
+  end
 
   defp parse_trim(value) when is_binary(value) do
     case String.split(value, ";") do
@@ -723,7 +756,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp parse_trim(value), do: {:error, invalid("trim", value)}
+  defp parse_trim(value) do
+    {:error, invalid("trim", value)}
+  end
 
   # A bad side reports the whole `trim` value.
   defp explicit_trim(t, r, b, l, value) do
@@ -829,8 +864,6 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
   # The first sub-entry must be `url(<absolute-url>)`. Remaining
   # sub-entries are `key=value` pairs separated by `;`.
 
-  @draw_url_re ~r/^url\((?<url>[^)]+)\)$/
-
   defp parse_draw_layer(value) do
     parts = String.split(value, ";", trim: true)
 
@@ -848,7 +881,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     end
   end
 
-  defp take_draw_url([]), do: {:error, invalid("draw", "empty")}
+  defp take_draw_url([]) do
+    {:error, invalid("draw", "empty")}
+  end
 
   defp parse_draw_fields(parts) do
     Enum.reduce_while(parts, {:ok, %{}}, fn entry, {:ok, acc} ->
@@ -980,7 +1015,9 @@ defmodule Image.Plug.Provider.Cloudflare.Options do
     {:error, invalid("draw", "left and right may not both be set")}
   end
 
-  defp validate_position(_top, _bottom, _left, _right), do: :ok
+  defp validate_position(_top, _bottom, _left, _right) do
+    :ok
+  end
 
   defp append_draw_layer(appended, %Operations.Draw.Layer{} = layer) do
     case Enum.find_index(appended, fn operation -> operation.__struct__ == Operations.Draw end) do

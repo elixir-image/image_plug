@@ -148,7 +148,11 @@ defmodule Image.Plug.Integration.CloudinaryTest do
 
       {:ok, {_ip, port}} = ThousandIsland.listener_info(server_pid)
 
-      on_exit(fn -> if Process.alive?(server_pid), do: Process.exit(server_pid, :shutdown) end)
+      on_exit(fn ->
+        if Process.alive?(server_pid) do
+          Process.exit(server_pid, :shutdown)
+        end
+      end)
 
       %{signed_base_url: "http://127.0.0.1:#{port}"}
     end

@@ -540,7 +540,9 @@ defmodule Image.Plug.Renderer do
     end
   end
 
-  defp wait_for_slot(:granted, _task), do: :ok
+  defp wait_for_slot(:granted, _task) do
+    :ok
+  end
 
   defp wait_for_slot(:queued, %{caller: caller, caller_monitor: caller_monitor, tag: tag}) do
     send(caller, {tag, :queued})
@@ -636,8 +638,13 @@ defmodule Image.Plug.Renderer do
     end
   end
 
-  defp keep(_chunk, kept, %{on_complete: nil}), do: kept
-  defp keep(chunk, kept, _task), do: [chunk | kept]
+  defp keep(_chunk, kept, %{on_complete: nil}) do
+    kept
+  end
+
+  defp keep(chunk, kept, _task) do
+    [chunk | kept]
+  end
 
   defp complete(%{on_complete: nil}, _body, _content_type, _headers) do
     :ok
@@ -659,8 +666,12 @@ defmodule Image.Plug.Renderer do
   end
 
   @doc false
-  def task_supervisor(name), do: Module.concat(name, Tasks)
+  def task_supervisor(name) do
+    Module.concat(name, Tasks)
+  end
 
   @doc false
-  def limiter(name), do: Module.concat(name, Limiter)
+  def limiter(name) do
+    Module.concat(name, Limiter)
+  end
 end

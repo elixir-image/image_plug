@@ -348,7 +348,9 @@ defmodule Image.Plug do
   end
 
   # Passthrough: the provider did not recognise the URL as its own.
-  defp dispatch_parsed(_conn, :skip, _options), do: :skip
+  defp dispatch_parsed(_conn, :skip, _options) do
+    :skip
+  end
 
   defp dispatch_parsed(conn, {:info, kind, source} = parsed, options) do
     with :ok <- verify_signature(conn, parsed, options) |> wrap_unit() do
@@ -633,13 +635,29 @@ defmodule Image.Plug do
   # Lifts `{:ok, ...}` and `{:error, %Error{}}` into the
   # `{:error, error, nil}` shape used by `respond_error/4` for
   # errors that occur before the source is loaded.
-  defp wrap({:ok, _} = ok), do: ok
-  defp wrap({:ok, _, _} = ok), do: ok
-  defp wrap({:ok, _, _, _} = ok), do: ok
-  defp wrap({:error, %Error{} = error}), do: {:error, error, nil}
+  defp wrap({:ok, _} = ok) do
+    ok
+  end
 
-  defp wrap_unit(:ok), do: :ok
-  defp wrap_unit({:error, %Error{} = error}), do: {:error, error, nil}
+  defp wrap({:ok, _, _} = ok) do
+    ok
+  end
+
+  defp wrap({:ok, _, _, _} = ok) do
+    ok
+  end
+
+  defp wrap({:error, %Error{} = error}) do
+    {:error, error, nil}
+  end
+
+  defp wrap_unit(:ok) do
+    :ok
+  end
+
+  defp wrap_unit({:error, %Error{} = error}) do
+    {:error, error, nil}
+  end
 
   # Verifies the request signature when the plug is configured with
   # `:signing`. Returns `:ok` when no signing config is present (the
@@ -647,7 +665,9 @@ defmodule Image.Plug do
   # are not required and none was supplied. A variant stored with
   # `never_require_signed_urls?: true` needs no signature, though one
   # that is supplied is still checked.
-  defp verify_signature(_conn, _parsed, %{signing: nil}), do: :ok
+  defp verify_signature(_conn, _parsed, %{signing: nil}) do
+    :ok
+  end
 
   defp verify_signature(
          %Plug.Conn{} = conn,
@@ -672,10 +692,13 @@ defmodule Image.Plug do
     false
   end
 
-  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: ""}), do: path
+  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: ""}) do
+    path
+  end
 
-  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: q}),
-    do: "#{path}?#{q}"
+  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: q}) do
+    "#{path}?#{q}"
+  end
 
   defp run_encode(conn, normalised, image, meta, options, cache) do
     with {:ok, layers} <- load_layers(conn, layer_sources(normalised), options) do
@@ -748,12 +771,17 @@ defmodule Image.Plug do
     Pipeline.Encoder.output_type(output.type, accept, Map.get(meta, :content_type))
   end
 
-  defp normalise_encode({:ok, body, content_type}), do: {:ok, body, content_type, []}
+  defp normalise_encode({:ok, body, content_type}) do
+    {:ok, body, content_type, []}
+  end
 
-  defp normalise_encode({:ok, body, content_type, headers}),
-    do: {:ok, body, content_type, headers}
+  defp normalise_encode({:ok, body, content_type, headers}) do
+    {:ok, body, content_type, headers}
+  end
 
-  defp normalise_encode({:error, _} = error), do: error
+  defp normalise_encode({:error, _} = error) do
+    error
+  end
 
   defp accept_header(conn) do
     case Plug.Conn.get_req_header(conn, "accept") do
@@ -830,7 +858,9 @@ defmodule Image.Plug do
   # we currently honour is `{:output, %Operations.Format{}}` to swap the
   # output format. More override shapes land alongside the providers
   # that emit them.
-  defp apply_variant_overrides(pipeline, []), do: pipeline
+  defp apply_variant_overrides(pipeline, []) do
+    pipeline
+  end
 
   defp apply_variant_overrides(pipeline, overrides) when is_list(overrides) do
     Enum.reduce(overrides, pipeline, fn
@@ -908,7 +938,9 @@ defmodule Image.Plug do
     Plug.Conn.put_resp_header(conn, "last-modified", format_http_date(ts))
   end
 
-  defp put_last_modified(conn, _cache), do: conn
+  defp put_last_modified(conn, _cache) do
+    conn
+  end
 
   defp format_http_date(%DateTime{} = ts) do
     # RFC 7231 IMF-fixdate: "Sun, 06 Nov 1994 08:49:37 GMT"
@@ -974,10 +1006,17 @@ defmodule Image.Plug do
     :status_text
   end
 
-  defp error_policy(_error, policy), do: policy
+  defp error_policy(_error, policy) do
+    policy
+  end
 
-  defp resolved_on_error(:auto), do: auto_policy(detect_env())
-  defp resolved_on_error(other), do: other
+  defp resolved_on_error(:auto) do
+    auto_policy(detect_env())
+  end
+
+  defp resolved_on_error(other) do
+    other
+  end
 
   # Detects the runtime environment. Returns, in priority order:
   #
@@ -1002,11 +1041,21 @@ defmodule Image.Plug do
   # a release without explicit configuration does not serve a visible error
   # image; the previous default was `:render_error_image`, which caused
   # exactly that in production releases.
-  def __auto_policy__(env), do: auto_policy(env)
+  def __auto_policy__(env) do
+    auto_policy(env)
+  end
 
-  defp auto_policy(:prod), do: :fallback_to_source
-  defp auto_policy(nil), do: :fallback_to_source
-  defp auto_policy(_env), do: :render_error_image
+  defp auto_policy(:prod) do
+    :fallback_to_source
+  end
+
+  defp auto_policy(nil) do
+    :fallback_to_source
+  end
+
+  defp auto_policy(_env) do
+    :render_error_image
+  end
 
   defp send_status_error(conn, error, status \\ nil) do
     status = status || Error.status(error)
@@ -1155,7 +1204,9 @@ defmodule Image.Plug do
 
   """
   @spec version() :: String.t()
-  def version, do: @version
+  def version do
+    @version
+  end
 
   @doc """
   Returns the default telemetry prefix used by the request plug.
@@ -1171,7 +1222,9 @@ defmodule Image.Plug do
 
   """
   @spec default_telemetry_prefix() :: [atom(), ...]
-  def default_telemetry_prefix, do: [:image_plug]
+  def default_telemetry_prefix do
+    [:image_plug]
+  end
 
   @doc """
   Inserts or updates a variant.

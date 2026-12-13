@@ -13,7 +13,7 @@ We do not currently target Level 3 (which adds more granular size syntax and per
 ## URL forms recognised
 
 | Form | IIIF | `image_plug` | Notes |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | `<prefix>/<id>/<region>/<size>/<rotation>/<quality>.<format>` | ✅ | ✅ | The standard image-request URL. All five segments required. |
 | `<prefix>/<id>/info.json` | ✅ | ✅ | The Image Information document. Returned as JSON-LD, or as plain JSON to a client whose `Accept` asks for `application/json` and not JSON-LD. |
 | `<prefix>/<id>` (bare identifier) | ✅ (303 redirect to info.json) | ✅ | Answered with `303 See Other` to `<prefix>/<id>/info.json`, as Level 2's `baseUriRedirect` feature requires. |
@@ -24,7 +24,7 @@ The `<prefix>` segment is fully configurable via the `:endpoint` option — `"ii
 ## Region segment
 
 | Form | `image_plug` | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `full` | ✅ | No `Crop` operation produced. |
 | `square` | ✅ | `Operations.Crop{units: :square}`: the largest square, centred in the longer side. |
 | `<x>,<y>,<w>,<h>` (pixels) | ✅ | `Operations.Crop{units: :pixels}`. Non-negative integers only; anything else is a 400. A region that runs past an edge is cut short there (spec §4.1). |
@@ -35,7 +35,7 @@ A region that starts outside the image, or that is less than one pixel wide or h
 ## Size segment
 
 | Form | `image_plug` | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `max` | ✅ | `Operations.Resize{largest?: true, upscale?: false}`: the region at its own size, or scaled down to `maxArea` (`:max_pixels`) when it is larger. |
 | `^max` | ✅ | `Operations.Resize{largest?: true, upscale?: true}`: the region scaled, up or down, to `maxArea`. |
 | `<w>,` | ✅ | Width-only resize; height computed from source aspect. Wider than the region: 400. |
@@ -50,7 +50,7 @@ A region that starts outside the image, or that is less than one pixel wide or h
 ## Rotation segment
 
 | Form | `image_plug` | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `0` | ✅ | Dropped by the normaliser. |
 | Integer `1`–`360` | ✅ | `Operations.Rotate{angle: n}` (integer preserved). |
 | Float `0.0`–`360.0` | ✅ | `Operations.Rotate{angle: n}` (float preserved). Decimal digits and a `.` only; a sign or an exponent is a 400. |
@@ -61,7 +61,7 @@ Rotation applies to the image turned upright from its EXIF orientation: every so
 ## Quality segment
 
 | Form | `image_plug` | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `default` | ✅ | No quality-related operation. A source with a colour profile of its own, or in CMYK, is converted to sRGB. |
 | `color` | ✅ | Treated identically to `default` (the spec allows this). |
 | `gray` | ✅ | `Operations.Adjust{saturation: 0.0}`. |
@@ -72,7 +72,7 @@ Rotation applies to the image turned upright from its EXIF orientation: every so
 ## Format segment
 
 | Extension | IR `Format.type` | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `jpg`, `jpeg` | `:jpeg` | Always supported. |
 | `png` | `:png` | Always supported. |
 | `gif` | `:gif` | Gated on `Image.Plug.Capabilities.gif_write?/0`. |
@@ -89,7 +89,7 @@ Rotation applies to the image turned upright from its EXIF orientation: every so
 The `<id>/info.json` endpoint serves the IIIF [Image Information document](https://iiif.io/api/image/3.0/#5-image-information). What we emit:
 
 | Property | Value | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `@context` | `http://iiif.io/api/image/3/context.json` | The Image API 3.0 JSON-LD context. |
 | `id` | The image's base URI | The request URL without its query and without `/info.json`. |
 | `type` | `ImageService3` | |

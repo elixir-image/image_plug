@@ -152,8 +152,12 @@ defmodule Image.Plug.VariantStore.ETS do
   end
 
   @doc false
-  def default_table, do: Image.Plug.VariantStore.ETS.Server.default_table()
+  def default_table do
+    Image.Plug.VariantStore.ETS.Server.default_table()
+  end
 
   @doc false
-  def default_server, do: Image.Plug.VariantStore.ETS.Server
+  def default_server do
+    Image.Plug.VariantStore.ETS.Server
+  end
 end

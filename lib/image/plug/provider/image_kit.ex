@@ -107,8 +107,11 @@ defmodule Image.Plug.Provider.ImageKit do
     endpoint
   end
 
-  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: ""}), do: path
+  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: ""}) do
+    path
+  end
 
-  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: q}),
-    do: "#{path}?#{q}"
+  defp request_path_with_query(%Plug.Conn{request_path: path, query_string: q}) do
+    "#{path}?#{q}"
+  end
 end

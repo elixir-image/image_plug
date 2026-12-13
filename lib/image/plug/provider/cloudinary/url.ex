@@ -138,7 +138,9 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
     end
   end
 
-  defp mount_segments(""), do: []
+  defp mount_segments("") do
+    []
+  end
 
   defp mount_segments(mount) when is_binary(mount) do
     mount
@@ -147,10 +149,14 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
     |> String.split("/", trim: true)
   end
 
-  defp strip_prefix(path_info, []), do: {:ok, path_info}
+  defp strip_prefix(path_info, []) do
+    {:ok, path_info}
+  end
 
   defp strip_prefix(path_info, mount_segments) do
-    if path_info |> Enum.map(&URI.decode/1) |> List.starts_with?(mount_segments) do
+    decoded = Enum.map(path_info, &URI.decode/1)
+
+    if List.starts_with?(decoded, mount_segments) do
       {:ok, Enum.drop(path_info, length(mount_segments))}
     else
       # Not under the configured mount: pass the request through.
@@ -256,10 +262,18 @@ defmodule Image.Plug.Provider.Cloudinary.URL do
       |> Enum.join("/")
       |> case do
         "http:/" <> rest = original ->
-          if String.starts_with?(rest, "/"), do: original, else: "http://" <> rest
+          if String.starts_with?(rest, "/") do
+            original
+          else
+            "http://" <> rest
+          end
 
         "https:/" <> rest = original ->
-          if String.starts_with?(rest, "/"), do: original, else: "https://" <> rest
+          if String.starts_with?(rest, "/") do
+            original
+          else
+            "https://" <> rest
+          end
 
         other ->
           other

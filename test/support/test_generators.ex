@@ -27,20 +27,37 @@ defmodule Image.Plug.TestGenerators do
 
   # ----- core resize -----
 
-  def valid_width, do: integer(1..2000)
-  def invalid_width, do: one_of([integer(-100..0), constant("foo"), constant("")])
+  def valid_width do
+    integer(1..2000)
+  end
 
-  def valid_height, do: integer(1..2000)
-  def invalid_height, do: one_of([integer(-100..0), constant("foo"), constant("")])
+  def invalid_width do
+    one_of([integer(-100..0), constant("foo"), constant("")])
+  end
+
+  def valid_height do
+    integer(1..2000)
+  end
+
+  def invalid_height do
+    one_of([integer(-100..0), constant("foo"), constant("")])
+  end
 
   def valid_fit do
     member_of(["contain", "cover", "crop", "pad", "scale-down", "squeeze"])
   end
 
-  def invalid_fit, do: filter(string(:alphanumeric, max_length: 10), &(&1 not in known_fits()))
+  def invalid_fit do
+    filter(string(:alphanumeric, max_length: 10), &(&1 not in known_fits()))
+  end
 
-  def valid_dpr, do: integer(1..3)
-  def invalid_dpr, do: one_of([integer(-5..0), constant("auto")])
+  def valid_dpr do
+    integer(1..3)
+  end
+
+  def invalid_dpr do
+    one_of([integer(-5..0), constant("auto")])
+  end
 
   # ----- output / format -----
 
@@ -60,35 +77,68 @@ defmodule Image.Plug.TestGenerators do
     one_of([integer(101..1000), integer(-100..0), constant("very_high"), constant("")])
   end
 
-  def valid_metadata, do: member_of(["copyright", "keep", "none"])
+  def valid_metadata do
+    member_of(["copyright", "keep", "none"])
+  end
 
-  def invalid_metadata,
-    do: filter(string(:alphanumeric, max_length: 8), &(&1 not in known_metadata()))
+  def invalid_metadata do
+    filter(string(:alphanumeric, max_length: 8), &(&1 not in known_metadata()))
+  end
 
-  def valid_anim, do: member_of(["true", "false"])
-  def invalid_anim, do: one_of([constant("yes"), constant(""), constant("1")])
+  def valid_anim do
+    member_of(["true", "false"])
+  end
+
+  def invalid_anim do
+    one_of([constant("yes"), constant(""), constant("1")])
+  end
 
   # ----- effects -----
 
   # Sharpen accepts 0..10; blur accepts 0..250 per Cloudflare.
-  def valid_sharpen, do: integer(0..10)
-  def invalid_sharpen, do: one_of([integer(11..1000), constant("max")])
+  def valid_sharpen do
+    integer(0..10)
+  end
 
-  def valid_blur, do: integer(0..250)
-  def invalid_blur, do: one_of([integer(251..10_000), constant("yes")])
+  def invalid_sharpen do
+    one_of([integer(11..1000), constant("max")])
+  end
+
+  def valid_blur do
+    integer(0..250)
+  end
+
+  def invalid_blur do
+    one_of([integer(251..10_000), constant("yes")])
+  end
 
   # Brightness/contrast/gamma/saturation are non-negative
   # multipliers. The parser accepts integers and floats.
-  def valid_multiplier, do: one_of([integer(0..5), float(min: 0.0, max: 5.0)])
-  def invalid_multiplier, do: one_of([float(max: -0.1), constant("up")])
+  def valid_multiplier do
+    one_of([integer(0..5), float(min: 0.0, max: 5.0)])
+  end
+
+  def invalid_multiplier do
+    one_of([float(max: -0.1), constant("up")])
+  end
 
   # ----- geometry -----
 
-  def valid_rotate, do: member_of([90, 180, 270])
-  def invalid_rotate, do: filter(integer(1..359), &(&1 not in [90, 180, 270]))
+  def valid_rotate do
+    member_of([90, 180, 270])
+  end
 
-  def valid_flip, do: member_of(["h", "v", "hv"])
-  def invalid_flip, do: filter(string(:alphanumeric, max_length: 4), &(&1 not in known_flips()))
+  def invalid_rotate do
+    filter(integer(1..359), &(&1 not in [90, 180, 270]))
+  end
+
+  def valid_flip do
+    member_of(["h", "v", "hv"])
+  end
+
+  def invalid_flip do
+    filter(string(:alphanumeric, max_length: 4), &(&1 not in known_flips()))
+  end
 
   def valid_gravity do
     member_of([
@@ -175,8 +225,19 @@ defmodule Image.Plug.TestGenerators do
 
   # ----- vocabularies (also used by invalid generators) -----
 
-  defp known_fits, do: ["contain", "cover", "crop", "pad", "scale-down", "squeeze"]
-  defp known_formats, do: ["auto", "avif", "webp", "jpeg", "baseline-jpeg", "png", "json"]
-  defp known_metadata, do: ["copyright", "keep", "none"]
-  defp known_flips, do: ["h", "v", "hv", "vh"]
+  defp known_fits do
+    ["contain", "cover", "crop", "pad", "scale-down", "squeeze"]
+  end
+
+  defp known_formats do
+    ["auto", "avif", "webp", "jpeg", "baseline-jpeg", "png", "json"]
+  end
+
+  defp known_metadata do
+    ["copyright", "keep", "none"]
+  end
+
+  defp known_flips do
+    ["h", "v", "hv", "vh"]
+  end
 end

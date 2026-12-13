@@ -6,6 +6,8 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
 
   @fixture Path.expand("../../../fixtures/images/sample.jpg", __DIR__)
 
+  @svg ~s(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>)
+
   setup do
     bypass = Bypass.open()
     %{bypass: bypass, port: bypass.port}
@@ -463,8 +465,6 @@ defmodule Image.Plug.SourceResolver.HTTPTest do
   end
 
   describe ":allowed_formats" do
-    @svg ~s(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>)
-
     defp serve_svg(bypass) do
       Bypass.expect_once(bypass, "GET", "/photo.jpg", fn conn ->
         conn

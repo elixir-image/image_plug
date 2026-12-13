@@ -257,11 +257,17 @@ defmodule Image.Plug.DerivativeCache.File do
   end
 
   @doc false
-  def shard_dir(dir, key), do: Path.join(dir, binary_part(key, 0, 2))
+  def shard_dir(dir, key) do
+    Path.join(dir, binary_part(key, 0, 2))
+  end
 
   @doc false
-  def body_path(dir, key), do: Path.join(shard_dir(dir, key), key)
+  def body_path(dir, key) do
+    Path.join(shard_dir(dir, key), key)
+  end
 
   @doc false
-  def meta_path(dir, key), do: body_path(dir, key) <> ".meta"
+  def meta_path(dir, key) do
+    body_path(dir, key) <> ".meta"
+  end
 end

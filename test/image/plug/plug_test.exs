@@ -6,6 +6,27 @@ defmodule Image.PlugTest do
 
   @fixtures Path.expand("../../fixtures/images", __DIR__)
 
+  @keeps_source [
+    {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/width=8/:file"},
+    {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/quality=50/:file"},
+    {Image.Plug.Provider.Imgix, "/:file"},
+    {Image.Plug.Provider.Imgix, "/:file?vsn=d"},
+    {Image.Plug.Provider.Imgix, "/:file?w=8"},
+    {Image.Plug.Provider.Cloudinary, "/demo/image/upload/:file"},
+    {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_8/:file"}
+  ]
+
+  @negotiates [
+    {Image.Plug.Provider.Cloudflare, "/acct/:file"},
+    {Image.Plug.Provider.Cloudflare, "/acct/:file/public"},
+    {Image.Plug.Provider.Cloudflare, "/acct/:file/width=8"},
+    {Image.Plug.Provider.ImageKit, "/:file"},
+    {Image.Plug.Provider.ImageKit, "/tr:w-8/:file"},
+    {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/format=auto/:file"},
+    {Image.Plug.Provider.Imgix, "/:file?auto=format"},
+    {Image.Plug.Provider.Cloudinary, "/demo/image/upload/f_auto/:file"}
+  ]
+
   defmodule StubProvider do
     @behaviour Image.Plug.Provider
 
@@ -878,27 +899,6 @@ defmodule Image.PlugTest do
   # Measured on the live CDNs on 2026-12-12 with both `Accept` headers.
   describe "the output format when the URL names none" do
     @describetag :tmp_dir
-
-    @keeps_source [
-      {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/width=8/:file"},
-      {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/quality=50/:file"},
-      {Image.Plug.Provider.Imgix, "/:file"},
-      {Image.Plug.Provider.Imgix, "/:file?vsn=d"},
-      {Image.Plug.Provider.Imgix, "/:file?w=8"},
-      {Image.Plug.Provider.Cloudinary, "/demo/image/upload/:file"},
-      {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_8/:file"}
-    ]
-
-    @negotiates [
-      {Image.Plug.Provider.Cloudflare, "/acct/:file"},
-      {Image.Plug.Provider.Cloudflare, "/acct/:file/public"},
-      {Image.Plug.Provider.Cloudflare, "/acct/:file/width=8"},
-      {Image.Plug.Provider.ImageKit, "/:file"},
-      {Image.Plug.Provider.ImageKit, "/tr:w-8/:file"},
-      {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/format=auto/:file"},
-      {Image.Plug.Provider.Imgix, "/:file?auto=format"},
-      {Image.Plug.Provider.Cloudinary, "/demo/image/upload/f_auto/:file"}
-    ]
 
     setup %{tmp_dir: tmp_dir} do
       image = Image.new!(16, 12, color: [200, 30, 30, 0])

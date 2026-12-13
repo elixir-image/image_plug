@@ -7,7 +7,7 @@ The reference is [ImageKit's published transformation docs](https://imagekit.io/
 ## URL forms
 
 | Form | ImageKit | `image_plug` | Notes |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | `<host>/<endpoint>/tr:<transforms>/<source>` (path-prefix) | ✅ | ✅ | The default form. Source path resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<endpoint>/<source>?tr=<transforms>` (query-string) | ✅ | ✅ | Both forms recognised on inbound. The component-side adapter emits the path-prefix form. |
 | `<host>/<endpoint>/<source>` (no transforms) | ✅ | ✅ | The format is negotiated, as with transforms. The image is encoded again and its metadata removed. |
@@ -43,7 +43,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 ### Sizing
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `w-<n>` | ✅ | Pixels from 1, or below 1 a fraction of the image's width: `w-0.5` is half of it, as on ImageKit. |
 | `h-<n>` | ✅ | As `w-`, relative to the height. |
 | `dpr-<n>` | ⚠️ | Any positive number, such as `1.5`, with the size rounded to whole pixels. ImageKit accepts up to 5; we cap at 3. `dpr-auto` is not supported. |
@@ -66,7 +66,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 ### Format / output
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `q-<n>` | ✅ | 1..100. |
 | `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | A JPEG is black behind transparency, except for the corners of a rotation, which are white, as on the live CDN. |
 | `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. It is also what a URL with no `f-` gets, as with ImageKit's automatic format conversion, which is on unless the account turns it off. |
@@ -78,7 +78,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 ### Effects
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `bg-<color>` | ✅ | `RRGGBB`, `RRGGBBnn` with `nn` the opacity as a percentage (`00`–`99`), or a colour name; other forms are refused. Fills transparency, and the padding of `cm-pad_resize` and `cm-pad_extract`, which without it is white, or transparent on an image with transparency. Colours the corners of `rt-` as well. A translucent colour stays translucent, and is over black in a JPEG, as on the live CDN. |
 | `bl-<n>` | ✅ | A Gaussian blur of sigma `n`, in pixels of the resized image. `0` renders as `1` and anything over `100` as `100`, as on the live CDN, whose output it matches. |
 | `e-sharpen-<n>` | ✅ | `1..10` is a sigma of `n`, as on the live CDN. `e-sharpen` alone, and any level over `10`, sharpen mildly, as they do there. |
@@ -96,7 +96,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 ### Geometry
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `rt-<n>` | ⚠️ | Any angle, clockwise; `rt-N<n>` is counter-clockwise. Within a stage the image is rotated before it is resized, as ImageKit does. Corners are transparent, white in a JPEG. `rt-auto` is accepted and adds nothing: every image is turned upright from its EXIF orientation. |
 | `b-<W>_<color>` / `b-<W>-<color>` | ✅ | Uniform-width border in the colours of `bg-`, added around the image before its effects, which change it too, and not scaled by `dpr-`, as on the live CDN. With it, `cm-pad_resize` and `cm-pad_extract` do not pad, as on the live CDN. A translucent colour keeps its opacity. Other colour forms are refused; ImageKit draws them black. Per-side border not supported in ImageKit's grammar. |
 | `t-true` / `t-<1..99>` / `t-false` | ✅ | Trims edges matching the corner colour, up to the given per-channel difference (`t-true` is `t-10`), calibrated against live ImageKit. `t-false` turns trimming off. |
@@ -106,7 +106,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 ### Overlays
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `l-image,i-<path>,…,l-end` | ✅ | The path has `@@` for `/`, and is resolved through the configured `SourceResolver`. See [Image layers](#image-layers). |
 | `l-image,ie-<base64>,…,l-end` | ✅ | The base64 of a path or of an `https://` URL, in the standard or the URL-safe alphabet. |
 | `lx-`, `ly-`, `lxc-`, `lyc-`, `lap-`, `lfo-` | ⚠️ | Pixels, with `N10` for 10 from the far edge. Arithmetic, such as `lx-bw_mul_0.2`, returns `:unsupported_option`. |
@@ -118,7 +118,7 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 ### Misc
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `ik-s` | ✅ | The signature (handled by `Image.Plug.Provider.ImageKit.Signing`). |
 | `ik-t` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. It must have 10 digits, as every time from 2001 to 2286 has. |
 | `n-<name>` | ❌ | Named (server-side alias) transformations not modelled by the IR. Returns `:unsupported_option`. |
@@ -180,7 +180,7 @@ An animated GIF or WebP source is served as its first frame, where the live CDN 
 ## Conformance summary
 
 | Category | Conformance | Notes |
-| --- | --- | --- |
+|---|---|---|
 | URL forms | Full | Path-prefix, query-string, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c-`/`fo-`/`x`/`y`) | High | `c-at_max_enlarge` and `fo-auto` approximated. |
 | Output format (`f-`, `q-`, `dpr-`, `lo-`, `pr-`, `cp-`) | High | `dpr-` capped at 3 and `dpr-auto` not supported. |

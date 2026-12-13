@@ -161,17 +161,41 @@ defmodule Image.Plug.IncompleteResponseErrorTest do
     end
   end
 
-  defp read_on(_connection, {_status, _size, _ending} = finished), do: finished
-  defp read_on(connection, seen), do: receive_response(connection, seen)
+  defp read_on(_connection, {_status, _size, _ending} = finished) do
+    finished
+  end
 
-  defp failed({_status, _size, _ending} = finished), do: finished
-  defp failed({status, size}), do: {status, size, :error}
+  defp read_on(connection, seen) do
+    receive_response(connection, seen)
+  end
 
-  defp see({:status, _reference, status}, {_status, size}), do: {status, size}
-  defp see({:data, _reference, data}, {status, size}), do: {status, size + byte_size(data)}
-  defp see({:done, _reference}, {status, size}), do: {status, size, :done}
-  defp see({:error, _reference, _reason}, {status, size}), do: {status, size, :error}
-  defp see(_response, seen), do: seen
+  defp failed({_status, _size, _ending} = finished) do
+    finished
+  end
+
+  defp failed({status, size}) do
+    {status, size, :error}
+  end
+
+  defp see({:status, _reference, status}, {_status, size}) do
+    {status, size}
+  end
+
+  defp see({:data, _reference, data}, {status, size}) do
+    {status, size + byte_size(data)}
+  end
+
+  defp see({:done, _reference}, {status, size}) do
+    {status, size, :done}
+  end
+
+  defp see({:error, _reference, _reason}, {status, size}) do
+    {status, size, :error}
+  end
+
+  defp see(_response, seen) do
+    seen
+  end
 
   defp slow_http_1_0_get(port, timeout \\ @request_timeout) do
     {:ok, socket} = :gen_tcp.connect(~c"127.0.0.1", port, [:binary, active: false])

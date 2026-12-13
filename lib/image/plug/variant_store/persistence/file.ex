@@ -80,7 +80,9 @@ defmodule Image.Plug.VariantStore.Persistence.File do
     end
   end
 
-  defp default_table, do: Image.Plug.VariantStore.ETS.Server.default_table()
+  defp default_table do
+    Image.Plug.VariantStore.ETS.Server.default_table()
+  end
 
   defp dump(table) do
     variants =
@@ -98,7 +100,9 @@ defmodule Image.Plug.VariantStore.Persistence.File do
 
   # The implicit "public" variant is always re-seeded by the ETS
   # server's init/1 — never persisted. Skip silently.
-  defp persistable?(%Variant{name: "public"}), do: false
+  defp persistable?(%Variant{name: "public"}) do
+    false
+  end
 
   defp persistable?(%Variant{options: nil} = variant) do
     Logger.warning(
@@ -110,10 +114,13 @@ defmodule Image.Plug.VariantStore.Persistence.File do
     false
   end
 
-  defp persistable?(%Variant{options: options}) when is_binary(options) and options != "",
-    do: true
+  defp persistable?(%Variant{options: options}) when is_binary(options) and options != "" do
+    true
+  end
 
-  defp persistable?(_other), do: false
+  defp persistable?(_other) do
+    false
+  end
 
   defp to_json_map(%Variant{} = variant) do
     %{
@@ -126,8 +133,13 @@ defmodule Image.Plug.VariantStore.Persistence.File do
     }
   end
 
-  defp datetime_to_iso(nil), do: nil
-  defp datetime_to_iso(%DateTime{} = dt), do: DateTime.to_iso8601(dt)
+  defp datetime_to_iso(nil) do
+    nil
+  end
+
+  defp datetime_to_iso(%DateTime{} = dt) do
+    DateTime.to_iso8601(dt)
+  end
 
   defp atomic_write(path, body) do
     tmp = path <> ".tmp." <> Integer.to_string(System.unique_integer([:positive, :monotonic]))
@@ -197,7 +209,9 @@ defmodule Image.Plug.VariantStore.Persistence.File do
     {:error, {:no_parser_for_provider, provider}}
   end
 
-  defp parse_iso(nil), do: nil
+  defp parse_iso(nil) do
+    nil
+  end
 
   defp parse_iso(value) when is_binary(value) do
     case DateTime.from_iso8601(value) do
@@ -206,6 +220,11 @@ defmodule Image.Plug.VariantStore.Persistence.File do
     end
   end
 
-  defp ensure_map(value) when is_map(value), do: value
-  defp ensure_map(_other), do: %{}
+  defp ensure_map(value) when is_map(value) do
+    value
+  end
+
+  defp ensure_map(_other) do
+    %{}
+  end
 end

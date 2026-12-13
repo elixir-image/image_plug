@@ -526,9 +526,17 @@ defmodule Image.Plug.Pipeline.Encoder do
     {".pdf", "application/pdf", append_strip_metadata([], f.metadata)}
   end
 
-  defp tiff_compression(:fast), do: :lzw
-  defp tiff_compression(nil), do: :lzw
-  defp tiff_compression(other) when is_atom(other), do: other
+  defp tiff_compression(:fast) do
+    :lzw
+  end
+
+  defp tiff_compression(nil) do
+    :lzw
+  end
+
+  defp tiff_compression(other) when is_atom(other) do
+    other
+  end
 
   # `{:above_pixels, limit}` is a JPEG rule of the CDNs: a progressive JPEG
   # only for an image of more than `limit` pixels, and nothing for another
@@ -545,31 +553,57 @@ defmodule Image.Plug.Pipeline.Encoder do
     format
   end
 
-  defp append_progressive(opts, nil), do: opts
-  defp append_progressive(opts, value) when is_boolean(value), do: opts ++ [progressive: value]
+  defp append_progressive(opts, nil) do
+    opts
+  end
 
-  defp append_lossy(opts, nil), do: opts
-  defp append_lossy(opts, value) when is_boolean(value), do: opts ++ [lossy: value]
+  defp append_progressive(opts, value) when is_boolean(value) do
+    opts ++ [progressive: value]
+  end
 
-  defp append_chroma_subsampling(opts, nil), do: opts
+  defp append_lossy(opts, nil) do
+    opts
+  end
 
-  defp append_chroma_subsampling(opts, mode) when mode in [:auto, :on, :off],
-    do: opts ++ [chroma_subsampling: mode]
+  defp append_lossy(opts, value) when is_boolean(value) do
+    opts ++ [lossy: value]
+  end
+
+  defp append_chroma_subsampling(opts, nil) do
+    opts
+  end
+
+  defp append_chroma_subsampling(opts, mode) when mode in [:auto, :on, :off] do
+    opts ++ [chroma_subsampling: mode]
+  end
 
   # `:copyright` metadata is materialised by `prepare_metadata/2`
   # before encoding (`Image.minimize_metadata/2` rewrites only the
   # copyright field onto the image), so the encoder asks libvips
   # to preserve everything that survives.
-  defp append_strip_metadata(opts, :keep), do: opts
-  defp append_strip_metadata(opts, :none), do: opts ++ [strip_metadata: true]
-  defp append_strip_metadata(opts, :copyright), do: opts
+  defp append_strip_metadata(opts, :keep) do
+    opts
+  end
+
+  defp append_strip_metadata(opts, :none) do
+    opts ++ [strip_metadata: true]
+  end
+
+  defp append_strip_metadata(opts, :copyright) do
+    opts
+  end
 
   # `:copyright` runs `Image.minimize_metadata/2` with a `:keep`
   # list so the encoded output retains only the copyright field.
   # `:keep` and `:none` need no pre-encode mutation — libvips
   # handles them via the `strip_metadata` write option.
-  defp prepare_metadata(image, :keep), do: {:ok, image}
-  defp prepare_metadata(image, :none), do: {:ok, image}
+  defp prepare_metadata(image, :keep) do
+    {:ok, image}
+  end
+
+  defp prepare_metadata(image, :none) do
+    {:ok, image}
+  end
 
   # Always preserve orientation alongside copyright — otherwise
   # an image stored with `EXIF Orientation = 6` would deliver
@@ -609,7 +643,9 @@ defmodule Image.Plug.Pipeline.Encoder do
     end
   end
 
-  defp restore_orientation(image, nil), do: {:ok, image}
+  defp restore_orientation(image, nil) do
+    {:ok, image}
+  end
 
   defp restore_orientation(image, orientation) when is_integer(orientation) do
     Image.set_orientation(image, orientation)

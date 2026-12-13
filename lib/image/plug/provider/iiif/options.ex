@@ -91,7 +91,9 @@ defmodule Image.Plug.Provider.IIIF.Options do
   # `x,y,w,h` — pixel rectangle, non-negative integers.
   # `pct:x,y,w,h` — percentage rectangle, decimals.
 
-  defp parse_region("full"), do: {:ok, nil}
+  defp parse_region("full") do
+    {:ok, nil}
+  end
 
   defp parse_region("square") do
     {:ok, %Operations.Crop{units: :square}}
@@ -130,10 +132,21 @@ defmodule Image.Plug.Provider.IIIF.Options do
   # The leading `^` permits upscaling — `Resize.upscale?: true`.
   # Without it, `upscale?: false`.
 
-  defp parse_size("max"), do: {:ok, %Operations.Resize{largest?: true, upscale?: false}}
-  defp parse_size("^max"), do: {:ok, %Operations.Resize{largest?: true, upscale?: true}}
-  defp parse_size("^" <> rest), do: parse_size_body(rest, true)
-  defp parse_size(other), do: parse_size_body(other, false)
+  defp parse_size("max") do
+    {:ok, %Operations.Resize{largest?: true, upscale?: false}}
+  end
+
+  defp parse_size("^max") do
+    {:ok, %Operations.Resize{largest?: true, upscale?: true}}
+  end
+
+  defp parse_size("^" <> rest) do
+    parse_size_body(rest, true)
+  end
+
+  defp parse_size(other) do
+    parse_size_body(other, false)
+  end
 
   defp parse_size_body("pct:" <> n, upscale?) do
     case parse_decimal(n) do
@@ -252,7 +265,11 @@ defmodule Image.Plug.Provider.IIIF.Options do
   # Integer-valued angles round-trip cleaner as integers. Float
   # angles with a fractional part stay as floats.
   defp rotation_value(n) when is_float(n) do
-    if n == trunc(n), do: trunc(n), else: n
+    if n == trunc(n) do
+      trunc(n)
+    else
+      n
+    end
   end
 
   # ── quality.format ──────────────────────────────────────────────
@@ -288,18 +305,49 @@ defmodule Image.Plug.Provider.IIIF.Options do
     )
   end
 
-  defp quality_to_operations("default"), do: []
-  defp quality_to_operations("color"), do: []
-  defp quality_to_operations("gray"), do: [%Operations.Adjust{saturation: 0.0}]
-  defp quality_to_operations("bitonal"), do: [%Operations.Threshold{}]
+  defp quality_to_operations("default") do
+    []
+  end
 
-  defp format_to_output("jpg"), do: %Operations.Format{type: :jpeg}
-  defp format_to_output("png"), do: %Operations.Format{type: :png}
-  defp format_to_output("gif"), do: %Operations.Format{type: :gif}
-  defp format_to_output("webp"), do: %Operations.Format{type: :webp}
-  defp format_to_output("tif"), do: %Operations.Format{type: :tiff}
-  defp format_to_output("jp2"), do: %Operations.Format{type: :jp2}
-  defp format_to_output("avif"), do: %Operations.Format{type: :avif}
+  defp quality_to_operations("color") do
+    []
+  end
+
+  defp quality_to_operations("gray") do
+    [%Operations.Adjust{saturation: 0.0}]
+  end
+
+  defp quality_to_operations("bitonal") do
+    [%Operations.Threshold{}]
+  end
+
+  defp format_to_output("jpg") do
+    %Operations.Format{type: :jpeg}
+  end
+
+  defp format_to_output("png") do
+    %Operations.Format{type: :png}
+  end
+
+  defp format_to_output("gif") do
+    %Operations.Format{type: :gif}
+  end
+
+  defp format_to_output("webp") do
+    %Operations.Format{type: :webp}
+  end
+
+  defp format_to_output("tif") do
+    %Operations.Format{type: :tiff}
+  end
+
+  defp format_to_output("jp2") do
+    %Operations.Format{type: :jp2}
+  end
+
+  defp format_to_output("avif") do
+    %Operations.Format{type: :avif}
+  end
 
   defp parse_four(string, parse) do
     parsed =

@@ -342,8 +342,13 @@ defmodule Image.Plug.RendererTest do
     refute_received {_tag, {:error, _}}
   end
 
-  defp chunk_or_raise(:fail), do: raise("mid-stream")
-  defp chunk_or_raise(chunk), do: chunk
+  defp chunk_or_raise(:fail) do
+    raise("mid-stream")
+  end
+
+  defp chunk_or_raise(chunk) do
+    chunk
+  end
 
   test "answers an encode that gives no first chunk with an error", %{renderer: renderer} do
     late = Stream.map(["late"], fn _chunk -> Process.sleep(:infinity) end)

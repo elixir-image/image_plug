@@ -117,6 +117,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   @flips %{"h" => :horizontal, "v" => :vertical, "h_v" => :both}
 
+  # What a bare `e-shadow`, and each component it leaves out, takes.
+  @shadow_defaults %{color: [0, 0, 0], opacity: 0.5, sigma: 5.0, dx: 0, dy: 10}
+
   @unsupported_keys %{
     "ot" => "imagekit overlay-text (`ot-`) is not implemented",
     "obg" => "imagekit overlay-background (`obg-`) is not implemented",
@@ -414,7 +417,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # already set, the user has been explicit; leave them alone.
   # When neither is set, `ar` alone is a no-operation (ImageKit's docs
   # say `ar` only takes effect with one of `w`/`h`).
-  defp apply_aspect_ratio(%{aspect_ratio: nil} = acc), do: acc
+  defp apply_aspect_ratio(%{aspect_ratio: nil} = acc) do
+    acc
+  end
 
   defp apply_aspect_ratio(%{aspect_ratio: {w_part, h_part}, resize: resize} = acc) do
     case resize do
@@ -486,9 +491,17 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     resize
   end
 
-  defp placed_gravity(nil, :focalpoint), do: :center
-  defp placed_gravity(nil, gravity), do: gravity
-  defp placed_gravity(placement, _gravity), do: placement
+  defp placed_gravity(nil, :focalpoint) do
+    :center
+  end
+
+  defp placed_gravity(nil, gravity) do
+    gravity
+  end
+
+  defp placed_gravity(placement, _gravity) do
+    placement
+  end
 
   defp focal_gravity(%{x: x, y: y, xc: xc, yc: yc})
        when (not is_nil(x) or not is_nil(y)) and (not is_nil(xc) or not is_nil(yc)) do
@@ -694,8 +707,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
 
   # ImageKit's default crop strategy is `maintain_ratio`: exactly the
   # requested size, cropping the excess.
-  defp ensure_resize(nil), do: %Operations.Resize{fit: :cover}
-  defp ensure_resize(%Operations.Resize{} = resize), do: resize
+  defp ensure_resize(nil) do
+    %Operations.Resize{fit: :cover}
+  end
+
+  defp ensure_resize(%Operations.Resize{} = resize) do
+    resize
+  end
 
   # Degrees as an unsigned integer or decimal: ImageKit writes the sign
   # as an `N` prefix, never `-`.
@@ -879,12 +897,21 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # context-specific messages.
   defp parse_int_in_range_value(value, range) when is_binary(value) do
     case Number.parse_integer(value) do
-      {n, ""} -> if n in range, do: {:ok, n}, else: :error
-      _ -> :error
+      {n, ""} ->
+        if n in range do
+          {:ok, n}
+        else
+          :error
+        end
+
+      _ ->
+        :error
     end
   end
 
-  defp parse_int_in_range_value(_value, _range), do: :error
+  defp parse_int_in_range_value(_value, _range) do
+    :error
+  end
 
   # Parses ImageKit's `e-shadow` parameter string. Format is
   # any combination of `bl-<n>` (blur radius), `st-<n>`
@@ -893,8 +920,6 @@ defmodule Image.Plug.Provider.ImageKit.Options do
   # underscores. Order is not significant; missing components
   # use the defaults from `%Operations.DropShadow{}`. A bare
   # `e-shadow` returns the default struct.
-  @shadow_defaults %{color: [0, 0, 0], opacity: 0.5, sigma: 5.0, dx: 0, dy: 10}
-
   defp parse_shadow_params("") do
     {:ok, @shadow_defaults}
   end
@@ -961,7 +986,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp apply_shadow_pair(_key, _val, acc), do: {:ok, acc}
+  defp apply_shadow_pair(_key, _val, acc) do
+    {:ok, acc}
+  end
 
   # From -100 to 100. A negative offset is written `N5` or `-5`.
   defp parse_shadow_offset(key, "N" <> digits) do
@@ -1051,8 +1078,13 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     end
   end
 
-  defp apply_entry("c", value, acc, _strict?), do: apply_crop("c", @crop_strategies, value, acc)
-  defp apply_entry("cm", value, acc, _strict?), do: apply_crop("cm", @crop_modes, value, acc)
+  defp apply_entry("c", value, acc, _strict?) do
+    apply_crop("c", @crop_strategies, value, acc)
+  end
+
+  defp apply_entry("cm", value, acc, _strict?) do
+    apply_crop("cm", @crop_modes, value, acc)
+  end
 
   defp apply_entry("fo", value, acc, _strict?) do
     case Map.fetch(@fo_to_gravity, value) do
@@ -1118,7 +1150,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     {:ok, %{acc | output: %{acc.output | lossy: true}}}
   end
 
-  defp apply_entry("lo", value, _acc, _strict?), do: {:error, invalid("lo", value)}
+  defp apply_entry("lo", value, _acc, _strict?) do
+    {:error, invalid("lo", value)}
+  end
 
   # ImageKit `pr-true` — progressive JPEG.
   defp apply_entry("pr", "true", acc, _strict?) do
@@ -1129,7 +1163,9 @@ defmodule Image.Plug.Provider.ImageKit.Options do
     {:ok, %{acc | output: %{acc.output | progressive: false}}}
   end
 
-  defp apply_entry("pr", value, _acc, _strict?), do: {:error, invalid("pr", value)}
+  defp apply_entry("pr", value, _acc, _strict?) do
+    {:error, invalid("pr", value)}
+  end
 
   # Whether the response has a colour profile. It is in sRGB either way, which
   # needs none.

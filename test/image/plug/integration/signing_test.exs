@@ -29,7 +29,9 @@ defmodule Image.Plug.Integration.SigningTest do
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server_pid)
 
     on_exit(fn ->
-      if Process.alive?(server_pid), do: Process.exit(server_pid, :shutdown)
+      if Process.alive?(server_pid) do
+        Process.exit(server_pid, :shutdown)
+      end
     end)
 
     "http://127.0.0.1:#{port}"
@@ -222,7 +224,9 @@ defmodule Image.Plug.Integration.SigningTest do
       {:ok, {_ip, port}} = ThousandIsland.listener_info(server_pid)
 
       on_exit(fn ->
-        if Process.alive?(server_pid), do: Process.exit(server_pid, :shutdown)
+        if Process.alive?(server_pid) do
+          Process.exit(server_pid, :shutdown)
+        end
       end)
 
       %{base_url: "http://127.0.0.1:#{port}"}

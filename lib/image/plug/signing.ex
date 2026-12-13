@@ -171,8 +171,13 @@ defmodule Image.Plug.Signing do
     end
   end
 
-  defp encode_expiry(nil), do: nil
-  defp encode_expiry(value) when is_integer(value), do: "#{@expiry_param}=#{value}"
+  defp encode_expiry(nil) do
+    nil
+  end
+
+  defp encode_expiry(value) when is_integer(value) do
+    "#{@expiry_param}=#{value}"
+  end
 
   defp encode_expiry(%DateTime{} = dt) do
     "#{@expiry_param}=#{DateTime.to_unix(dt)}"
@@ -206,8 +211,13 @@ defmodule Image.Plug.Signing do
     end
   end
 
-  defp rebuild(path, []), do: path
-  defp rebuild(path, params), do: "#{path}?#{Enum.join(params, "&")}"
+  defp rebuild(path, []) do
+    path
+  end
+
+  defp rebuild(path, params) do
+    "#{path}?#{Enum.join(params, "&")}"
+  end
 
   defp check_expiry(path_without_sig, now) do
     case extract_expiry(path_without_sig) do

@@ -99,7 +99,9 @@ defmodule Image.Plug.Provider.Imgix.URL do
     end
   end
 
-  defp mount_segments(""), do: []
+  defp mount_segments("") do
+    []
+  end
 
   defp mount_segments(mount) when is_binary(mount) do
     mount
@@ -108,7 +110,9 @@ defmodule Image.Plug.Provider.Imgix.URL do
     |> String.split("/", trim: true)
   end
 
-  defp strip_prefix(path_info, []), do: {:ok, path_info}
+  defp strip_prefix(path_info, []) do
+    {:ok, path_info}
+  end
 
   defp strip_prefix(path_info, mount_segments) do
     if List.starts_with?(path_info, mount_segments) do

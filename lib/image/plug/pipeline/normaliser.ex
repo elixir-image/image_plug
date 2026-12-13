@@ -426,17 +426,34 @@ defmodule Image.Plug.Pipeline.Normaliser do
     Map.get(@order_map, operation.__struct__, 999)
   end
 
-  defp no_operation?(%Operations.Resize{width: nil, height: nil, size_pct: nil, largest?: false}),
-    do: true
+  defp no_operation?(%Operations.Resize{width: nil, height: nil, size_pct: nil, largest?: false}) do
+    true
+  end
 
   defp no_operation?(%Operations.Resize{width: nil, height: nil, size_pct: pct})
-       when pct in [0, +0.0], do: true
+       when pct in [0, +0.0] do
+    true
+  end
 
-  defp no_operation?(%Operations.Rotate{angle: angle}) when angle == 0 or angle == +0.0, do: true
-  defp no_operation?(%Operations.Flip{direction: nil}), do: true
-  defp no_operation?(%Operations.Sharpen{method: :unsharp_mask, amount: amount}), do: amount == 0
-  defp no_operation?(%Operations.Sharpen{sigma: sigma}) when sigma in [0, +0.0], do: true
-  defp no_operation?(%Operations.Blur{sigma: sigma}) when sigma in [0, +0.0], do: true
+  defp no_operation?(%Operations.Rotate{angle: angle}) when angle == 0 or angle == +0.0 do
+    true
+  end
+
+  defp no_operation?(%Operations.Flip{direction: nil}) do
+    true
+  end
+
+  defp no_operation?(%Operations.Sharpen{method: :unsharp_mask, amount: amount}) do
+    amount == 0
+  end
+
+  defp no_operation?(%Operations.Sharpen{sigma: sigma}) when sigma in [0, +0.0] do
+    true
+  end
+
+  defp no_operation?(%Operations.Blur{sigma: sigma}) when sigma in [0, +0.0] do
+    true
+  end
 
   defp no_operation?(%Operations.Adjust{
          brightness: brightness,
@@ -450,28 +467,52 @@ defmodule Image.Plug.Pipeline.Normaliser do
     |> Enum.all?(fn multiplier -> multiplier == 1.0 end)
   end
 
-  defp no_operation?(%Operations.Border{top: 0, right: 0, bottom: 0, left: 0}), do: true
-  defp no_operation?(%Operations.Sepia{method: :threshold}), do: false
-  defp no_operation?(%Operations.Sepia{strength: s}) when s in [0, +0.0], do: true
+  defp no_operation?(%Operations.Border{top: 0, right: 0, bottom: 0, left: 0}) do
+    true
+  end
 
-  defp no_operation?(%Operations.Tint{method: :display_p3, strength: s}) when s in [0, +0.0],
-    do: true
+  defp no_operation?(%Operations.Sepia{method: :threshold}) do
+    false
+  end
 
-  defp no_operation?(%Operations.Opacity{factor: 1.0}), do: true
-  defp no_operation?(%Operations.Posterize{levels: 256}), do: true
-  defp no_operation?(%Operations.Pixelate{scale: s}) when is_number(s) and s >= 1.0, do: true
-  defp no_operation?(%Operations.PixelateFaces{scale: s}) when is_number(s) and s >= 1.0, do: true
+  defp no_operation?(%Operations.Sepia{strength: s}) when s in [0, +0.0] do
+    true
+  end
 
-  defp no_operation?(%Operations.Trim{mode: :explicit, top: 0, right: 0, bottom: 0, left: 0}),
-    do: true
+  defp no_operation?(%Operations.Tint{method: :display_p3, strength: s}) when s in [0, +0.0] do
+    true
+  end
+
+  defp no_operation?(%Operations.Opacity{factor: 1.0}) do
+    true
+  end
+
+  defp no_operation?(%Operations.Posterize{levels: 256}) do
+    true
+  end
+
+  defp no_operation?(%Operations.Pixelate{scale: s}) when is_number(s) and s >= 1.0 do
+    true
+  end
+
+  defp no_operation?(%Operations.PixelateFaces{scale: s}) when is_number(s) and s >= 1.0 do
+    true
+  end
+
+  defp no_operation?(%Operations.Trim{mode: :explicit, top: 0, right: 0, bottom: 0, left: 0}) do
+    true
+  end
 
   # Crop with zero or negative dimensions extracts no area and is
   # treated as a no-operation. The IIIF spec requires servers to reject
   # such regions; the normaliser drops them quietly so a stray
   # `region={:pixels, 0, 0, 0, 0}` doesn't crash the pipeline.
   defp no_operation?(%Operations.Crop{units: units, width: w, height: h})
-       when units != :square and (w <= 0 or h <= 0),
-       do: true
+       when units != :square and (w <= 0 or h <= 0) do
+    true
+  end
 
-  defp no_operation?(_), do: false
+  defp no_operation?(_) do
+    false
+  end
 end

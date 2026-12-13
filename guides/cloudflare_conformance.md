@@ -7,7 +7,7 @@ The reference is [Cloudflare's published URL spec](https://developers.cloudflare
 ## URL forms
 
 | Form | Cloudflare | `image_plug` | Notes |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | `/cdn-cgi/image/<options>/<source>` (path source) | ✅ | ✅ | Full support. |
 | `/cdn-cgi/image/<options>/<https-source>` (URL source) | ✅ | ✅ | Inner URL must be percent-encoded so the path-split survives intermediaries. |
 | `/<account_hash>/<image-id>/<variant-or-options>` (hosted) | ✅ | ✅ | Resolves variants against the configured `Image.Plug.VariantStore`. The implicit `"public"` variant is always seeded. |
@@ -41,7 +41,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 ### Resize / sizing
 
 | Key (alias) | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `width` (`w`) | ✅ | Pixels or `auto`. A fraction is dropped, as Cloudflare does. A side that follows from the aspect ratio is rounded down to a whole pixel, as Cloudflare does. |
 | `height` (`h`) | ✅ | Pixels; a fraction is dropped. |
 | `fit` | ✅ | `aspect-crop`, `contain`, `cover`, `crop`, `pad`, `scale-down`, `scale-up`, `squeeze` — every documented value. `pad` never enlarges the image within the canvas and `scale-up` never shrinks it, as Cloudflare documents. With no `fit`, `scale-down`, Cloudflare's default. |
@@ -52,7 +52,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 ### Output / format
 
 | Key (alias) | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `quality` (`q`) | ✅ | `1..100` or named (`high`, `medium-high`, `medium-low`, `low`). |
 | `format` (`f`) | ✅ | `auto`, `avif`, `webp`, `jpeg`, `baseline-jpeg`, `json`, plus `png` (we add this; Cloudflare emits PNG only via source-format pass-through). A JPEG is progressive from 22,500 pixels (150 × 150) and baseline below, as on Cloudflare; `baseline-jpeg` always baseline. |
 | `metadata` | ✅ | `keep` preserves all EXIF; `none` strips everything; `copyright` (default) preserves copyright + orientation via `Image.minimize_metadata/2`. |
@@ -63,7 +63,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 ### Effects
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `background` | ✅ | Hex (`#rgb`/`#rrggbb`), CSS name, or `rgb()`, `rgba()`, `hsl()` and `hsla()` with commas, escaped (`%2C`) or not. As an extension, the other CSS forms Cloudflare refuses, such as `#rrggbbaa` and `rgb(255 0 0)`, work too. Fills transparency, and the padding of `fit=pad`, which is white without it. A translucent colour stays translucent, and is opaque in a JPEG, as on the live CDN. |
 | `blur` | ✅ | `0..250`, rounded to a whole radius as Cloudflare does. Cloudflare blurs with a triangular kernel of radius `N`; a Gaussian of the same spread, sigma `sqrt(N(N + 2)) / 2`, stands in for it and differs by under 1.2 levels in 255 from the live CDN. Larger values clamp to 250. |
 | `sharpen` | ✅ | `0..10`, decimals allowed: that many times the difference between a pixel and the average of the 3×3 pixels around it, as on the live CDN. |
@@ -79,7 +79,7 @@ A `saturation` over `1` turns the Okhsl saturation `s` of a pixel into `1 - (1 -
 ### Geometry
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `rotate` | ⚠️ | Cloudflare documents `90`, `180`, `270`. We accept any multiple of 90 (and reject the rest), so `360` works while Cloudflare may reject it. Rotation runs before the resize, so `width` and `height` refer to the rotated image, as Cloudflare documents. |
 | `flip` | ✅ | `h`, `v`, `hv`. Runs before rotation and resizing, as Cloudflare documents. |
 | `trim` | ✅ | `border` (auto-trim) and explicit `top;right;bottom;left`. |
@@ -88,13 +88,13 @@ A `saturation` over `1` turns the Okhsl saturation `s` of a pixel into `1 - (1 -
 ### Drawing / overlays
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `draw` | ⚠️ | Cloudflare's docs only define `draw` for the Workers binding (a JSON array). We invent a URL grammar of the form `draw=url(<absolute-url>);width=N;height=N;fit=...;gravity=...;opacity=0.5;repeat=true|x|y;top=N;right=N;bottom=N;left=N;background=#hex;rotate=90`. Multiple `draw=` entries become multiple layers in declaration order. The inner `url(...)` and `;` separators must be percent-encoded so the path-split survives. Each overlay is loaded through the source resolver (SVG only if `:allowed_formats` admits it), sized by the same `fit` and `gravity` rules as the main image (`pad` pads transparently), rotated, backed by `background`, faded by `opacity`, tiled by `repeat` (`true` over the whole image from its top-left corner, `x` a row at the overlay's vertical position, `y` a column at its horizontal position) and composited at its position. |
 
 ### Misc
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `segment` | ⚠️ | `foreground` is parsed and stored on the IR. The interpreter is currently a no-operation; subject segmentation lands in a future milestone. |
 | `onerror` | ⚠️ | `redirect` is parsed and maps to `pipeline.on_error = :fallback_to_source`. We do not yet honour the URL-level value over the plug-level `:on_error` config — the plug config wins. |
 
@@ -139,7 +139,7 @@ Cloudflare's documented URL grammar is consumed by client markup the developer w
 ## Conformance summary
 
 | Category | Conformance | Notes |
-| --- | --- | --- |
+|---|---|---|
 | URL forms | High | Both `/cdn-cgi/image/...` and hosted forms, signed or not. |
 | Sizing options (`width`/`height`/`fit`/`gravity`/`dpr`) | High | `face-zoom` acts only when the optional `:image_vision` dependency is loaded. |
 | Output format negotiation (`format=auto`, `Accept`) | High | AVIF gated on libvips capability; documented soft fallback. |

@@ -303,11 +303,25 @@ defmodule Image.Plug.SourceResolver.File do
     Regex.compile!("\\A" <> source <> "\\z")
   end
 
-  defp glob_tokens("", acc), do: Enum.reverse(acc)
-  defp glob_tokens("**/" <> rest, acc), do: glob_tokens(rest, ["(?:[^/]*/)*" | acc])
-  defp glob_tokens("**" <> rest, acc), do: glob_tokens(rest, [".*" | acc])
-  defp glob_tokens("*" <> rest, acc), do: glob_tokens(rest, ["[^/]*" | acc])
-  defp glob_tokens("?" <> rest, acc), do: glob_tokens(rest, ["[^/]" | acc])
+  defp glob_tokens("", acc) do
+    Enum.reverse(acc)
+  end
+
+  defp glob_tokens("**/" <> rest, acc) do
+    glob_tokens(rest, ["(?:[^/]*/)*" | acc])
+  end
+
+  defp glob_tokens("**" <> rest, acc) do
+    glob_tokens(rest, [".*" | acc])
+  end
+
+  defp glob_tokens("*" <> rest, acc) do
+    glob_tokens(rest, ["[^/]*" | acc])
+  end
+
+  defp glob_tokens("?" <> rest, acc) do
+    glob_tokens(rest, ["[^/]" | acc])
+  end
 
   defp glob_tokens(<<char::utf8, rest::binary>>, acc) do
     glob_tokens(rest, [Regex.escape(<<char::utf8>>) | acc])
@@ -348,7 +362,9 @@ defmodule Image.Plug.SourceResolver.File do
     end
   end
 
-  defp ensure_regular(:regular, _absolute_path), do: :ok
+  defp ensure_regular(:regular, _absolute_path) do
+    :ok
+  end
 
   defp ensure_regular(other, absolute_path) do
     {:error,
@@ -385,7 +401,9 @@ defmodule Image.Plug.SourceResolver.File do
     end
   end
 
-  defp mtime_to_unix(unix) when is_integer(unix), do: unix
+  defp mtime_to_unix(unix) when is_integer(unix) do
+    unix
+  end
 
   defp mtime_to_datetime(unix) when is_integer(unix) do
     case DateTime.from_unix(unix) do
@@ -395,5 +413,7 @@ defmodule Image.Plug.SourceResolver.File do
   end
 
   # Image.open/2 returns `{:error, %Image.Error{message: binary}}`.
-  defp format_reason(%{message: message}) when is_binary(message), do: message
+  defp format_reason(%{message: message}) when is_binary(message) do
+    message
+  end
 end

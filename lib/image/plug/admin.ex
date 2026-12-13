@@ -58,8 +58,13 @@ defmodule Image.Plug.Admin do
     }
   end
 
-  defp normalise_store({module, opts}) when is_atom(module) and is_list(opts), do: {module, opts}
-  defp normalise_store(module) when is_atom(module), do: {module, []}
+  defp normalise_store({module, opts}) when is_atom(module) and is_list(opts) do
+    {module, opts}
+  end
+
+  defp normalise_store(module) when is_atom(module) do
+    {module, []}
+  end
 
   @impl Plug
   def call(%Plug.Conn{} = conn, %{} = config) do
@@ -74,13 +79,33 @@ defmodule Image.Plug.Admin do
     end
   end
 
-  defp route(%Plug.Conn{method: "GET", path_info: []}), do: {:list}
-  defp route(%Plug.Conn{method: "GET", path_info: [name]}), do: {:get, name}
-  defp route(%Plug.Conn{method: "POST", path_info: []}), do: {:create}
-  defp route(%Plug.Conn{method: "PUT", path_info: [name]}), do: {:upsert, name}
-  defp route(%Plug.Conn{method: "PATCH", path_info: [name]}), do: {:patch, name}
-  defp route(%Plug.Conn{method: "DELETE", path_info: [name]}), do: {:delete, name}
-  defp route(_conn), do: :unknown
+  defp route(%Plug.Conn{method: "GET", path_info: []}) do
+    {:list}
+  end
+
+  defp route(%Plug.Conn{method: "GET", path_info: [name]}) do
+    {:get, name}
+  end
+
+  defp route(%Plug.Conn{method: "POST", path_info: []}) do
+    {:create}
+  end
+
+  defp route(%Plug.Conn{method: "PUT", path_info: [name]}) do
+    {:upsert, name}
+  end
+
+  defp route(%Plug.Conn{method: "PATCH", path_info: [name]}) do
+    {:patch, name}
+  end
+
+  defp route(%Plug.Conn{method: "DELETE", path_info: [name]}) do
+    {:delete, name}
+  end
+
+  defp route(_conn) do
+    :unknown
+  end
 
   # ---------- handlers ----------
 
@@ -282,21 +307,45 @@ defmodule Image.Plug.Admin do
     }
   end
 
-  defp inspect_value(nil), do: nil
-  defp inspect_value(value) when is_boolean(value), do: value
-  defp inspect_value(value) when is_atom(value), do: Atom.to_string(value)
-  defp inspect_value(value) when is_number(value), do: value
-  defp inspect_value(value) when is_binary(value), do: value
+  defp inspect_value(nil) do
+    nil
+  end
+
+  defp inspect_value(value) when is_boolean(value) do
+    value
+  end
+
+  defp inspect_value(value) when is_atom(value) do
+    Atom.to_string(value)
+  end
+
+  defp inspect_value(value) when is_number(value) do
+    value
+  end
+
+  defp inspect_value(value) when is_binary(value) do
+    value
+  end
 
   defp inspect_value(value) do
     inspect(value, limit: :infinity, printable_limit: :infinity)
   end
 
-  defp datetime_to_iso(nil), do: nil
-  defp datetime_to_iso(%DateTime{} = dt), do: DateTime.to_iso8601(dt)
+  defp datetime_to_iso(nil) do
+    nil
+  end
 
-  defp ensure_map(value) when is_map(value), do: value
-  defp ensure_map(_other), do: %{}
+  defp datetime_to_iso(%DateTime{} = dt) do
+    DateTime.to_iso8601(dt)
+  end
+
+  defp ensure_map(value) when is_map(value) do
+    value
+  end
+
+  defp ensure_map(_other) do
+    %{}
+  end
 
   # ---------- request body / response ----------
 

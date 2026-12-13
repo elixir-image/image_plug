@@ -117,7 +117,7 @@ forward "/admin/variants",
 Routes mirror Cloudflare's variant API:
 
 | Method   | Path     | Action |
-| -------- | -------- | ------ |
+|---|---|---|
 | `GET`    | `/`      | List all variants. |
 | `GET`    | `/:name` | Fetch one variant. |
 | `POST`   | `/`      | Create a variant. 409 on name conflict. |
@@ -132,7 +132,7 @@ Bodies use the canonical JSON shape `{"name": ..., "options": ..., "metadata": {
 `Image.Plug.init/1` accepts:
 
 | Option | Default | Meaning |
-| ------ | ------- | ------- |
+|---|---|---|
 | `:provider` | _required_ | `{module, opts}` for an `Image.Plug.Provider`. |
 | `:source_resolver` | _required_ | `{module, opts}` for an `Image.Plug.SourceResolver`. |
 | `:variant_store` | `{Image.Plug.VariantStore.ETS, []}` | `{module, opts}`. |

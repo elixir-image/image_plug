@@ -149,7 +149,9 @@ defmodule Image.Plug.Provider.IIIF.URL do
     end
   end
 
-  defp split_path(""), do: []
+  defp split_path("") do
+    []
+  end
 
   defp split_path(path) when is_binary(path) do
     path
@@ -158,7 +160,9 @@ defmodule Image.Plug.Provider.IIIF.URL do
     |> String.split("/", trim: true)
   end
 
-  defp strip_prefix(path_info, [], _label), do: {:ok, path_info}
+  defp strip_prefix(path_info, [], _label) do
+    {:ok, path_info}
+  end
 
   defp strip_prefix(path_info, segments, _label) do
     if List.starts_with?(path_info, segments) do

@@ -133,6 +133,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     "redeye" => "cloudinary `e_redeye` is not implemented"
   }
 
+  @unsupported_keys %{
+    "t" =>
+      "cloudinary named transformations (`t_<name>`) are server-side aliases not modelled by the IR",
+    "u" => "cloudinary underlay `u_` is not implemented",
+    "if" => "cloudinary conditional transforms (`if_...`) are not implemented",
+    "vc" => "cloudinary video codec `vc_` is video-only",
+    "ac" => "cloudinary audio codec `ac_` is video-only",
+    "br" => "cloudinary bitrate `br_` is video-only"
+  }
+
   # A colour is `rgb:` and hex digits, as Cloudinary writes it, hex digits
   # alone, with or without `#`, or a CSS name.
   defp cloudinary_color(key, "rgb:" <> hex = value) do
@@ -156,12 +166,16 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     String.match?(value, ~r/^[0-9a-fA-F]+$/)
   end
 
-  defp hex_color?(_value), do: false
+  defp hex_color?(_value) do
+    false
+  end
 
   # Re-join consecutive `["rgb", "<hex>"]` pairs that an outer
   # colon-split has separated. `["rgb", "abcdef", "50", "rgb", "fedcba"]`
   # → `["rgb:abcdef", "50", "rgb:fedcba"]`.
-  defp glue_rgb([]), do: []
+  defp glue_rgb([]) do
+    []
+  end
 
   defp glue_rgb(["rgb", hex | rest]) do
     ["rgb:" <> hex | glue_rgb(rest)]
@@ -170,16 +184,6 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   defp glue_rgb([head | rest]) do
     [head | glue_rgb(rest)]
   end
-
-  @unsupported_keys %{
-    "t" =>
-      "cloudinary named transformations (`t_<name>`) are server-side aliases not modelled by the IR",
-    "u" => "cloudinary underlay `u_` is not implemented",
-    "if" => "cloudinary conditional transforms (`if_...`) are not implemented",
-    "vc" => "cloudinary video codec `vc_` is video-only",
-    "ac" => "cloudinary audio codec `ac_` is video-only",
-    "br" => "cloudinary bitrate `br_` is video-only"
-  }
 
   @doc """
   Parses a Cloudinary transform string into an `Image.Plug.Pipeline`.
@@ -223,7 +227,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     |> reduce_entries(strict?)
   end
 
-  defp split_entries(""), do: []
+  defp split_entries("") do
+    []
+  end
 
   # Transform stages are separated by `/` (the URL's path segments); each entry
   # carries the index of its stage.
@@ -864,9 +870,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:pixel, 0}
   end
 
-  defp crop_offset(nil), do: 0
-  defp crop_offset({:pixel, value}), do: value
-  defp crop_offset({:relative, value}), do: {:relative, value}
+  defp crop_offset(nil) do
+    0
+  end
+
+  defp crop_offset({:pixel, value}) do
+    value
+  end
+
+  defp crop_offset({:relative, value}) do
+    {:relative, value}
+  end
 
   defp focal_gravity({:pixel, x}, {:pixel, y}) do
     {:ok, {:pixel, x, y}}
@@ -922,7 +936,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     %Operations.Resize{fit: :squeeze}
   end
 
-  defp ensure_resize(%Operations.Resize{} = resize), do: resize
+  defp ensure_resize(%Operations.Resize{} = resize) do
+    resize
+  end
 
   # Cloudinary takes whole degrees of either sign. A dot separates rotations
   # made one after another, so `a_22.5` turns by 22 and then 5 degrees.
@@ -1044,12 +1060,21 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # context-specific messages.
   defp parse_int_in_range_value(value, range) when is_binary(value) do
     case Number.parse_integer(value) do
-      {n, ""} -> if n in range, do: {:ok, n}, else: :error
-      _ -> :error
+      {n, ""} ->
+        if n in range do
+          {:ok, n}
+        else
+          :error
+        end
+
+      _ ->
+        :error
     end
   end
 
-  defp parse_int_in_range_value(_value, _range), do: :error
+  defp parse_int_in_range_value(_value, _range) do
+    :error
+  end
 
   # An integer is a coordinate in source pixels; a decimal is relative to the
   # image. Cloudinary refuses a plus sign.
@@ -1259,7 +1284,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, %{acc | output: %{acc.output | color_profile: :srgb}}}
   end
 
-  defp apply_entry("fl", "preserve_transparency", acc, _strict?), do: {:ok, acc}
+  defp apply_entry("fl", "preserve_transparency", acc, _strict?) do
+    {:ok, acc}
+  end
 
   # Bare, `:semi` and `:steep` are progressive at any size and `:none`
   # baseline (measured 2026-12-13); the scan scripts of `:semi` and
@@ -1277,7 +1304,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     {:ok, %{acc | output: %{acc.output | lossy: true}}}
   end
 
-  defp apply_entry("fl", value, _acc, _strict?), do: {:error, invalid("fl", value)}
+  defp apply_entry("fl", value, _acc, _strict?) do
+    {:error, invalid("fl", value)}
+  end
 
   # Rounded corners ----------------------------------------------------
   #
@@ -1461,7 +1490,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
-  defp apply_effect("blur", "", acc), do: apply_effect("blur", "100", acc)
+  defp apply_effect("blur", "", acc) do
+    apply_effect("blur", "100", acc)
+  end
 
   # A true gaussian of sigma `n / 100`, up to 2000, and no blur at all for
   # 0 and 1 (measured on the live CDN, 2026-12-12).
@@ -1569,7 +1600,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # `e_vignette[:N]` — N is 0..100, default 20. Cloudinary reads a number
   # outside the range as the nearest end of it.
-  defp apply_effect("vignette", "", acc), do: apply_effect("vignette", "20", acc)
+  defp apply_effect("vignette", "", acc) do
+    apply_effect("vignette", "20", acc)
+  end
 
   defp apply_effect("vignette", value, acc) do
     case Number.parse_integer(value) do
@@ -1585,7 +1618,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # `e_sepia[:N]` — N is a percentage, 80 without a value. Cloudinary
   # documents 1 to 100 and takes any integer. 0 is mostly yellow, not the
   # image as it is (measured on the live CDN, 2026-12-13).
-  defp apply_effect("sepia", "", acc), do: apply_effect("sepia", "80", acc)
+  defp apply_effect("sepia", "", acc) do
+    apply_effect("sepia", "80", acc)
+  end
 
   defp apply_effect("sepia", "+" <> _digits = value, _acc) do
     {:error, invalid("e_sepia", value)}
@@ -1628,7 +1663,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # `5`. We map straight through to `Image.posterize/2`'s
   # tonal-quantisation; Cloudinary's full effect also adds an
   # edge-detect overlay we don't model.
-  defp apply_effect("cartoonify", "", acc), do: apply_effect("cartoonify", "5", acc)
+  defp apply_effect("cartoonify", "", acc) do
+    apply_effect("cartoonify", "5", acc)
+  end
 
   defp apply_effect("cartoonify", value, acc) do
     case parse_int_in_range_value(value, 2..256) do
@@ -1645,7 +1682,9 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # the bottom edge by default (matches Cloudinary's documented
   # default). Cloudinary's directional flavours
   # (`e_fade_top` etc.) aren't modelled.
-  defp apply_effect("fade", "", acc), do: apply_effect("fade", "20", acc)
+  defp apply_effect("fade", "", acc) do
+    apply_effect("fade", "20", acc)
+  end
 
   defp apply_effect("fade", value, acc) do
     case parse_int_in_range_value(value, 0..100) do

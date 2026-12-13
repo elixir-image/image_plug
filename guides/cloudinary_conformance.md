@@ -7,7 +7,7 @@ The reference is [Cloudinary's published transformation reference](https://cloud
 ## URL forms
 
 | Form | Cloudinary | `image_plug` | Notes |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | `<host>/<account>/image/upload/<transforms>/<source>` (single stage) | ✅ | ✅ | The everyday delivery URL. Source resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<account>/image/upload/<stage1>/<stage2>/<source>` (chained transforms) | ✅ | ✅ | Each stage is applied to the result of the one before, as Cloudinary does; see [Chained transforms](#chained-transforms). |
 | `<host>/<account>/image/fetch/<transforms>/<https-url>` (web proxy) | ✅ | ✅ | Cloudinary accepts the absolute URL either fully percent-encoded or in the natural form (split across path segments); both work. Source kind is `:url`. |
@@ -44,7 +44,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 ### Sizing
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `w_<n>` | ✅ | Pixels, or with a decimal point a fraction of the image as the stage receives it: `w_0.5` is half the width and `w_1.0` all of it. Two decimals count and the size is rounded down, as on the live CDN. When `h_` is not given it takes the same fraction; a whole `h_` beside a relative `w_` is a multiple of the height. |
 | `h_<n>` | ✅ | As `w_`, relative to the height. |
 | `dpr_<n>` | ⚠️ | Any positive number, such as `1.5` or `2.0`, with the size rounded to whole pixels. With relative sides and both of them given, `c_fit` is a pixel larger on the live CDN in places. We cap it at 3, which Cloudinary does not; `dpr_auto` is not supported. |
@@ -73,7 +73,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 ### Format / output
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `q_<n>` | ✅ | 1..100. A decimal is rounded to a whole quality. |
 | `q_auto` / `q_auto:eco` / `q_auto:good` / `q_auto:best` | ⚠️ | All map to encoder default (85) plus `compression: :fast`. Cloudinary's content-aware quality model is not implemented. |
 | `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` | ✅ | |
@@ -87,7 +87,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 ### Effects
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `b_rgb:<hex>` / `b_<color>` | ✅ | Hex (`rgb:RRGGBB[AA]`) or named colour. Fills transparency, and the padding of `c_pad`, `c_lpad` and `c_mpad`, which is transparent without it (white in a JPEG), as Cloudinary does. Except with a padded resize it is filled in last, so it shows behind rounded corners, an opacity and a translucent border. A translucent colour stays translucent; in a JPEG it is opaque, or over white with a padded resize, as on the live CDN. `b_auto` is not supported. |
 | `e_blur:<n>` | ✅ | A Gaussian blur of sigma `n / 100`, in pixels of the resized image, as on the live CDN. `0` and `1` do nothing, anything over `2000` is `2000`, and `e_blur` alone is `100`. |
 | `e_sharpen:<n>` | ✅ | An unsharp mask with a Gaussian of sigma `n / 100`, as on the live CDN. `0` does nothing and anything over `2000` is `2000`. `e_sharpen` alone is its own mask, of sigma `1.5`, not the documented `100`. |
@@ -111,7 +111,7 @@ The contrast is `(s(v) - s(0)) / (s(1) - s(0))` for a channel `v` from 0 to 1, w
 ### Geometry
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `a_<n>` | ✅ | Any whole angle, clockwise; a dot separates angles that are added, so `a_22.5` is 27 degrees, as on the live CDN; negative is counter-clockwise. Within a stage the image is rotated before it is resized, as Cloudinary does. Corners are transparent, white in a JPEG, or the colour of `b_`. |
 | `a_ignore` | ✅ | Keeps the pixels as stored. Without it the image is turned upright from its EXIF orientation, as Cloudinary does by default. |
 | `a_auto_right` / `a_auto_left` / `a_vflip` / `a_hflip` | ❌ | Compound rotation modes not implemented. |
@@ -123,7 +123,7 @@ The contrast is `(s(v) - s(0)) / (s(1) - s(0))` for a channel `v` from 0 to 1, w
 ### Overlays
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `l_<public-id>` | ⚠️ | Single-layer base form supported; the public-id is resolved through the configured `SourceResolver` as a path. Composite overlay positioning (`g_`/`x_`/`y_` per-overlay) is not implemented. |
 | `l_text:<font>:<text>` | ❌ | Text overlays not implemented. |
 | `u_<public-id>` | ❌ | Underlays not implemented. |
@@ -131,7 +131,7 @@ The contrast is `(s(v) - s(0)) / (s(1) - s(0))` for a channel `v` from 0 to 1, w
 ### Misc
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `cs_srgb` / `cs_tinysrgb` / `cs_cmyk` / `cs_no_cmyk` | ✅ | Converts by the colour profile of the source, if it has one, and removes it. `cs_tinysrgb` and `cs_no_cmyk` both map to `:srgb` (Cloudinary's tinification is a product layer, not a libvips colorspace). |
 | `cs_<other>` (Adobe RGB, custom ICC profiles) | ⚠️ | `Image.to_colorspace/3` (ICC-driven) shipped in `:image` 0.67 and the IR has `Operations.IccTransform{}` wired through the interpreter. URL parsers deliberately don't synthesise this operation — custom ICC paths shouldn't be URL-controllable. Compose `IccTransform` programmatically when needed. |
 | `t_<name>` | ❌ | Named (server-side alias) transformations are not modelled by the IR. Returns `:unsupported_option`. |
@@ -181,7 +181,7 @@ An animated GIF or WebP source is served as its first frame, where the live CDN 
 ## Conformance summary
 
 | Category | Conformance | Notes |
-| --- | --- | --- |
+|---|---|---|
 | URL forms | High | Upload, fetch, signed and chained-transform URLs all wire-compatible. |
 | Sizing options (`w`/`h`/`c_`/`g_`/`x_`/`y_`) | High | `c_imagga_*` and `g_auto:*` approximated. |
 | Output format (`f_`, `q_`, `dpr_`) | High | `q_auto` doesn't auto-tune; `dpr_` capped at 3. |

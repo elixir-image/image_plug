@@ -232,8 +232,13 @@ defmodule Image.Plug.Provider.ImageKit.Signing do
     end)
   end
 
-  defp rebuild(path, []), do: path
-  defp rebuild(path, params), do: "#{path}?#{Enum.join(params, "&")}"
+  defp rebuild(path, []) do
+    path
+  end
+
+  defp rebuild(path, params) do
+    "#{path}?#{Enum.join(params, "&")}"
+  end
 
   defp check_expiry(nil, _now) do
     {:ok, nil}

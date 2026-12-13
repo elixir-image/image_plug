@@ -239,7 +239,9 @@ defmodule Image.Plug.Options do
     :ok
   end
 
-  defp validate_signing!(nil), do: nil
+  defp validate_signing!(nil) do
+    nil
+  end
 
   defp validate_signing!(%{keys: [_ | _] = keys} = signing) when is_list(keys) do
     if Enum.all?(keys, &is_binary/1) do

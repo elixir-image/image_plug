@@ -7,7 +7,7 @@ The reference is [imgix's published rendering API](https://docs.imgix.com/en/lat
 ## URL forms
 
 | Form | imgix | `image_plug` | Notes |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | `<host>/<source-path>?<options>` (web folder) | ✅ | ✅ | Source path resolved by the configured `Image.Plug.SourceResolver`. |
 | `<host>/<percent-encoded-https-url>?<options>` (web proxy) | ✅ | ✅ | Single percent-encoded path segment. Resolved by `SourceResolver.HTTP`. |
 | Signed URLs (`?s=<hex>`) | ✅ | ✅ | MD5 of the secure URL token, path and query, as imgix and its SDKs sign. |
@@ -37,7 +37,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 ### Sizing
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `w` | ✅ | Pixels above 1, or up to 1 a fraction of the image's width: `w=0.5` is half of it and `w=1` all of it, as on imgix. |
 | `h` | ✅ | As `w`, relative to the height. |
 | `dpr` | ⚠️ | Any positive number, such as `1.5`, with the size rounded to whole pixels. imgix accepts up to 5; we cap at 3 (matches what every browser actually requests). |
@@ -59,7 +59,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 ### Format / output
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `q` | ✅ | 1..100. |
 | `fm=jpg` / `jpeg` / `pjpg` / `png` / `webp` / `avif` | ✅ | `pjpg` is a progressive JPEG. Any other JPEG is progressive when it has more than 16,384 pixels (128 × 128) and baseline otherwise, as on imgix. |
 | `fm=jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
@@ -71,7 +71,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 ### Effects
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `bg` | ✅ | Hex `RGB`, `ARGB`, `RRGGBB` or `AARRGGBB` (alpha first, as imgix reads it), or a colour keyword. Fills transparency, and pads `fit=fill` and `fit=fillmax`. A translucent colour stays translucent, and is opaque in a JPEG, as on the live CDN. |
 | `fill=solid` / `fill-color` | ✅ | `fill-color` pads `fit=fill` and `fit=fillmax`, ahead of `bg`; `fill=solid` with no colour pads with transparency. With no colour at all imgix does not pad: `fill` acts as `clip` and `fillmax` as `max`. `fill=blur` and `fill=gen` are not supported. |
 | `blur` | ✅ | A Gaussian blur of sigma `n / 10`, in pixels of the resized image, over linear light and with the image mirrored at its edges, as on the live CDN. Decimals are read, up to `6` does nothing, and anything over `2000` is `2000`. |
@@ -89,7 +89,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 ### Geometry
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `flip=h/v/hv` | ✅ | |
 | `rot` | ✅ | Any angle, counter-clockwise. The image keeps its frame and is zoomed so no corner shows, as imgix does. Padding is added after it. |
 | `orient` / `or` (EXIF orientation override) | ✅ | `1..8` per the EXIF orientation enumeration, or `90`, `180`, `270`. Replaces the image's own orientation before it is turned upright, as imgix does. |
@@ -100,7 +100,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 ### Overlays
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `mark` (overlay URL) | ✅ | Resolved through the configured `SourceResolver`. If your deployment doesn't include `:url` resolution, `mark=https://...` errors with `:invalid_option`. Drawn bottom-right, 5 pixels from the edges, by default. `mark[1]` to `mark[3]` are further layers, each with its own indexed styles (`mark-w[1]`). `mark-base` prefixes a relative `mark`. |
 | `mark-w`, `mark-h`, `mark-scale`, `mark-fit` | ✅ | Pixels, or a decimal fraction of the base less `mark-pad` on both sides; `mark-scale` is a percentage of the base width less one pad. `mark-fit` is `clip`, `crop`, `max` or `scale`. Measured on the live CDN; a few sizes differ by one pixel in rounding. |
 | `mark-align`, `mark-pad`, `mark-x`, `mark-y`, `mark-anchor` | ✅ | Alignment and padding (pixels or a fraction of the base) as imgix does; `mark-x` / `mark-y` place the anchor point and replace their axis's alignment. Measured on the live CDN. |
@@ -112,7 +112,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 ### Misc
 
 | Key | Status | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `cs=srgb` / `cs=cmyk` / `cs=rgb` / `cs=strip` | ✅ | Wraps `Image.to_colorspace/2`. Converts by the colour profile of the source, if it has one, and removes it. `strip` is the same as `srgb`. |
 | `cs=adobergb1998` | ❌ | Adobe RGB is an ICC-profile target, and neither libvips nor `image` ships its profile (their built-in ones are sRGB, CMYK and Display P3). Returns `:unsupported_option`. |
 | `expires` | ✅ | Used by signing; the verifier rejects after this unix-seconds timestamp. |
@@ -151,7 +151,7 @@ An animated GIF or WebP source is served as its first frame, where the live CDN 
 ## Conformance summary
 
 | Category | Conformance | Notes |
-| --- | --- | --- |
+|---|---|---|
 | URL forms | Full | Web folder + web proxy + signed. |
 | Sizing options (`w`/`h`/`fit`/`crop`/`fp-x`/`fp-y`) | High | Every documented fit mode. |
 | Output format (`fm`, `auto=format`) | High | `auto=enhance` approximated with `Image.enhance/2`; `fm=jp2` not encoded. |

@@ -396,8 +396,13 @@ defmodule Image.Plug.Pipeline.EncoderTest do
     progressive_frame?(segments)
   end
 
-  defp progressive_frame?(<<0xFF, 0xC2, _rest::binary>>), do: true
-  defp progressive_frame?(<<0xFF, marker, _rest::binary>>) when marker in [0xC0, 0xC1], do: false
+  defp progressive_frame?(<<0xFF, 0xC2, _rest::binary>>) do
+    true
+  end
+
+  defp progressive_frame?(<<0xFF, marker, _rest::binary>>) when marker in [0xC0, 0xC1] do
+    false
+  end
 
   defp progressive_frame?(<<0xFF, _marker, length::16, rest::binary>>) do
     progressive_frame?(binary_part(rest, length - 2, byte_size(rest) - length + 2))
