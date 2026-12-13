@@ -224,8 +224,9 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
                Options.parse("w_100,dpr_5")
     end
 
+    # A decimal stays a float, which `c_fit` and `c_limit` round by.
     test "dpr_ may be a decimal" do
-      for {value, dpr} <- [{"2.0", 2}, {"1.5", 1.5}, {"0.5", 0.5}, {"2.", 2}, {"9.5", 3}] do
+      for {value, dpr} <- [{"2.0", 2.0}, {"1.5", 1.5}, {"0.5", 0.5}, {"2.", 2.0}, {"9.5", 3.0}] do
         assert {:ok,
                 %Pipeline{
                   operations: [%Operations.Resize{dpr: ^dpr}],
@@ -281,6 +282,22 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
         assert {options, resize.width, resize.height} ==
                  {options, {:relative, 0.33, rounding}, {:relative, 0.77, rounding}}
+      end
+    end
+
+    test "c_fit and c_limit round the box toward the image with a dpr_ written as a decimal" do
+      for {options, box_rounding} <- [
+            {"w_0.41,h_0.41,c_fit,dpr_1.0", :toward_source},
+            {"w_355,c_limit,dpr_1.37", :toward_source},
+            {"w_0.41,c_fit/dpr_2.0", :toward_source},
+            {"w_0.41,h_0.41,c_fit,dpr_2", :nearest},
+            {"w_0.41,h_0.41,c_fit", :nearest},
+            {"w_0.41,h_0.41,c_pad,dpr_2.0", :nearest},
+            {"w_0.41,h_0.41,c_scale,dpr_2.0", :nearest},
+            {"w_0.41,h_0.41,c_fill,dpr_2.0", :nearest}
+          ] do
+        assert {:ok, %Pipeline{operations: [resize | _]}} = Options.parse(options)
+        assert {options, resize.box_rounding} == {options, box_rounding}
       end
     end
 

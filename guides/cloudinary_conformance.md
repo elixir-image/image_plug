@@ -47,7 +47,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 |---|---|---|
 | `w_<n>` | ✅ | Pixels, or with a decimal point a fraction of the image as the stage receives it: `w_0.5` is half the width and `w_1.0` all of it. Two decimals count and the size is rounded down, as on the live CDN. When `h_` is not given it takes the same fraction; a whole `h_` beside a relative `w_` is a multiple of the height. |
 | `h_<n>` | ✅ | As `w_`, relative to the height. |
-| `dpr_<n>` | ⚠️ | Any positive number, such as `1.5` or `2.0`, with the size rounded to whole pixels. With relative sides and both of them given, `c_fit` is a pixel larger on the live CDN in places. We cap it at 3, which Cloudinary does not; `dpr_auto` is not supported. |
+| `dpr_<n>` | ⚠️ | Any positive number, such as `1.5` or `2.0`, with the size rounded to whole pixels. Written as a decimal, even `dpr_1.0`, it makes `c_fit` and `c_limit` round each side of the box toward the image's own, up when reducing and down when enlarging, as on the live CDN, where `dpr_2` and other integers round to the nearest. We cap it at 3, which Cloudinary does not; `dpr_auto` is not supported. |
 | `c_scale` | ✅ | Maps to `Resize{fit: :squeeze}` (force exact dims). It is also the default when no `c_` is given. |
 | `c_fit` | ✅ | Maps to `Resize{fit: :contain}`. The side that follows from the aspect ratio is rounded and the image stretched to the rounded box, as on the live CDN, for `c_limit`, `c_mfit` and the pad modes too. |
 | `c_limit` | ✅ | Maps to `Resize{fit: :scale_down}`. |

@@ -97,7 +97,12 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
 
   With `whole_pixels?: true`, as on Cloudinary, the box is worked out in whole
   pixels before the image is scaled to it. A fit within the box stretches the
-  image to the rounded box rather than scaling both sides by one factor. A
+  image to the rounded box rather than scaling both sides by one factor. With
+  `box_rounding: :toward_source` too, the box of a fit within it is worked
+  out on both sides, a missing side from the aspect ratio, and each side is
+  rounded toward the image's own side: up when the image is reduced, down
+  when it is enlarged. Cloudinary does this for `c_fit` and `c_limit` with a
+  `dpr_` written as a decimal. A
   `:cover` or `:crop` given one side covers the box that side and the rounded
   other side make. One that reduces the image, placed by a compass gravity or a
   point, cuts the box's aspect ratio out of the image first: the cut side is
@@ -191,7 +196,8 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
           x_position: position(),
           y_position: position(),
           rounding: :nearest | :down | :up,
-          whole_pixels?: boolean()
+          whole_pixels?: boolean(),
+          box_rounding: :nearest | :toward_source
         }
 
   defstruct width: nil,
@@ -227,7 +233,10 @@ defmodule Image.Plug.Pipeline.Operations.Resize do
             rounding: :nearest,
             # Whether the box is worked out in whole pixels before the image
             # is scaled to it, as Cloudinary does.
-            whole_pixels?: false
+            whole_pixels?: false,
+            # How the sides of that box become whole pixels: to the nearest,
+            # or toward the image's own side.
+            box_rounding: :nearest
 
   @pad_fits [:pad, :pad_scale_down, :pad_unscaled, :pad_extract]
 

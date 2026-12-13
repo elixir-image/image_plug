@@ -84,6 +84,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* Cloudinary `c_fit` and `c_limit` with a `dpr_` written as a decimal, such as `dpr_1.0` or `dpr_1.37`, round each side of the box toward the image, as the live CDN does, instead of coming out a pixel off.
+
 * ImageKit `r-` past half the shorter side makes elliptical corners, each radius reduced to half its own side, and fits its arcs to the radius as given, as the live CDN does. This needs `Image.rounded/2` with `radius: {x_radius, y_radius}`.
 
 * ImageKit `r-` cuts the square for a circle only past half the longer side, centred rounding down, and with `b-` cuts the bordered image back to the size asked for from its top-left corner, as the live CDN does. `Operations.Rounded` gains `:cut`.

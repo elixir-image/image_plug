@@ -2563,8 +2563,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   defp fitted_dimensions(%Operations.Resize{fit: fit, rounding: rounding} = resize, image) do
     source = {source_width, source_height} = {Image.width(image), Image.height(image)}
-    width = scaled_side(resize.width, source_width, resize.dpr)
-    height = scaled_side(resize.height, source_height, resize.dpr)
+    {width, height} = box_sides(resize, source)
 
     {fitted_width, _fitted_height} =
       fitted =
@@ -2578,6 +2577,54 @@ defmodule Image.Plug.Pipeline.Interpreter do
       fit in [:scale_down, :pad_scale_down] and fitted_width >= source_width -> source
       fit == :scale_up and fitted_width < source_width -> source
       true -> fitted
+    end
+  end
+
+  # The box a fit within it is worked out in. Rounded toward the image's
+  # own sides, both are found, a missing one from the aspect ratio, so the
+  # side that binds may be either. The resize has at least one side.
+  defp box_sides(%Operations.Resize{box_rounding: :toward_source} = resize, source) do
+    {source_width, source_height} = source
+    {width, height} = exact_box(resize, source)
+    {toward(width, source_width), toward(height, source_height)}
+  end
+
+  defp box_sides(resize, {source_width, source_height}) do
+    {scaled_side(resize.width, source_width, resize.dpr),
+     scaled_side(resize.height, source_height, resize.dpr)}
+  end
+
+  defp exact_box(%Operations.Resize{width: width, height: height, dpr: dpr}, source) do
+    {source_width, source_height} = source
+
+    case {exact_side(width, source_width, dpr), exact_side(height, source_height, dpr)} do
+      {width, nil} -> {width, width * source_height / source_width}
+      {nil, height} -> {height * source_width / source_height, height}
+      box -> box
+    end
+  end
+
+  defp exact_side(nil, _source, _dpr) do
+    nil
+  end
+
+  defp exact_side(:auto, source, dpr) do
+    source * dpr
+  end
+
+  defp exact_side(side, _source, dpr) when is_number(side) do
+    side * dpr
+  end
+
+  # Rounded to six places first, so that a side that is a whole number but
+  # for the error of a float product is that number.
+  defp toward(side, source) do
+    exact = Float.round(side * 1.0, 6)
+
+    cond do
+      exact < source -> max(ceil(exact), 1)
+      exact > source -> floor(exact)
+      true -> source
     end
   end
 

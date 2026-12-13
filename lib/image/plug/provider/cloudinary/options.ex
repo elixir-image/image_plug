@@ -597,7 +597,26 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     radius = corner_radius(acc, dpr)
     appended = Enum.map(acc.appended, &finish_operation(&1, acc.resize, radius, dpr))
 
-    %{acc | appended: appended, resize: scale_resize(round_sides(acc, dpr), dpr)}
+    resize =
+      acc
+      |> round_sides(dpr)
+      |> scale_resize(dpr)
+      |> round_box(acc.crop, dpr)
+
+    %{acc | appended: appended, resize: resize}
+  end
+
+  # With a `dpr_` written as a decimal, even `dpr_1.0`, `c_fit` and `c_limit`
+  # round each side of the box toward the image's own: `w_0.41,h_0.41` of
+  # 864x576 is 355x237 at `dpr_1.0` and 354x236 at `dpr_1` (measured on the
+  # live CDN, 2026-12-13).
+  defp round_box(%Operations.Resize{} = resize, crop, dpr)
+       when crop in ["fit", "limit"] and is_float(dpr) do
+    %{resize | box_rounding: :toward_source}
+  end
+
+  defp round_box(resize, _crop, _dpr) do
+    resize
   end
 
   defp finish_operation(%Operations.Rounded{} = rounded, _resize, radius, _dpr) do
@@ -1245,10 +1264,13 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     end
   end
 
+  # A `dpr_` written with a decimal point is kept as a float: Cloudinary
+  # rounds the box of `c_fit` and `c_limit` otherwise then (see
+  # `round_box/2`).
   defp apply_entry("dpr", value, acc, _strict?) do
     case Number.parse(value) do
       {:ok, number} when number > 0 ->
-        dpr = min(number, 3)
+        dpr = written_dpr(min(number, 3), value)
 
         resize =
           Map.put(ensure_resize(acc.resize), :dpr, dpr)
@@ -1537,6 +1559,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
      Error.new(:unknown_option, "unknown cloudinary option key",
        details: %{key: key, value: value}
      )}
+  end
+
+  defp written_dpr(dpr, value) do
+    if String.contains?(value, ".") do
+      dpr * 1.0
+    else
+      dpr
+    end
   end
 
   defp parse_gravity(value) do

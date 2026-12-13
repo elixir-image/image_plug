@@ -2431,6 +2431,50 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       end
     end
 
+    # The sizes live Cloudinary gives its 864x576 sample image for c_fit
+    # with a dpr_ written as a decimal.
+    test "box_rounding: :toward_source rounds each side of the box toward the image's" do
+      for {width, height, dpr, size} <- [
+            {0.41, 0.41, 1.0, {355, 237}},
+            {0.41, 0.41, 1.37, {486, 324}},
+            {0.33, 0.33, 1.5, {428, 285}},
+            {0.41, nil, 2.0, {709, 473}},
+            {0.5, 0.2, 2.0, {347, 231}},
+            {0.41, 0.41, 3.0, {1062, 708}},
+            {0.7, nil, 1.5, {906, 604}}
+          ] do
+        resize = %Operations.Resize{
+          width: nearest(width),
+          height: nearest(height),
+          dpr: dpr,
+          whole_pixels?: true,
+          box_rounding: :toward_source
+        }
+
+        assert {width, height, dpr, resized_size(resize)} == {width, height, dpr, size}
+      end
+
+      in_pixels = %Operations.Resize{
+        width: 355,
+        dpr: 1.37,
+        whole_pixels?: true,
+        box_rounding: :toward_source
+      }
+
+      assert resized_size(in_pixels) == {487, 325}
+    end
+
+    test "box_rounding: :nearest rounds each side of the box to the nearest" do
+      resize = %Operations.Resize{
+        width: nearest(0.41),
+        height: nearest(0.41),
+        dpr: 1.37,
+        whole_pixels?: true
+      }
+
+      assert resized_size(resize) == {485, 323}
+    end
+
     # The sizes live imgix gives a 4136x2757 image.
     test ":nearest rounds once, after the density is applied" do
       image = Image.new!(4136, 2757)
