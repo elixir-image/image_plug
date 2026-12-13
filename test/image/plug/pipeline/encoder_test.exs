@@ -7,6 +7,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
   doctest Encoder
 
   @fixture Path.expand("../../../fixtures/images/sample.jpg", __DIR__)
+  @animated Path.expand("../../../fixtures/images/animated.webp", __DIR__)
 
   setup do
     {:ok, image} = Image.open(@fixture)
@@ -465,5 +466,58 @@ defmodule Image.Plug.Pipeline.EncoderTest do
 
   defp progressive_frame?(<<0xFF, _marker, length::16, rest::binary>>) do
     progressive_frame?(binary_part(rest, length - 2, byte_size(rest) - length + 2))
+  end
+
+  describe "animation" do
+    @chrome "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+
+    defp frames(body) do
+      binary = IO.iodata_to_binary(body)
+      image = Image.from_binary!(binary, pages: :all)
+      div(Image.height(image), Image.Plug.Pipeline.Frames.frame_height(image))
+    end
+
+    test "WebP and GIF keep every frame" do
+      image = Image.open!(@animated, pages: :all)
+
+      assert {:ok, {:bytes, webp}, "image/webp"} =
+               Encoder.encode(image, %Operations.Format{type: :webp}, buffer: :bytes)
+
+      assert frames(webp) == 12
+
+      if Image.Plug.Capabilities.gif_write?() do
+        assert {:ok, {:bytes, gif}, "image/gif"} =
+                 Encoder.encode(image, %Operations.Format{type: :gif}, buffer: :bytes)
+
+        assert frames(gif) == 12
+      end
+    end
+
+    test "any other type is written from the first frame" do
+      image = Image.open!(@animated, pages: :all)
+
+      assert {:ok, {:bytes, png}, "image/png"} =
+               Encoder.encode(image, %Operations.Format{type: :png}, buffer: :bytes)
+
+      assert Image.shape(Image.from_binary!(IO.iodata_to_binary(png))) == {400, 400, 4}
+    end
+
+    test "auto never picks AVIF for an animation" do
+      image = Image.open!(@animated, pages: :all)
+      format = %Operations.Format{type: :auto}
+
+      assert {:ok, {:bytes, body}, "image/webp"} =
+               Encoder.encode(image, format,
+                 accept: @chrome,
+                 source_content_type: "image/webp",
+                 buffer: :bytes
+               )
+
+      assert frames(body) == 12
+      assert Encoder.output_type(format, @chrome, "image/webp", true) == :webp
+
+      assert Encoder.output_type(format, "image/avif,*/*", "image/gif", true) ==
+               Encoder.source_format("image/gif")
+    end
   end
 end

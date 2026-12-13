@@ -19,6 +19,8 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
 
   @blue [0, 0, 255]
 
+  @animated Path.expand("../../../fixtures/images/animated.webp", __DIR__)
+
   @red [255, 0, 0]
 
   @green [0, 255, 0]
@@ -3349,6 +3351,72 @@ defmodule Image.Plug.Pipeline.InterpreterTest do
       crop = %Operations.Crop{x: 600, y: 400, width: 100, height: 100}
       assert {:ok, cut} = Interpreter.execute(%Pipeline{operations: [crop]}, image)
       assert {40, 80} == {Image.width(cut), Image.height(cut)}
+    end
+  end
+
+  describe "animation" do
+    alias Image.Plug.Pipeline.Frames
+
+    # Twelve frames of 400x400.
+    defp animation do
+      Image.open!(@animated, pages: :all)
+    end
+
+    defp cover(width, height) do
+      Pipeline.append(Pipeline.new(), %Operations.Resize{
+        width: width,
+        height: height,
+        fit: :cover
+      })
+    end
+
+    # Two white frames of 20x20, with a black square of 4 and then of 6.
+    defp squares do
+      {:ok, strip} = Image.new(20, 40, color: :white)
+      {:ok, strip} = Image.Draw.rect(strip, 8, 8, 4, 4, color: :black)
+      {:ok, strip} = Image.Draw.rect(strip, 7, 27, 6, 6, color: :black)
+
+      {:ok, strip} =
+        Image.mutate(strip, fn image ->
+          with :ok <- Vix.Vips.MutableImage.set(image, "n-pages", :gint, 2) do
+            Vix.Vips.MutableImage.set(image, "page-height", :gint, 20)
+          end
+        end)
+
+      strip
+    end
+
+    test "runs the pipeline on every frame and keeps the timing" do
+      image = animation()
+      {:ok, delay} = Vix.Vips.Image.header_value(image, "delay")
+
+      assert {:ok, result} = Interpreter.execute(cover(100, 60), image)
+      assert Image.shape(result) == {100, 720, 4}
+      assert Frames.frame_height(result) == 60
+      assert {:ok, ^delay} = Vix.Vips.Image.header_value(result, "delay")
+    end
+
+    test "turns each frame, not the strip of frames" do
+      pipeline = Pipeline.append(cover(100, 60), %Operations.Rotate{angle: 90})
+
+      assert {:ok, result} = Interpreter.execute(pipeline, animation())
+      assert Image.shape(result) == {60, 1200, 4}
+      assert Frames.frame_height(result) == 100
+    end
+
+    test "counts every frame against :max_pixels" do
+      assert {:ok, _result} = Interpreter.execute(cover(100, 60), animation(), max_pixels: 72_000)
+
+      assert {:error, %Error{tag: :output_too_large}} =
+               Interpreter.execute(cover(100, 60), animation(), max_pixels: 71_000)
+    end
+
+    test "serves the first frame when the frames come out different sizes" do
+      pipeline = Pipeline.append(Pipeline.new(), %Operations.Trim{mode: :border})
+
+      assert {:ok, result} = Interpreter.execute(pipeline, squares())
+      assert Image.shape(result) == {4, 4, 3}
+      refute Frames.animated?(result)
     end
   end
 end

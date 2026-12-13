@@ -622,7 +622,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       fill-generative-seed fill-gradient-cs fill-gradient-linear
       fill-gradient-linear-direction fill-gradient-radial fill-gradient-radial-radius
       fill-gradient-radial-x fill-gradient-radial-y fill-gradient-type fp-debug fp-z
-      fps frame grid-colors grid-size high htn hue interval inv invert iptc
+      fps grid-colors grid-size high htn hue interval inv invert iptc
       jpeg-progressive jpg-progressive license-plate-blur loop lossless lp-blur mask
       mask-bg maskbg max-h max-height max-w max-width min-h min-height min-w min-width
       nr nrs object-removal-negative-prompt object-removal-prompt object-removal-rect
@@ -710,6 +710,19 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                Operations.Sharpen,
                Operations.Blur
              ]
+    end
+  end
+
+  describe "frame" do
+    test "frame=1 serves the first frame" do
+      assert {:ok, %Pipeline{output: %Operations.Format{frame: 1}}} = Options.parse("frame=1")
+    end
+
+    test "any other value is ignored" do
+      for options <- ["frame=2", "frame=0", "frame=", "frame=first"] do
+        assert {:ok, %Pipeline{output: %Operations.Format{frame: nil}}} = Options.parse(options),
+               options
+      end
     end
   end
 end

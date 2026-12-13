@@ -474,7 +474,21 @@ Configure `:derivative_cache` (see `Image.Plug.DerivativeCache`) to store each r
 
 ### Animated sources
 
-An animated GIF or WebP source is served as its first frame on every provider, whatever the URL asks for (Cloudflare's `anim=true` included).
+An animated GIF or WebP source keeps its animation when the response is GIF or WebP, on every provider, as the CDNs do:
+
+* **Every frame** runs the whole URL as an image of its own, so a resize, crop, rotation, border or overlay applies to each frame, and the frame timing and loop count are kept.
+
+* **Automatic format** (`format=auto`, `f_auto`, `auto=format`) serves an animation as WebP when the `Accept` header names it and otherwise in the source's format, never as AVIF: libvips writes AVIF as still images, which a browser shows as the first frame.
+
+* **Any other output** (PNG, JPEG, AVIF, JSON) is made from the first frame.
+
+* **One frame** is asked for with Cloudflare `anim=false`, imgix `frame=1` and Cloudinary `pg_<n>` (`pg_1` is the first frame, `pg_0` the last). The IIIF provider always serves the first frame.
+
+* **`:max_pixels` and `:max_source_pixels`** count every frame: each frame's output may have `max_pixels` divided by the number of frames.
+
+* **Content-aware operations** (trim, face and saliency gravity, `b_auto`) decide for each frame. When the frames then come out different sizes, the first frame is served instead of the animation.
+
+A custom `Image.Plug.SourceResolver` receives `pages: :all` in its options when the response may animate; one that does not pass it on to `Image.open/2` serves the first frame.
 
 ### Telemetry overhead
 

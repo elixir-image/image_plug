@@ -1179,4 +1179,37 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
       end
     end
   end
+
+  describe "pg_" do
+    # Each value picked the same frame on the live CDN, 2026-12-13.
+    @frames [
+      {"pg_1", 1},
+      {"pg_2", 2},
+      {"pg_02", 2},
+      {"pg_2.", 2},
+      {"pg_2.9", 2},
+      {"pg_0", 0},
+      {"pg_-0", 0},
+      {"pg_-1", -1},
+      {"pg_200", 200}
+    ]
+
+    test "picks a frame by number" do
+      for {options, frame} <- @frames do
+        assert {:ok, %Pipeline{output: %Operations.Format{frame: ^frame}}} =
+                 Options.parse(options),
+               options
+      end
+    end
+
+    test "refuses a number Cloudinary refuses" do
+      for options <- ["pg_+2", "pg_.5", "pg_1e1", "pg_abc", "pg_2abc"] do
+        assert {:error, %Error{tag: :invalid_option}} = Options.parse(options), options
+      end
+    end
+
+    test "leaves the frame unset without it" do
+      assert {:ok, %Pipeline{output: %Operations.Format{frame: nil}}} = Options.parse("w_100")
+    end
+  end
 end

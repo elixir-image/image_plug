@@ -16,6 +16,12 @@ defmodule Image.Plug.SourceResolver do
   `Draw` layer names. Implement it when `c:load/2` is slow; without it,
   `etag_seed/3` loads the overlay to identify it.
 
+  `Image.Plug` adds `pages: :all` to the options of `c:load/2` when the
+  response may be an animation (GIF or WebP output from an animated
+  source), and `pages: 1` otherwise. A resolver that opens with
+  `Image.open/2` passes it on; one that ignores it serves the first frame
+  of an animation.
+
   `Image.Plug` calls a resolver in a task of its own, under
   `Image.Plug.Renderer.load/2`, and kills the task when the request's
   `:request_timeout` runs out. A resolver that raises gives a 500

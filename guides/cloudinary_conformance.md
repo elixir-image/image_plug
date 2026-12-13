@@ -79,6 +79,7 @@ Every option Cloudinary documents in [the transformation reference](https://clou
 | `f_jpg` / `f_jpe` / `f_jpeg` / `f_png` / `f_webp` / `f_avif` / `f_gif` | ✅ | Written in lower case; any other value is refused, as on the live CDN. |
 | `f_auto` | ✅ | Same Accept-driven negotiation as the other providers. Without an `f_`, the image keeps the source's format, whatever the `Accept` header names. Cloudinary serves the original file when there are no transforms; we encode it again, which removes its metadata. |
 | `f_jp2` | ❌ | We don't encode JPEG 2000. Returns `:invalid_option`. |
+| `pg_<n>` | ✅ | One frame of an animated source: `pg_1` is the first and `pg_0` the last. See [Animated sources](#animated-sources). |
 | `fl_strip_profile` | ✅ | Converts to sRGB by the colour profile of the source, and removes it. |
 | `fl_force_strip` / `fl_preserve_transparency` | ⚠️ | Recognised and silently accepted (force-strip is implicit when `metadata=:none`; preserve-transparency is implicit on RGBA pipelines). |
 | `fl_progressive` | ✅ | Bare, `:semi` and `:steep` make a progressive JPEG and `:none` a baseline one; the scan scripts of `:semi` and `:steep` are not reproduced. Without the flag a JPEG is progressive when it has more than 13,000 pixels with `q_auto` or no `q_`, and baseline with a numeric `q_`, as on Cloudinary. |
@@ -176,7 +177,7 @@ Cloudinary's `q_auto` (and its variants `q_auto:eco`, `q_auto:good`, `q_auto:bes
 
 ### Animated sources
 
-An animated GIF or WebP source is served as its first frame, where the live CDN would keep the animation.
+An animated GIF or WebP source keeps its animation when the response is GIF or WebP, and any other format is made from its first frame, as on the live CDN. Each frame runs the whole transformation; see [Animated sources](usage.html#animated-sources). `pg_<n>` picks one frame as the live CDN does, measured on 2026-12-13: `pg_1` is the first, `pg_0` the last and `pg_-1` the one before it, a number past either end keeps the animation, and a still image refuses any frame but 1 with a 400. `f_auto` never picks AVIF for an animation, where the live CDN serves an animated AVIF to a browser that takes one.
 
 ## Conformance summary
 

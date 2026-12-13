@@ -67,6 +67,7 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | `auto=compress` | ⚠️ | Sets `Format.compression = :fast` but the encoder doesn't yet wire it through to libvips' speed knobs. |
 | `auto=enhance` | ⚠️ | Maps to `Image.enhance/2`, a sensible-defaults stack of luminance equalisation + saturation boost + mild sharpen. Imgix's hosted version is ML-driven; output is visually similar but not byte-identical. |
 | `auto=redeye` | ❌ | Returns `:unsupported_option`. |
+| `frame=1` | ✅ | The first frame of an animated source. Any other value is ignored. |
 
 ### Effects
 
@@ -146,7 +147,7 @@ imgix documents that `crop=` is only honoured when `fit=crop` (or `fit=facearea`
 
 ### Animated sources
 
-An animated GIF or WebP source is served as its first frame, where the live CDN would keep the animation.
+An animated GIF or WebP source keeps its animation when the response is GIF or WebP, and any other format is made from its first frame, as on the live CDN. Each frame runs the whole transformation; see [Animated sources](usage.html#animated-sources). `frame=1` serves the first frame; imgix documents no other value, and any other is ignored.
 
 ## Conformance summary
 

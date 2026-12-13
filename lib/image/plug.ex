@@ -367,10 +367,11 @@ defmodule Image.Plug do
   defp run_render(conn, parsed, options) do
     with {:ok, pipeline, source} <- wrap(resolve(parsed, options)),
          {:ok, normalised} <- wrap(Pipeline.Normaliser.normalise(pipeline)),
-         {:ok, image, meta} <- wrap(load_source(conn, source, options)),
+         {:ok, loaded, meta} <- wrap(load_source(conn, source, options, pages(normalised))),
+         {:ok, image} <- wrap(frames(loaded, normalised, accept_header(conn), meta)),
          :ok <- wrap_unit(check_source_pixels(image, options.max_source_pixels)),
          {:ok, layer_seeds} <- layer_seeds(conn, normalised, image, meta, options) do
-      chosen_format = chosen_format(normalised, accept_header(conn), meta)
+      chosen_format = chosen_format(normalised, accept_header(conn), meta, image)
 
       cache =
         Image.Plug.Cache.compute(meta, normalised, chosen_format, layer_seeds: layer_seeds)
@@ -385,10 +386,53 @@ defmodule Image.Plug do
 
   # Every call to the resolver goes through `Renderer.load/2`, so that a
   # slow upstream cannot hold the request past its `:request_timeout`.
-  defp load_source(conn, source, options) do
+  defp load_source(conn, source, options, pages \\ 1) do
+    resolver_options = Keyword.put(options.source_resolver_options, :pages, pages)
+
     within_deadline(conn, options, fn ->
-      options.source_resolver.load(source, options.source_resolver_options)
+      options.source_resolver.load(source, resolver_options)
     end)
+  end
+
+  # Every frame of an animated source is loaded when the response may keep
+  # them (an output that may be GIF or WebP, with animation not turned off)
+  # or when a frame other than the first is asked for.
+  defp pages(%Pipeline{output: %Pipeline.Operations.Format{frame: frame}})
+       when is_integer(frame) and frame != 1 do
+    :all
+  end
+
+  defp pages(%Pipeline{output: %Pipeline.Operations.Format{anim?: true, frame: nil, type: type}})
+       when type in [:gif, :webp, :auto, :source] do
+    :all
+  end
+
+  defp pages(_pipeline) do
+    1
+  end
+
+  # The frame asked for is cut out first. What is left keeps its frames only
+  # when the chosen format writes them; otherwise its first frame is cut
+  # out, before anything reads the size.
+  defp frames(image, %Pipeline{output: output}, accept, meta) do
+    with {:ok, selected} <- selected_frame(image, output) do
+      animated? = Pipeline.Frames.animated?(selected)
+      type = Pipeline.Encoder.output_type(output, accept, Map.get(meta, :content_type), animated?)
+
+      if animated? and output.anim? and Pipeline.Frames.animates?(type) do
+        {:ok, selected}
+      else
+        Pipeline.Frames.first(selected)
+      end
+    end
+  end
+
+  defp selected_frame(image, %Pipeline.Operations.Format{frame: nil}) do
+    {:ok, image}
+  end
+
+  defp selected_frame(image, %Pipeline.Operations.Format{frame: frame}) do
+    Pipeline.Frames.select(image, frame)
   end
 
   defp within_deadline(conn, options, fun) do
@@ -710,10 +754,11 @@ defmodule Image.Plug do
     interpreter_options = [
       resolve_layer_source: &Map.fetch!(layers, &1),
       max_pixels: options.max_pixels,
-      output_format: chosen_format(normalised, accept_header(conn), meta)
+      output_format: chosen_format(normalised, accept_header(conn), meta, image)
     ]
 
     encode_options = [
+      animated: Pipeline.Frames.animated?(image),
       source_content_type: meta.content_type,
       accept: accept_header(conn),
       buffer: body_form(conn)
@@ -767,8 +812,9 @@ defmodule Image.Plug do
   # The format the encoder will emit, for a cache key that differs
   # across negotiated outputs. The encoder makes the same choice with
   # the same function, so the key always matches the body.
-  defp chosen_format(%Pipeline{output: output}, accept, meta) do
-    Pipeline.Encoder.output_type(output, accept, Map.get(meta, :content_type))
+  defp chosen_format(%Pipeline{output: output}, accept, meta, image) do
+    animated? = Pipeline.Frames.animated?(image)
+    Pipeline.Encoder.output_type(output, accept, Map.get(meta, :content_type), animated?)
   end
 
   defp normalise_encode({:ok, body, content_type}) do
@@ -803,9 +849,11 @@ defmodule Image.Plug do
     end)
   end
 
+  # An overlay is drawn from its first frame, on every frame of an animation.
   defp load_layer(source, options) do
-    with {:ok, image, _meta} <-
-           options.source_resolver.load(source, options.source_resolver_options),
+    resolver_options = Keyword.put(options.source_resolver_options, :pages, 1)
+
+    with {:ok, image, _meta} <- options.source_resolver.load(source, resolver_options),
          :ok <- check_source_pixels(image, options.max_source_pixels) do
       {:ok, image}
     end

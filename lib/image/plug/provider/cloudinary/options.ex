@@ -1240,6 +1240,17 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
 
   # Output -----------------------------------------------------------
 
+  # `pg_` picks a frame of an animation: `1` is the first, `0` the last and
+  # `-1` the one before it. Cloudinary takes an integer with an optional
+  # fraction, which it drops (`2.9` is frame 2), and refuses `+2`, `.5` and
+  # `1e1` (measured on the live CDN, 2026-12-13).
+  defp apply_entry("pg", value, acc, _strict?) do
+    case Regex.run(~r/^(-?\d+)(?:\.\d*)?$/, value) do
+      [_value, number] -> {:ok, %{acc | output: %{acc.output | frame: String.to_integer(number)}}}
+      nil -> {:error, invalid("pg", value)}
+    end
+  end
+
   defp apply_entry("q", value, acc, _strict?) do
     case value do
       # `q_auto` and `q_auto:eco` etc. are Cloudinary's content-aware

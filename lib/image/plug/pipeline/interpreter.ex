@@ -17,6 +17,7 @@ defmodule Image.Plug.Pipeline.Interpreter do
     DisplayP3Adjust,
     EncodedAdjust,
     Encoder,
+    Frames,
     HslAdjust,
     Operations,
     ProminentColor,
@@ -121,12 +122,73 @@ defmodule Image.Plug.Pipeline.Interpreter do
           {:ok, Vix.Vips.Image.t()} | {:error, Error.t()}
   def execute(pipeline, image, options \\ [])
 
-  def execute(
-        %Pipeline{operations: operations, output: output},
-        %Vix.Vips.Image{} = image,
-        options
-      )
+  def execute(%Pipeline{} = pipeline, %Vix.Vips.Image{} = image, options)
       when is_list(options) do
+    if Frames.animated?(image) do
+      execute_frames(pipeline, image, options)
+    else
+      execute_still(pipeline, image, options)
+    end
+  end
+
+  # Each frame of an animation runs the whole pipeline as an image of its
+  # own, with an equal share of `:max_pixels`. The first frame is run alone
+  # first, for the size every frame must come out at; libvips computes only
+  # what an operation that looks at the pixels (trim, faces) needs for that.
+  # When a frame comes out another size (a trim that differs between
+  # frames), the first frame is served rather than a broken animation.
+  defp execute_frames(pipeline, image, options) do
+    frame_options = frame_budget(options, div(Image.height(image), Frames.frame_height(image)))
+
+    with {:ok, first} <- Frames.first(image),
+         {:ok, first_result} <- execute_still(pipeline, first, frame_options) do
+      size = Image.shape(first_result)
+
+      image
+      |> Image.map_join_pages(&same_size(execute_still(pipeline, &1, frame_options), size))
+      |> joined_frames(first_result)
+    end
+  end
+
+  defp frame_budget(options, frames) do
+    case Keyword.fetch(options, :max_pixels) do
+      {:ok, max_pixels} when is_integer(max_pixels) ->
+        Keyword.put(options, :max_pixels, max(div(max_pixels, frames), 1))
+
+      _unlimited ->
+        options
+    end
+  end
+
+  defp same_size({:ok, result} = success, size) do
+    if Image.shape(result) == size do
+      success
+    else
+      {:error, :frame_size}
+    end
+  end
+
+  defp same_size({:error, _} = error, _size) do
+    error
+  end
+
+  defp joined_frames({:ok, _joined} = success, _first_result) do
+    success
+  end
+
+  defp joined_frames({:error, %Image.Error{value: {_frame, :frame_size}}}, first_result) do
+    {:ok, first_result}
+  end
+
+  defp joined_frames({:error, %Image.Error{value: {_frame, %Error{} = error}}}, _first_result) do
+    {:error, error}
+  end
+
+  defp joined_frames({:error, reason}, _first_result) do
+    {:error, operation_error("frames", reason)}
+  end
+
+  defp execute_still(%Pipeline{operations: operations, output: output}, image, options) do
     {overrides, rest} = Enum.split_with(operations, &match?(%Operations.Orientation{}, &1))
 
     with {:ok, upright} <- orient_upright(image, List.last(overrides)),

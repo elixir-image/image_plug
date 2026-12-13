@@ -175,7 +175,7 @@ The signature is the lowercase hex HMAC-SHA1, keyed with the private key, of the
 
 ### Animated sources
 
-An animated GIF or WebP source is served as its first frame, where the live CDN would keep the animation.
+An animated GIF or WebP source keeps its animation when the response is GIF or WebP, and any other format is made from its first frame, as on the live CDN. Each frame runs the whole transformation; see [Animated sources](usage.html#animated-sources).
 
 ## Conformance summary
 

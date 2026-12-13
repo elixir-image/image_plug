@@ -18,6 +18,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Added
 
+* Animated GIF and WebP sources stay animated in GIF and WebP output on every provider, each frame running the whole URL; other formats get the first frame.
+
+* Cloudinary `pg_<n>`, imgix `frame=1` and Cloudflare `anim=false` serve one frame, as the live CDNs do. Resolvers receive `pages: :all` when the response may animate.
+
 * imgix `cs=adobergb1998` and `cs=rgb` convert to Adobe RGB (1998) and Apple Generic RGB and embed the profile, with the compatible profiles of `image`.
 
 * `Image.Plug.Provider` has an optional `c:Image.Plug.Provider.response_headers/2`, whose headers go on every response to a request the provider recognised. IIIF uses it for CORS and its profile `Link`, and answers `OPTIONS` as a CORS preflight.

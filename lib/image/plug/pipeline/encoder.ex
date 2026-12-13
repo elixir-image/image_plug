@@ -62,7 +62,7 @@ defmodule Image.Plug.Pipeline.Encoder do
   """
 
   alias Image.Plug.{Capabilities, Error}
-  alias Image.Plug.Pipeline.Operations
+  alias Image.Plug.Pipeline.{Frames, Operations}
 
   # The most pixels a side that each format's writer takes, found by trying
   # with libvips 8.18. libjpeg stops short of the 65535 its format allows.
@@ -145,7 +145,8 @@ defmodule Image.Plug.Pipeline.Encoder do
   def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: :auto} = format, encode_options) do
     accept = Keyword.get(encode_options, :accept)
     source_content_type = Keyword.get(encode_options, :source_content_type)
-    chosen = negotiated_type(format, accept, source_content_type)
+    animated? = Keyword.get(encode_options, :animated, Frames.animated?(image))
+    chosen = negotiated_type(format, accept, source_content_type, animated?)
     candidates = auto_candidates(format, chosen, accept, source_content_type)
     type = Enum.find(candidates, chosen, &takes_sides?(&1, image))
 
@@ -294,17 +295,36 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   # What `:auto` encodes to: `auto_format/2`, with `:unaccepted` in place of
-  # the source's format when the header names neither AVIF nor WebP.
-  defp negotiated_type(%Operations.Format{unaccepted: nil}, accept, source_content_type) do
+  # the source's format when the header names neither AVIF nor WebP. An
+  # animation is never AVIF, which libvips writes as still images.
+  defp negotiated_type(format, accept, source_content_type, true = _animated?) do
+    accept
+    |> without_avif()
+    |> then(&negotiated_type(format, &1, source_content_type, false))
+  end
+
+  defp negotiated_type(%Operations.Format{unaccepted: nil}, accept, source_content_type, false) do
     auto_format(accept, source_content_type)
   end
 
-  defp negotiated_type(%Operations.Format{unaccepted: unaccepted}, accept, _source_content_type) do
+  defp negotiated_type(%Operations.Format{unaccepted: unaccepted}, accept, _source, false) do
     cond do
       Capabilities.avif_write?() and accepts?(accept, :avif) -> :avif
       accepts?(accept, :webp) -> :webp
       true -> unaccepted
     end
+  end
+
+  # The header as a client that cannot decode AVIF would send it.
+  defp without_avif(nil) do
+    nil
+  end
+
+  defp without_avif(accept) do
+    accept
+    |> String.split(",")
+    |> Enum.reject(&(media_type(&1) == "image/avif"))
+    |> Enum.join(",")
   end
 
   # The types `:auto` may encode to, in order, when the image is too large for
@@ -335,6 +355,14 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # The media types an `Accept` header names, less those it refuses with a
   # quality of 0.
+  defp media_type(entry) do
+    entry
+    |> String.split(";")
+    |> hd()
+    |> String.trim()
+    |> String.downcase()
+  end
+
   defp accepted_types(accept) do
     for entry <- String.split(accept, ","),
         [type | parameters] =
@@ -438,16 +466,29 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # The type an output is encoded to. `Image.Plug` puts it in the cache key,
   # so the key names the format of the body, or the one it fell back from.
+  # `animated?` is whether the result keeps the frames of an animation.
   @doc false
-  def output_type(%Operations.Format{type: :auto} = format, accept, source_content_type) do
-    negotiated_type(format, accept, source_content_type)
+  def output_type(format, accept, source_content_type, animated? \\ false)
+
+  def output_type(
+        %Operations.Format{type: :auto} = format,
+        accept,
+        source_content_type,
+        animated?
+      ) do
+    negotiated_type(format, accept, source_content_type, animated?)
   end
 
-  def output_type(%Operations.Format{type: :source}, _accept, source_content_type) do
+  def output_type(%Operations.Format{type: :source}, _accept, source_content_type, _animated?) do
     source_format(source_content_type)
   end
 
-  def output_type(%Operations.Format{type: type, unaccepted: unaccepted}, accept, _source)
+  def output_type(
+        %Operations.Format{type: type, unaccepted: unaccepted},
+        accept,
+        _source,
+        _animated?
+      )
       when type in [:avif, :webp] and not is_nil(unaccepted) do
     if accepts?(accept, type) do
       type
@@ -456,7 +497,7 @@ defmodule Image.Plug.Pipeline.Encoder do
     end
   end
 
-  def output_type(%Operations.Format{type: type}, _accept, _source_content_type) do
+  def output_type(%Operations.Format{type: type}, _accept, _source_content_type, _animated?) do
     type
   end
 
@@ -470,9 +511,11 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   defp do_encode_raster(image, %Operations.Format{} = format, encode_options) do
     buffer = Keyword.get(encode_options, :buffer, :stream)
-    {suffix, content_type, write_options} = format_settings(settle_progressive(format, image))
 
-    with :ok <- check_sides(image, format.type) do
+    with {:ok, image} <- frames_for(image, format.type),
+         {suffix, content_type, write_options} =
+           format_settings(settle_progressive(format, image)),
+         :ok <- check_sides(image, format.type) do
       case flatten_and_prepare(image, suffix, format) do
         {:ok, prepared} ->
           encode_buffered_or_streamed(prepared, suffix, content_type, write_options, buffer)
@@ -489,7 +532,7 @@ defmodule Image.Plug.Pipeline.Encoder do
       :ok
     else
       width = Image.width(image)
-      height = Image.height(image)
+      height = Frames.frame_height(image)
       max_side = Map.fetch!(@max_sides, type)
 
       {:error,
@@ -504,7 +547,17 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # `:infinity`, like every atom, compares greater than any number.
   defp takes_sides?(type, image) do
-    max(Image.width(image), Image.height(image)) <= max_side(type)
+    max(Image.width(image), Frames.frame_height(image)) <= max_side(type)
+  end
+
+  # GIF and WebP keep the frames of an animation; any other type is written
+  # from the first frame, which is what an AVIF decoder would show.
+  defp frames_for(image, type) do
+    if Frames.animates?(type) do
+      {:ok, image}
+    else
+      Frames.first(image)
+    end
   end
 
   defp flatten_and_prepare(image, suffix, format) do

@@ -321,32 +321,34 @@ defmodule Image.Plug.Provider.IIIF.Options do
     [%Operations.Threshold{}]
   end
 
+  # The IIIF Image API serves still images, so an animated source gives its
+  # first frame whatever the format.
   defp format_to_output("jpg") do
-    %Operations.Format{type: :jpeg}
+    %Operations.Format{type: :jpeg, anim?: false}
   end
 
   defp format_to_output("png") do
-    %Operations.Format{type: :png}
+    %Operations.Format{type: :png, anim?: false}
   end
 
   defp format_to_output("gif") do
-    %Operations.Format{type: :gif}
+    %Operations.Format{type: :gif, anim?: false}
   end
 
   defp format_to_output("webp") do
-    %Operations.Format{type: :webp}
+    %Operations.Format{type: :webp, anim?: false}
   end
 
   defp format_to_output("tif") do
-    %Operations.Format{type: :tiff}
+    %Operations.Format{type: :tiff, anim?: false}
   end
 
   defp format_to_output("jp2") do
-    %Operations.Format{type: :jp2}
+    %Operations.Format{type: :jp2, anim?: false}
   end
 
   defp format_to_output("avif") do
-    %Operations.Format{type: :avif}
+    %Operations.Format{type: :avif, anim?: false}
   end
 
   defp parse_four(string, parse) do

@@ -286,4 +286,14 @@ defmodule Image.Plug.Provider.IIIF.OptionsTest do
       assert {:error, %{tag: :malformed_url}} = parse("full", "max", "0", "default.bmp")
     end
   end
+
+  describe "animation" do
+    test "every format serves a still image" do
+      for qf <- ["default.gif", "default.webp", "default.png", "default.jpg"] do
+        assert {:ok, %Pipeline{output: %Operations.Format{anim?: false}}} =
+                 parse("full", "max", "0", qf),
+               qf
+      end
+    end
+  end
 end

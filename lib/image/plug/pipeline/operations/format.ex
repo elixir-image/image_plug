@@ -34,6 +34,14 @@ defmodule Image.Plug.Pipeline.Operations.Format do
   own colours and writes its profile with it, whatever `:metadata` is. See
   `Image.Plug.Pipeline.ColorProfile`.
 
+  `:anim?` is whether an animated source keeps its frames, which it does
+  only when the output is GIF or WebP. `false` serves the first frame.
+
+  `:frame` picks one frame of an animated source, as Cloudinary's `pg_`
+  does: `1` is the first frame, `0` the last and `-1` the one before it. A
+  number past either end keeps the animation; on a still image any frame
+  but `1` is refused. `nil`, the default, picks none.
+
   `:progressive` is whether a JPEG is progressive. `nil` and `false`
   write a baseline JPEG and `true` a progressive one, and
   `{:above_pixels, limit}` writes a progressive JPEG only when the image
@@ -68,6 +76,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           metadata: metadata(),
           color_profile: color_profile(),
           anim?: boolean(),
+          frame: nil | integer(),
           dpr: number(),
           compression: compression(),
           scq_quality: nil | 1..100,
@@ -83,6 +92,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
             metadata: :copyright,
             color_profile: :srgb,
             anim?: true,
+            frame: nil,
             dpr: 1,
             compression: nil,
             scq_quality: nil,

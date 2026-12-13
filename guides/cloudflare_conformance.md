@@ -56,7 +56,7 @@ Every key Cloudflare documents in [the URL options reference](https://developers
 | `quality` (`q`) | ✅ | `1..100` or named (`high`, `medium-high`, `medium-low`, `low`). |
 | `format` (`f`) | ✅ | `auto`, `avif`, `webp`, `jpeg`, `baseline-jpeg`, `json`. `avif` and `webp` are encoded only for a request whose `Accept` header names them, and are otherwise PNG when the image has an alpha band and JPEG when it has none, as on the live CDN; such responses carry `Vary: Accept`. `png` is an extension that always gives PNG: Cloudflare accepts it but treats it as no `format`, which gives a JPEG for an opaque image. A JPEG is progressive from 22,500 pixels (150 × 150) and baseline below, as on Cloudflare; `baseline-jpeg` always baseline. |
 | `metadata` | ✅ | `keep` preserves all EXIF; `none` strips everything; `copyright` (default) preserves copyright + orientation via `Image.minimize_metadata/2`. |
-| `anim` | ⚠️ | Parsed and stored on the IR; encoder does not yet act on it. Animated WebP and GIF sources are decoded and encoded as their first frame only. |
+| `anim` | ✅ | An animated GIF or WebP source keeps its animation for GIF and WebP output; `anim=false` serves the first frame. |
 | `compression` | ⚠️ | `fast` is parsed and stored; encoder does not yet wire it through to libvips' speed knobs. |
 | `slow-connection-quality` (`scq`) | ⚠️ | Parsed and stored; we do not yet inspect the `Save-Data` request header to choose between `quality` and `scq_quality`. |
 
@@ -147,7 +147,7 @@ Cloudflare's documented URL grammar is consumed by client markup the developer w
 | Geometry (`rotate`/`flip`/`trim`/`border`) | Full | `rotate` is slightly more permissive than Cloudflare. |
 | Drawing/overlays (`draw=`) | Partial | URL grammar invented (Cloudflare doesn't define one); size, fit, gravity, rotation, position, opacity, background and `repeat=true|x|y` implemented. |
 | Metadata (`metadata`) | Full | `keep`, `none`, and `copyright`, which keeps the copyright and orientation. |
-| Animation (`anim`) | Partial | Animated sources are served as their first frame, so `anim=false` is what every request gets; `anim=true` is parsed and does nothing. |
+| Animation (`anim`) | Full | Animated sources keep every frame for GIF and WebP output, and `anim=false` serves the first frame. |
 | Subject segmentation (`segment=foreground`) | Stub | Parsed; interpreter is a no-operation. |
 | URL-level `onerror=redirect` | Partial | Parsed; plug-level `:on_error` config wins until the request-level override lands. |
 | Signed URLs | Full | Same parameter names (`sig`, `exp`), algorithm (HMAC-SHA256), and canonical string as Cloudflare's hosted Images. URL format interchangeable; HMAC value differs because secrets do. |

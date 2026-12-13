@@ -38,7 +38,7 @@ defmodule Image.Plug.SourceResolver.Composite do
   def load(%Source{kind: kind} = source, options) do
     case dispatch(kind, options) do
       {:ok, {module, sub_options}} ->
-        module.load(source, sub_options)
+        module.load(source, Keyword.merge(sub_options, Keyword.take(options, [:pages])))
 
       {:error, _} = error ->
         error

@@ -47,6 +47,10 @@ defmodule Image.Plug.SourceResolver.File do
     blank. That includes a JPEG or GIF that lacks only its end marker and so
     looks whole: set `:none` if the root holds many of those.
 
+  * `:pages` — `1` to open the first frame of an animated GIF or WebP, or
+    `:all` to open every frame. `Image.Plug` sets it for each request,
+    to `:all` when the response may be an animation. Defaults to `1`.
+
   ### Security
 
   Path traversal is blocked at three levels: `Image.Plug.Source.path/1`
@@ -77,7 +81,7 @@ defmodule Image.Plug.SourceResolver.File do
 
     with {:ok, absolute_path, %{mtime: mtime, size: size}} <- locate(ref, options),
          {:ok, fail_on} <- SourceFormat.fail_on(options),
-         {:ok, image} <- open(absolute_path, fail_on),
+         {:ok, image} <- open(absolute_path, fail_on, Keyword.get(options, :pages, 1)),
          {:ok, format} <- SourceFormat.loaded(image),
          :ok <- SourceFormat.ensure_allowed(format, allowed_formats) do
       meta = %{
@@ -386,10 +390,10 @@ defmodule Image.Plug.SourceResolver.File do
   # The 2048-byte chunk size matches Image's documented examples;
   # libvips reads from the enum on demand, so memory use stays
   # bounded regardless of source size.
-  defp open(absolute_path, fail_on) do
+  defp open(absolute_path, fail_on, pages) do
     stream = File.stream!(absolute_path, 2048, [])
 
-    case Image.open(stream, fail_on: fail_on) do
+    case Image.open(stream, fail_on: fail_on, pages: pages) do
       {:ok, image} ->
         {:ok, image}
 

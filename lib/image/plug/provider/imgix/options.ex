@@ -81,7 +81,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   @family ~r/\A(?:background|bg|blend|border|corner|duotone|face|fill|fp|grid|jpe?g|license-plate|lp|mark|mask|max|min|object-removal|pad|pdf|rasterize|rot|svg|trim|txt|upscale|video)-/
 
   @unimplemented ~w(annotation ar ch chromasub colorquant colors dl dpi duotone exp faceindex
-                    facepad faces fps frame high htn hue interval inv invert iptc loop lossless
+                    facepad faces fps high htn hue interval inv invert iptc loop lossless
                     mark mask maskbg nr nrs pad page palette prefix rect reverse rott rottype shad
                     skip transparency trimmd trimpad trimsd trimtol upscale usm usmrad vib
                     b ba balph bc bf bh blend blendalign blendalpha blendclr blendcolor blendcrop
@@ -832,6 +832,16 @@ defmodule Image.Plug.Provider.Imgix.Options do
     else
       {:ok, %{acc | output: fm_output(acc.output, fm)}}
     end
+  end
+
+  # `frame=1` serves the first frame of an animation, the only value imgix
+  # documents; any other is ignored, as imgix ignores a value it does not know.
+  defp apply_entry("frame", "1", acc, _strict?) do
+    {:ok, %{acc | output: %{acc.output | frame: 1}}}
+  end
+
+  defp apply_entry("frame", _value, acc, _strict?) do
+    {:ok, acc}
   end
 
   defp apply_entry("auto", value, acc, _strict?) do

@@ -1158,6 +1158,118 @@ defmodule Image.PlugTest do
       assert served.status == 200
     end
   end
+
+  describe "animated sources" do
+    @chrome "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+
+    defp animated_request(provider, path, accept \\ @chrome) do
+      options = build_options(provider: {provider, []})
+
+      :get
+      |> conn(path)
+      |> Plug.Conn.put_req_header("accept", accept)
+      |> Image.Plug.call(options)
+    end
+
+    # The number of frames in a response, and the size of its first.
+    defp frames_and_size(conn) do
+      image = Image.from_binary!(conn.resp_body, pages: :all)
+      frame_height = Image.Plug.Pipeline.Frames.frame_height(image)
+      {div(Image.height(image), frame_height), {Image.width(image), frame_height}}
+    end
+
+    defp content_type(conn) do
+      [content_type | _] = Plug.Conn.get_resp_header(conn, "content-type")
+      content_type
+    end
+
+    test "GIF and WebP output keep every frame, resized" do
+      for {provider, path} <- [
+            {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_100/animated.webp"},
+            {Image.Plug.Provider.Imgix, "/animated.webp?w=100"},
+            {Image.Plug.Provider.ImageKit, "/tr:w-100/animated.webp"},
+            {Image.Plug.Provider.Cloudflare,
+             "/cdn-cgi/image/width=100,format=webp/animated.webp"},
+            {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/width=100,format=auto/animated.webp"}
+          ] do
+        conn = animated_request(provider, path)
+        assert conn.status == 200, path
+        assert content_type(conn) == "image/webp", path
+        assert frames_and_size(conn) == {12, {100, 100}}, path
+      end
+    end
+
+    test "a format that cannot animate gets the first frame" do
+      for {provider, path} <- [
+            {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_100,f_png/animated.webp"},
+            {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_100,f_avif/animated.webp"},
+            {Image.Plug.Provider.Cloudflare, "/cdn-cgi/image/width=100/animated.webp"}
+          ] do
+        conn = animated_request(provider, path)
+        assert conn.status == 200, path
+        assert frames_and_size(conn) == {1, {100, 100}}, path
+      end
+    end
+
+    test "anim=false, frame=1 and pg_ give one frame" do
+      for {provider, path} <- [
+            {Image.Plug.Provider.Cloudflare,
+             "/cdn-cgi/image/width=100,format=webp,anim=false/animated.webp"},
+            {Image.Plug.Provider.Imgix, "/animated.webp?w=100&frame=1"},
+            {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_100,pg_2/animated.webp"},
+            {Image.Plug.Provider.Cloudinary, "/demo/image/upload/w_100,pg_0,f_png/animated.webp"}
+          ] do
+        conn = animated_request(provider, path)
+        assert conn.status == 200, path
+
+        assert content_type(conn) ==
+                 if(String.contains?(path, "f_png"), do: "image/png", else: "image/webp")
+
+        assert frames_and_size(conn) == {1, {100, 100}}, path
+      end
+    end
+
+    test "pg_ picks the frame it names" do
+      conn =
+        animated_request(
+          Image.Plug.Provider.Cloudinary,
+          "/demo/image/upload/pg_3,f_png/animated.webp"
+        )
+
+      {:ok, expected} = Image.open(Path.join(@fixtures, "animated.webp"), page: 2)
+
+      assert {:ok, +0.0, _difference} =
+               Image.compare(Image.from_binary!(conn.resp_body), expected)
+    end
+
+    test "pg_ past either end keeps the animation" do
+      conn =
+        animated_request(
+          Image.Plug.Provider.Cloudinary,
+          "/demo/image/upload/w_100,pg_13/animated.webp"
+        )
+
+      assert frames_and_size(conn) == {12, {100, 100}}
+    end
+
+    test "a still image has only frame 1" do
+      conn =
+        animated_request(
+          Image.Plug.Provider.Cloudinary,
+          "/demo/image/upload/w_100,pg_1/landscape.jpg"
+        )
+
+      assert conn.status == 200
+
+      conn =
+        animated_request(
+          Image.Plug.Provider.Cloudinary,
+          "/demo/image/upload/w_100,pg_2/landscape.jpg"
+        )
+
+      assert conn.status == 400
+    end
+  end
 end
 
 defmodule Image.PlugUntrustedLoadersTest do

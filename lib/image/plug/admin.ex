@@ -306,6 +306,7 @@ defmodule Image.Plug.Admin do
       "quality" => format.quality,
       "metadata" => Atom.to_string(format.metadata),
       "anim" => format.anim?,
+      "frame" => format.frame,
       "dpr" => format.dpr
     }
   end
