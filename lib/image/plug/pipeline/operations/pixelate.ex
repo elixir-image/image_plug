@@ -11,14 +11,21 @@ defmodule Image.Plug.Pipeline.Operations.Pixelate do
   square root of the image's area, and at least 10 pixels, times
   `ratio`.
 
+  `:method` is `:average`, where `Image.pixelate/2` fills the image with
+  blocks of equal size, each the average of its pixels, as Cloudinary does,
+  or `:center`, where the blocks are exactly `1 / scale` pixels from the top
+  left, the last ones cut off at the right and bottom, and each takes the
+  colour sampled at the centre of its full size, kept within the image, as
+  imgix does.
+
   """
 
   @smallest_auto_block 10
 
   @type scale :: number() | {:auto, ratio :: number()}
 
-  @type t :: %__MODULE__{scale: scale()}
-  defstruct scale: 0.05
+  @type t :: %__MODULE__{scale: scale(), method: :average | :center}
+  defstruct scale: 0.05, method: :average
 
   @doc """
   Returns the scale factor for an image of the given size.

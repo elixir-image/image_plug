@@ -341,6 +341,25 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
       end
     end
 
+    # Measured on assets.imgix.net, 2026-12-13: blocks of exactly the size
+    # from the top left, each the colour between the pixels at its centre.
+    test "px makes exact blocks from the top left, each the colour at its centre" do
+      {:ok, ramp} = Image.Math.add(Vix.Vips.Operation.xyz!(50, 30)[0], 0)
+      {:ok, ramp} = Image.cast(ramp, {:u, 8})
+      {:ok, pipeline} = Options.parse("px=20")
+      assert %Operations.Pixelate{method: :center} = hd(pipeline.operations)
+      {:ok, pipeline} = Image.Plug.Pipeline.Normaliser.normalise(pipeline)
+      {:ok, blocks} = Interpreter.execute(pipeline, ramp)
+
+      assert Image.shape(blocks) == {50, 30, 1}
+
+      # Blocks start at 0, 20 and 40; the last one is cut short, and its
+      # centre, at 49.5, is read from the last column.
+      for {x, value} <- [{0, 10}, {19, 10}, {20, 30}, {39, 30}, {40, 49}, {49, 49}] do
+        assert {x, Image.get_pixel!(blocks, x, 25)} == {x, [value]}
+      end
+    end
+
     test "px of 1 or less does nothing, and text is refused" do
       for query <- ["px=1", "px=0.7", "px=0", "px=-5", "w=300&dpr=5&px=0"] do
         {:ok, pipeline} = Options.parse(query)
@@ -651,6 +670,29 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
             {got, want} <- Enum.zip(Image.get_pixel!(bordered, x, y), pixel) do
           assert {query, x, y, abs(got - want) <= 1} == {query, x, y, true}
         end
+      end
+    end
+
+    # Measured on kingfisher.jpg, in Adobe RGB, 2026-12-13: live writes the
+    # colour in the photo's profile less what is below zero in Display P3.
+    test "border on a photo with a wide profile is drawn in the gamut of Display P3" do
+      {:ok, adobe} = Image.to_colorspace(Image.new!(20, 20, color: [10, 20, 30]), :adobe_rgb, [])
+
+      for {color, pixel} <- [
+            {"00FF00", [101, 254, 0]},
+            {"00FFFF", [101, 254, 255]},
+            {"3366CC", [51, 102, 204]},
+            {"FF0000", [255, 0, 1]}
+          ] do
+        {:ok, pipeline} = Options.parse("border=2," <> color)
+        {:ok, pipeline} = Normaliser.normalise(pipeline)
+        {:ok, bordered} = Interpreter.execute(pipeline, adobe)
+
+        for {got, want} <- Enum.zip(Image.get_pixel!(bordered, 0, 10), pixel) do
+          assert {color, abs(got - want) <= 1} == {color, true}
+        end
+
+        assert Image.ICCProfile.embedded(bordered) == Image.ICCProfile.embedded(adobe)
       end
     end
 

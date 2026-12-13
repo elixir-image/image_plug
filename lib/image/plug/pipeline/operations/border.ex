@@ -20,6 +20,11 @@ defmodule Image.Plug.Pipeline.Operations.Border do
     Cloudinary draws `bo_` on a canvas of `b_`, so a translucent `b_` shows
     once under the border and twice under the image, with the final `b_`.
 
+  * `:gamut` is `nil`, or `:display_p3` for a colour that, on an image with a
+    colour profile of its own, is written in that profile less what it has
+    below zero in Display P3, as imgix draws it. The saturated green of Adobe
+    RGB comes out as the green of Display P3.
+
   A `:color` with transparency keeps it outside the image, and inside it lets
   the image show through.
 
@@ -46,7 +51,8 @@ defmodule Image.Plug.Pipeline.Operations.Border do
           placement: :outside | :inside,
           order: :before_effects | :after_effects | :last,
           radius: nil | pos_integer() | :max,
-          background: nil | Image.Plug.Pipeline.Operations.Background.t()
+          background: nil | Image.Plug.Pipeline.Operations.Background.t(),
+          gamut: nil | :display_p3
         }
 
   @enforce_keys [:color]
@@ -58,7 +64,8 @@ defmodule Image.Plug.Pipeline.Operations.Border do
             placement: :outside,
             background: nil,
             order: :before_effects,
-            radius: nil
+            radius: nil,
+            gamut: nil
 
   @doc """
   Scales the widths of a border, for a delivery at a higher pixel density.

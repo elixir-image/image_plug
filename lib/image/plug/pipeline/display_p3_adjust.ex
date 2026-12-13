@@ -90,6 +90,10 @@ defmodule Image.Plug.Pipeline.DisplayP3Adjust do
   # Raised to this power, every value but none at all is white.
   @nearly_zero 1.0e-9
 
+  # imgix keeps light above white in Display P3, and drops only what is below
+  # zero (measured on the live CDN, 2026-12-13).
+  @no_ceiling 1.0e6
+
   @doc """
   Applies the four strengths, and the tint and sepia if there are any, to an
   image.
@@ -126,6 +130,83 @@ defmodule Image.Plug.Pipeline.DisplayP3Adjust do
     with {:ok, image} <- in_color(image) do
       in_display_p3(image, &adjust_light(&1, adjust))
     end
+  end
+
+  @doc """
+  Returns the colour imgix draws a border in on an image.
+
+  On an image with a colour profile of its own, imgix writes the values of
+  the colour in that profile, as they are, less what they have below zero in
+  Display P3, its working space. The pure green of Adobe RGB, `#00ff00`,
+  comes out as `#65fe00`, the green of Display P3. Light above white is
+  kept, so the red and blue of Adobe RGB, which are brighter than those of
+  Display P3, stay as they are. On any other image the colour is returned as
+  it is.
+
+  ### Arguments
+
+  * `color` is a colour that `Image.Pixel.to_pixel/2` takes.
+
+  * `image` is the `t:Vix.Vips.Image.t/0` the colour is drawn on.
+
+  ### Returns
+
+  * `{:ok, color}`, a hexadecimal colour with its alpha last when it is not
+    opaque, or the colour given when the image has no profile of its own, or
+
+  * `{:error, reason}`.
+
+  ### Example
+
+      iex> image = Image.new!(1, 1, color: [10, 20, 30])
+      iex> Image.Plug.Pipeline.DisplayP3Adjust.border_color("#00ff00", image)
+      {:ok, "#00ff00"}
+
+  """
+  @spec border_color(String.t(), Vimage.t()) :: {:ok, String.t()} | {:error, term()}
+  def border_color(color, %Vimage{} = image) do
+    if ICCProfile.required?(image) and Image.colorspace(image) in [:srgb, :rgb16] do
+      in_display_p3_gamut(color, image)
+    else
+      {:ok, color}
+    end
+  end
+
+  defp in_display_p3_gamut(color, image) do
+    with {:ok, plain} <- Image.new(1, 1, bands: 4),
+         {:ok, [red, green, blue, alpha]} <- Image.Pixel.to_pixel(plain, color),
+         {:ok, profile} <- ICCProfile.embedded(image),
+         {:ok, pixel} <- Image.new(1, 1, color: [red, green, blue]),
+         {:ok, pixel} <- ICCProfile.put(pixel, profile),
+         {:ok, light} <- light_of(pixel),
+         {:ok, display_p3} <- recombine(light, @from_srgb),
+         {:ok, kept} <- Operation.clamp(display_p3, max: @no_ceiling),
+         {:ok, light} <- recombine(kept, @to_srgb),
+         {:ok, light} <- Operation.copy(light, interpretation: :VIPS_INTERPRETATION_scRGB),
+         {:ok, stored} <- ICCProfile.match(light, image, depth: 8),
+         {:ok, values} <- Image.get_pixel(stored, 0, 0) do
+      {:ok, hexadecimal(values, alpha)}
+    end
+  end
+
+  # The light of a pixel in its own profile, as sRGB that may go below zero.
+  defp light_of(pixel) do
+    with {:ok, xyz} <-
+           Operation.icc_import(pixel,
+             embedded: true,
+             pcs: :VIPS_PCS_XYZ,
+             intent: :VIPS_INTENT_RELATIVE
+           ) do
+      Operation.colourspace(xyz, :VIPS_INTERPRETATION_scRGB)
+    end
+  end
+
+  defp hexadecimal(values, 255) do
+    "#" <> Base.encode16(:binary.list_to_bin(values), case: :lower)
+  end
+
+  defp hexadecimal(values, alpha) do
+    hexadecimal(values ++ [alpha], 255)
   end
 
   defp in_color(image) do

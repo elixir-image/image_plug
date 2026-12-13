@@ -432,6 +432,16 @@ defmodule Image.Plug.Pipeline.Interpreter do
 
   # `Image` takes a colour as sRGB and converts it to the profile of the image.
   # A CDN that keeps the profile writes it as it is, and compares it so.
+  defp apply_op_in_values(%Operations.Border{gamut: :display_p3} = border, image, options) do
+    case DisplayP3Adjust.border_color(border.color, image) do
+      {:ok, color} ->
+        in_values(image, &apply_operation(%{border | color: color}, &1, options))
+
+      {:error, reason} ->
+        {:error, operation_error("colour", reason)}
+    end
+  end
+
   defp apply_op_in_values(operation, image, options) do
     if takes_color?(operation) do
       in_values(image, &apply_operation(operation, &1, options))
@@ -926,6 +936,14 @@ defmodule Image.Plug.Pipeline.Interpreter do
   end
 
   # ---------- Pixelate ----------
+
+  defp apply_operation(%Operations.Pixelate{method: :center, scale: scale}, image, _options)
+       when is_number(scale) do
+    case center_blocks(image, 1 / scale) do
+      {:ok, _} = success -> success
+      {:error, reason} -> {:error, operation_error("pixelate", reason)}
+    end
+  end
 
   defp apply_operation(%Operations.Pixelate{scale: scale}, image, _options) do
     scale = Operations.Pixelate.scale_for(scale, Image.width(image), Image.height(image))
@@ -2124,6 +2142,39 @@ defmodule Image.Plug.Pipeline.Interpreter do
          {:ok, interior} <-
            Image.Draw.rect(outside, border.left, border.top, width, height, color: 255) do
       Image.if_then_else(interior, framed, covered)
+    end
+  end
+
+  # Blocks of exactly `block` pixels from the top left, each the colour
+  # sampled between pixels at the centre of its full size, as imgix makes
+  # them (measured on the live CDN, 2026-12-13). The edges are copied out
+  # far enough that the centre of a block cut short is read from the last
+  # pixels of the image.
+  defp center_blocks(image, block) do
+    width = Image.width(image)
+    height = Image.height(image)
+    across = ceil(width / block)
+    down = ceil(height / block)
+    offset = -(block - 1) / 2
+
+    with {:ok, extended} <-
+           Vix.Vips.Operation.embed(image, 0, 0, ceil(across * block) + 2, ceil(down * block) + 2,
+             extend: :VIPS_EXTEND_COPY
+           ),
+         {:ok, bilinear} <- Vix.Vips.Interpolate.new("bilinear"),
+         {:ok, nearest} <- Vix.Vips.Interpolate.new("nearest"),
+         {:ok, samples} <-
+           Vix.Vips.Operation.affine(extended, [1 / block, 0.0, 0.0, 1 / block],
+             interpolate: bilinear,
+             oarea: [0, 0, across, down],
+             idx: offset,
+             idy: offset
+           ) do
+      Vix.Vips.Operation.affine(samples, [block * 1.0, 0.0, 0.0, block * 1.0],
+        interpolate: nearest,
+        extend: :VIPS_EXTEND_COPY,
+        oarea: [0, 0, width, height]
+      )
     end
   end
 

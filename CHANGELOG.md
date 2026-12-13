@@ -88,6 +88,10 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix `px` makes blocks of exactly the size from the top left, each the colour at its centre, as the live CDN does. `Operations.Pixelate` has a `:method`, `:average` or `:center`.
+
+* imgix `border` on a photo with a wide colour profile is drawn in the gamut of Display P3, as the live CDN does. `Operations.Border` has a `:gamut`.
+
 * imgix `border` is read and drawn as the live CDN does: a fractional width covers its edge pixel in proportion, up to 1 with a decimal point it is a fraction of the shorter side, and an unreadable colour is black. `Operations.Border` widths may be fractional or `{:relative, fraction}`.
 
 * imgix scales a box with a side past 16384 pixels down to 16384, both sides by one factor, as the live CDN does, so `w=200&h=20000` is 164x123. `Operations.Resize` has a `:max_side` field for it.

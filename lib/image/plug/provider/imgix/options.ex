@@ -1167,6 +1167,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
         bottom: width,
         left: width,
         placement: :inside,
+        gamut: :display_p3,
         order: :after_effects
       }
 
@@ -1215,7 +1216,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   defp apply_entry("px", value, acc, _strict?) do
     case read_number(value) do
       {:ok, block} ->
-        operation = %Operations.Pixelate{scale: 1 / block_size(block)}
+        operation = %Operations.Pixelate{scale: 1 / block_size(block), method: :center}
         {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
       _other ->
