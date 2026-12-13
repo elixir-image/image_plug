@@ -168,7 +168,7 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                  Options.parse("h=" <> value)
       end
 
-      for value <- ["", "0", "0.0", "-0.5", "abc", "1e2"] do
+      for value <- ["", "0", "0.0", "-0.5", "abc", "1e2e1"] do
         assert {:error, %Error{tag: :invalid_option}} = Options.parse("w=" <> value)
       end
     end
@@ -587,6 +587,49 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
 
     test "or out-of-range returns :invalid_option" do
       assert {:error, %Error{tag: :invalid_option}} = Options.parse("or=9")
+    end
+  end
+
+  # Measured on the live CDN, 2026-12-13: each list gives the same image.
+  describe "numbers" do
+    @same_numbers [
+      ~w(w=100 w=1e2 w=1E2 w=%2B100 w=100. w=0x64 w=0X64 w=%09100 w=%20100 w=100%20 w=0100 w=1.e2),
+      ~w(w=0.5 w=.5 w=5e-1),
+      ~w(h=75 h=7.5e1 h=0x4b h=%2B75 h=%2075),
+      ~w(q=80 q=0x50 q=8e1 q=%2B80),
+      ~w(rot=90 rot=0x5a rot=9e1 rot=%2B90),
+      ~w(blur=100 blur=0x64 blur=%2B100 blur=1e2),
+      ~w(sat=50 sat=0x32 sat=%2B50 sat=5e1),
+      ~w(sat=-50 sat=-0x32),
+      ~w(px=10 px=0xa px=1e1 px=%2B10),
+      ~w(sharp=50 sharp=5e1),
+      ~w(con=30 con=3e1),
+      ~w(sepia=50 sepia=5e1 sepia=0x32 sepia=%2B50),
+      ~w(bri=20 bri=2e1 bri=0x14 bri=%2B20),
+      ~w(gam=40 gam=4e1 gam=0x28),
+      ~w(fp-x=0.3&fp-y=0.2 fp-x=3e-1&fp-y=.2 fp-x=%2B0.3&fp-y=2e-1)
+    ]
+
+    # Each of these is not read live, or is read as something this parser
+    # does not know.
+    @unread_numbers ~w(w=100abc w=1e400 w=Infinity w=NaN w=100%2C200 w=1_00 w=-1e2 w=1e2e1) ++
+                      ~w(w=100e w=1e2.5 w=0b1100100 w=0o144 w=-0x64 w=00x64 dpr=2e0 dpr=0x2) ++
+                      ~w(sat=-5e1 sharp=%2B50 sharp=0x32 con=%2B30 con=0x1e border=1e1%2C000) ++
+                      ~w(border=0xa%2C000)
+
+    test "are read as the live CDN reads them" do
+      for [first | others] <- @same_numbers, other <- others do
+        {:ok, expected} = Options.parse("fit=crop&crop=focalpoint&" <> first)
+
+        assert {other, Options.parse("fit=crop&crop=focalpoint&" <> other)} ==
+                 {other, {:ok, expected}}
+      end
+    end
+
+    test "that the live CDN does not read are refused" do
+      for query <- @unread_numbers do
+        assert {^query, {:error, %Error{tag: :invalid_option}}} = {query, Options.parse(query)}
+      end
     end
   end
 

@@ -123,6 +123,10 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 
 ## Behavioural differences
 
+### Numbers
+
+imgix reads most numbers as C's `strtod` does, and so does image_plug for `w`, `h`, `q`, `rot`, `blur`, `bri`, `gam`, `sat`, `px`, `sepia`, `fp-x` and `fp-y`: spaces around the number, a sign, an exponent and hexadecimal are all read, so `w=1e2`, `w=0x64`, `w=%2B100` and `w=100.` are each `w=100`. A number past 999,999,999 is read as that, and one that is not finite, such as `1e400` or `Infinity`, is not read. The live CDN reads some numbers in ways image_plug does not follow: `sharp` and `con` read `%2B50` and `0x32` as something other than 50, a negative `sat` reads `-5e1` as something other than -50, and `dpr`, the `border` width and the `monochrome` intensity ignore an exponent. image_plug refuses those forms, or ignores them with `strict?: false`.
+
 ### Colour profiles
 
 A source with an ICC colour profile of its own, such as a Display P3 photo from a phone or an Adobe RGB one from a camera, stays in its own colours, and its profile is written with it even when the rest of the metadata is removed. The live CDN does the same. A colour in the URL is written as it is, in the colours of the source. `cs=srgb` and `cs=strip` convert to sRGB and remove the profile. imgix writes an sRGB profile for `cs=srgb`, which shows the same colours. A CMYK source is converted to sRGB, and an overlay to the colours of the image it is drawn on.

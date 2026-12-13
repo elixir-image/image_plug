@@ -88,6 +88,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* imgix numbers are read as the live CDN reads them, as C's `strtod` does: `w=1e2`, `w=0x64` and `w=+100` are `w=100`, for the sizes, `q`, `rot`, `blur`, `bri`, `gam`, `sat`, `px`, `sepia` and the focal point.
+
 * A background on an opaque JPEG or WebP no longer stops it opening shrunk, so imgix `bg`, ImageKit `bg-` and Cloudinary `b_` leave an opaque photo as it is without them, as the live CDNs do.
 
 * ImageKit places each axis of a crop on its own, so `x-10,yc-200` is served instead of refused, and a `cm-extract` box centred by `xc`/`yc` past the right or bottom edge is cut short there, as the live CDN does.

@@ -165,6 +165,12 @@ defmodule Image.Plug.Provider.Imgix.Options do
       "imgix `auto=true` is unspecified; pass an explicit value like `auto=format,compress`"
   }
 
+  # Most imgix numbers, read as C's `strtod` reads them: a decimal with an
+  # exponent, or hexadecimal with a fraction, either with a sign.
+  @decimal_number ~r/\A[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?\z/
+  @hex_number ~r/\A([+-]?)0[xX]([0-9a-fA-F]{1,8})(?:\.([0-9a-fA-F]{0,8}))?\z/
+  @largest_number 999_999_999
+
   @doc """
   Parses an imgix query string into an `Image.Plug.Pipeline`.
 
@@ -417,17 +423,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   # Degrees as an integer or a decimal, either sign.
   defp parse_degrees(key, value) when is_binary(value) do
-    case Number.parse_integer(value) do
-      {integer, ""} -> {:ok, integer}
-      _other -> parse_decimal_degrees(key, value)
-    end
-  end
-
-  defp parse_decimal_degrees(key, value) do
-    case Number.parse_float(value) do
-      {float, ""} -> {:ok, float}
-      _other -> {:error, invalid(key, value)}
-    end
+    parse_number(key, value)
   end
 
   defp orientation_value("90") do
@@ -625,7 +621,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
 
   # A side up to 1 is a fraction of the image's, so `w=1` is its full width.
   defp parse_side(key, value) when is_binary(value) do
-    case Number.parse(value) do
+    case read_number(value) do
       {:ok, number} when number > 1 -> {:ok, number}
       {:ok, number} when number > 0 -> {:ok, {:relative, number, :nearest}}
       _ -> {:error, invalid(key, value)}
@@ -640,8 +636,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp parse_pos_integer(key, value) when is_binary(value) do
-    case Number.parse_integer(value) do
-      {integer, ""} when integer > 0 -> {:ok, integer}
+    case read_number(value) do
+      {:ok, integer} when is_integer(integer) and integer > 0 -> {:ok, integer}
       _ -> {:error, invalid(key, value)}
     end
   end
@@ -704,16 +700,117 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp parse_non_neg_number(key, value) when is_binary(value) do
-    case Number.parse_float(value) do
-      {number, ""} when number >= 0 -> {:ok, number}
+    case read_number(value) do
+      {:ok, number} when number >= 0 -> {:ok, number}
       _ -> {:error, invalid(key, value)}
     end
   end
 
   defp parse_number(key, value) when is_binary(value) do
+    case read_number(value) do
+      {:ok, number} -> {:ok, number}
+      :error -> {:error, invalid(key, value)}
+    end
+  end
+
+  # `sharp` and `con` read a decimal with an exponent, but `+50` and `0x32`
+  # as something other than 50, so they are not read here (measured on the
+  # live CDN, 2026-12-13).
+  defp parse_plain_number(key, value) when is_binary(value) do
     case Number.parse_float(value) do
-      {number, ""} -> {:ok, number}
+      {number, ""} -> plain_number(key, value, number)
       _other -> {:error, invalid(key, value)}
+    end
+  end
+
+  defp plain_number(key, "+" <> _rest = value, _number) do
+    {:error, invalid(key, value)}
+  end
+
+  defp plain_number(_key, _value, number) do
+    {:ok, number}
+  end
+
+  defp non_negative(key, value, number) when number < 0 do
+    {:error, invalid(key, value)}
+  end
+
+  defp non_negative(_key, _value, number) do
+    {:ok, number}
+  end
+
+  # Negative `sat` reads `-5e1` as something other than -50 (measured on the
+  # live CDN, 2026-12-13), so it is not read here.
+  defp parse_saturation(value) when is_binary(value) do
+    case parse_number("sat", value) do
+      {:ok, number} when number < 0 -> negative_saturation(value, number)
+      result -> result
+    end
+  end
+
+  defp negative_saturation(value, number) do
+    if Regex.match?(~r/[eE]/, value) and not Regex.match?(~r/0[xX]/, value) do
+      {:error, invalid("sat", value)}
+    else
+      {:ok, number}
+    end
+  end
+
+  # imgix reads most numbers as C's `strtod` does: with spaces around them,
+  # a sign, a decimal with an exponent or hexadecimal with a fraction, so
+  # `1e2`, `0x64`, `+100` and ` 100.` are each 100 (measured on the live
+  # CDN, 2026-12-13). One past a billion is a billion, as `px=1e300` is
+  # `px=100` live, and one that is not finite is not read.
+  defp read_number(value) do
+    trimmed = String.trim(value)
+
+    cond do
+      Regex.match?(@decimal_number, trimmed) -> decimal_number(trimmed)
+      Regex.match?(@hex_number, trimmed) -> hex_number(trimmed)
+      true -> :error
+    end
+  end
+
+  # `.5` is 0.5 and `100.` and `1.e2` are 100.0 and 100.0, which
+  # `Float.parse/1` reads only with a digit on each side of the point.
+  defp decimal_number(value) do
+    complete =
+      value
+      |> String.replace(~r/\A([+-]?)\./, "\\g{1}0.")
+      |> String.replace(~r/\.(?![0-9])/, ".0")
+
+    case Float.parse(complete) do
+      {number, ""} -> bounded_number(number)
+      _not_finite -> :error
+    end
+  end
+
+  defp hex_number(value) do
+    [_whole, sign, digits | fraction] = Regex.run(@hex_number, value)
+    number = String.to_integer(digits, 16) + hex_fraction(fraction)
+
+    if sign == "-" do
+      bounded_number(-number)
+    else
+      bounded_number(number)
+    end
+  end
+
+  defp hex_fraction([digits]) when digits != "" do
+    String.to_integer(digits, 16) / 16 ** String.length(digits)
+  end
+
+  defp hex_fraction(_none) do
+    0
+  end
+
+  defp bounded_number(number) do
+    number = min(max(number, -@largest_number), @largest_number)
+
+    if number == trunc(number) do
+      {:ok, trunc(number)}
+    else
+      {:ok, number}
     end
   end
 
@@ -733,19 +830,9 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp parse_unit_float(key, value) when is_binary(value) do
-    case Number.parse_float(value) do
-      {float, ""} when float >= 0.0 and float <= 1.0 ->
-        {:ok, float}
-
-      :error ->
-        case Number.parse_integer(value) do
-          {0, ""} -> {:ok, 0.0}
-          {1, ""} -> {:ok, 1.0}
-          _ -> {:error, invalid(key, value)}
-        end
-
-      _ ->
-        {:error, invalid(key, value)}
+    case read_number(value) do
+      {:ok, number} when number >= 0 and number <= 1 -> {:ok, number / 1}
+      _other -> {:error, invalid(key, value)}
     end
   end
 
@@ -915,7 +1002,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   end
 
   defp apply_entry("sharp", value, acc, _strict?) do
-    with {:ok, n} <- parse_non_neg_number("sharp", value) do
+    with {:ok, n} <- parse_plain_number("sharp", value),
+         {:ok, n} <- non_negative("sharp", value, n) do
       operation = %Operations.Sharpen{
         method: :unsharp_mask,
         sigma: 1.7,
@@ -1059,7 +1147,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # same direction above it, and does nothing below it. `sepia=+50`, which
   # arrives as " 50", is 50 (measured on the live CDN, 2026-12-13).
   defp apply_entry("sepia", value, acc, _strict?) do
-    with {:ok, percent} <- parse_number("sepia", String.trim_leading(value)) do
+    with {:ok, percent} <- parse_number("sepia", value) do
       operation = %Operations.Sepia{method: :display_p3, strength: max(percent, 0) / 100}
       {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
     end
@@ -1069,8 +1157,8 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # size over 100 is read as 100, and one of 1 or less leaves the image
   # as it is, unless `dpr` enlarges it: see `scaled_pixelate/1`.
   defp apply_entry("px", value, acc, _strict?) do
-    case Number.parse_float(value) do
-      {block, ""} ->
+    case read_number(value) do
+      {:ok, block} ->
         operation = %Operations.Pixelate{scale: 1 / block_size(block)}
         {:ok, %{acc | appended: replace_or_append(acc.appended, operation)}}
 
@@ -1177,9 +1265,21 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # imgix reads decimals, and goes on beyond the -100 to 100 of its
   # documentation (measured on the live CDN, 2026-12-12).
   defp adjust(field, value, acc, key) do
-    with {:ok, percent} <- parse_number(key, value) do
+    with {:ok, percent} <- adjust_number(key, value) do
       adjust = Map.put(ensure_adjust(acc.adjust), field, 1 + percent / 100)
       {:ok, %{acc | adjust: adjust}}
     end
+  end
+
+  defp adjust_number("con", value) do
+    parse_plain_number("con", value)
+  end
+
+  defp adjust_number("sat", value) do
+    parse_saturation(value)
+  end
+
+  defp adjust_number(key, value) do
+    parse_number(key, value)
   end
 end
