@@ -185,7 +185,7 @@ defmodule Image.Plug.Pipeline.ProminentColor do
   defp weight_near(cubes, point) do
     cubes
     |> Enum.filter(&near?(&1, point))
-    |> Enum.sum_by(fn {weight, _count, _point} -> weight end)
+    |> Enum.reduce(0, fn {weight, _count, _point}, sum -> sum + weight end)
   end
 
   defp mean_near(cubes, point) do
