@@ -49,7 +49,21 @@ defmodule Image.Plug.MixProject do
       {:ex_doc, "~> 0.34", only: [:dev, :release], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
-    ] ++ maybe_json_polyfill()
+    ] ++ maybe_json_polyfill() ++ cowboy_for_otp_26()
+  end
+
+  # Cowboy comes with bypass, for the tests only. cowlib 2.20 and later,
+  # which cowboy 2.19 and later need, use `maybe`, which OTP 26 does not
+  # compile, so the tests run on cowboy 2.18 and cowlib 2.19 there.
+  defp cowboy_for_otp_26 do
+    if String.to_integer(System.otp_release()) < 27 do
+      [
+        {:cowboy, ">= 2.18.0 and < 2.19.0", only: [:test]},
+        {:cowlib, ">= 2.19.0 and < 2.20.0", only: [:test]}
+      ]
+    else
+      []
+    end
   end
 
   defp maybe_json_polyfill do
