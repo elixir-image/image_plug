@@ -20,6 +20,9 @@ defmodule Image.Plug.Provider.Number do
 
   @number ~r/\A\d{1,9}(?:\.\d{0,9})?\z/
 
+  # What `Float.parse/1` reads at the start of a string.
+  @float_prefix ~r/\A[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/
+
   @doc """
   Parses a number that is not negative.
 
@@ -114,12 +117,70 @@ defmodule Image.Plug.Provider.Number do
   """
   @spec parse_float(String.t()) :: {float(), String.t()} | :error
   def parse_float(value) when is_binary(value) do
-    case Float.parse(value) do
+    case parse_finite_float(value) do
       {number, rest} ->
         {min(max(number, -@largest / 1), @largest / 1), rest}
 
       :error ->
         :error
+    end
+  end
+
+  @doc """
+  Parses a decimal number at the start of a string, as `Float.parse/1`
+  does on Elixir 1.20, on every Elixir version.
+
+  Before 1.20, `Float.parse/1` raises for a number too large for a float
+  that has no exponent, such as 400 nines, and returns `:error` for one
+  that has. A number in a URL is untrusted, so this returns `:error` for
+  both.
+
+  ### Arguments
+
+  * `value` is the string to parse.
+
+  ### Returns
+
+  * `{float, rest}`, with the rest of the string after the number, or
+
+  * `:error` when the string does not start with a number, or with one too
+    large for a float.
+
+  ### Examples
+
+      iex> Image.Plug.Provider.Number.parse_finite_float("1.5e2px")
+      {150.0, "px"}
+
+      iex> Image.Plug.Provider.Number.parse_finite_float(String.duplicate("9", 400))
+      :error
+
+  """
+  @spec parse_finite_float(String.t()) :: {float(), String.t()} | :error
+  def parse_finite_float(value) when is_binary(value) do
+    case Regex.run(@float_prefix, value) do
+      [prefix] ->
+        rest = binary_part(value, byte_size(prefix), byte_size(value) - byte_size(prefix))
+        finite_float(with_exponent(prefix), rest)
+
+      nil ->
+        :error
+    end
+  end
+
+  defp finite_float(prefix, rest) do
+    case Float.parse(prefix) do
+      {number, ""} -> {number, rest}
+      :error -> :error
+    end
+  end
+
+  # An exponent of 0 changes nothing but makes an older `Float.parse/1`
+  # return `:error`, not raise, for a number too large for a float.
+  defp with_exponent(prefix) do
+    if String.contains?(prefix, ["e", "E"]) do
+      prefix
+    else
+      prefix <> "e0"
     end
   end
 

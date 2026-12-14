@@ -888,7 +888,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
       |> String.replace(~r/\A([+-]?)\./, "\\g{1}0.")
       |> String.replace(~r/\.(?![0-9])/, ".0")
 
-    case Float.parse(complete) do
+    case Number.parse_finite_float(complete) do
       {number, ""} -> bounded_number(number)
       _not_finite -> :error
     end
@@ -1543,7 +1543,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
   # or last.
   defp width_of_border(width, value) do
     if String.contains?(width, ".") do
-      decimal_border_width(Float.parse("0" <> width <> "0"), value)
+      decimal_border_width(Number.parse_finite_float("0" <> width <> "0"), value)
     else
       whole_border_width(String.to_integer(width), value)
     end

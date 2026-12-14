@@ -122,7 +122,8 @@ defmodule Image.Plug.MaxPixelsTest do
        ["width=N", "blur=N", "sharpen=N", "brightness=N", "contrast=N", "saturation=N"] ++
          ["width=9,height=9,fit=cover,gravity=0.5xN", "trim=N%3B1%3B1%3B1"]},
       {Provider.Imgix, "/landscape.jpg?N",
-       ["w=N", "blur=N", "fp-x=N", "border=N,red", "mark=https://e.com/o.png&mark-scale=N"]},
+       ["w=N", "w=N.5", "blur=N", "fp-x=N", "border=N,red", "border=N.5,red"] ++
+         ["mark=https://e.com/o.png&mark-scale=N"]},
       {Provider.ImageKit, "/tr:N/landscape.jpg",
        ["w-N", "w-50,ar-N-1", "w-9,h-9,cm-extract,xc-N,yc-N", "e-shadow-x-N", "e-usm-N-N-N-N"]},
       {Provider.Cloudinary, "/demo/image/upload/N/landscape.jpg",

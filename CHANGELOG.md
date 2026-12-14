@@ -94,6 +94,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* A number too large for a float in a URL, such as 400 nines, is refused with a 400 on Elixir 1.17 to 1.19 too, where `Float.parse/1` raised; `Image.Plug.Provider.Number.parse_finite_float/1` reads it on every version.
+
 * ImageKit writes a PNG as a palette unless `lo-true` is given, with fewer colours at a lower quality, as on the live CDN. `Format` has a `:palette_quality` for it.
 
 * imgix `auto=compress` writes quality 45 unless `q` is given, and a PNG as a JPEG when opaque and as a palette PNG otherwise, as on the live CDN.

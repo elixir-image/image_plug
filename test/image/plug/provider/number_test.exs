@@ -1,5 +1,6 @@
 defmodule Image.Plug.Provider.NumberTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Image.Plug.Provider.Number
 
@@ -45,5 +46,43 @@ defmodule Image.Plug.Provider.NumberTest do
     assert Number.parse_float("1e300") == {999_999_999.0, ""}
     assert Number.parse_float("-1e300") == {-999_999_999.0, ""}
     assert Number.parse_float(String.duplicate("9", 400)) == :error
+  end
+
+  describe "parse_finite_float/1" do
+    property "reads what Float.parse/1 does" do
+      # Twelve characters cannot overflow a float without an exponent, the
+      # one case where `Float.parse/1` raises before Elixir 1.20.
+      check all(
+              value <-
+                string(Enum.concat([?0..?9, [?., ?e, ?E, ?+, ?-, ?_, ?x, ?\s]]), max_length: 12)
+            ) do
+        assert Number.parse_finite_float(value) == Float.parse(value)
+      end
+    end
+
+    test "returns :error for a number too large for a float" do
+      nines = String.duplicate("9", 400)
+
+      for value <- [
+            nines,
+            nines <> ".5",
+            "-" <> nines,
+            nines <> "px",
+            nines <> "e0",
+            "1e400",
+            "1.8e308"
+          ] do
+        assert {value, Number.parse_finite_float(value)} == {value, :error}
+      end
+    end
+
+    test "reads the largest float and the smallest" do
+      assert Number.parse_finite_float("1.7976931348623157e308") ==
+               {1.797_693_134_862_315_7e308, ""}
+
+      assert Number.parse_finite_float("1" <> String.duplicate("0", 308)) == {1.0e308, ""}
+      assert Number.parse_finite_float("0." <> String.duplicate("0", 400) <> "1") == {0.0, ""}
+      assert Number.parse_finite_float("1.e5") == {1.0, ".e5"}
+    end
   end
 end
