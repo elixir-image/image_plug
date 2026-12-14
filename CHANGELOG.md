@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. See [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [v0.5.0] — 2026-12-11
+## [v0.5.0] — 2026-12-14
 
 ### Breaking changes
 
