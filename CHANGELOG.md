@@ -94,6 +94,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 ### Fixed
 
+* A render or a source load that fails as soon as it starts is reported with its own reason, not as "no process": the task now waits until the caller monitors it.
+
 * A number too large for a float in a URL, such as 400 nines, is refused with a 400 on Elixir 1.17 to 1.19 too, where `Float.parse/1` raised; `Image.Plug.Provider.Number.parse_finite_float/1` reads it on every version.
 
 * ImageKit writes a PNG as a palette unless `lo-true` is given, with fewer colours at a lower quality, as on the live CDN. `Format` has a `:palette_quality` for it.

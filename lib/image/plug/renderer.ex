@@ -245,8 +245,8 @@ defmodule Image.Plug.Renderer do
 
     with :ok <- time_left(timeout),
          {:ok, task_supervisor} <- running(renderer),
-         {:ok, pid} <- start_task(task_supervisor, work) do
-      task = %{pid: pid, monitor: Process.monitor(pid), tag: tag, deadline: deadline}
+         {:ok, pid, monitor} <- start_task(task_supervisor, work) do
+      task = %{pid: pid, monitor: monitor, tag: tag, deadline: deadline}
       await(task, timeout, :starting)
     end
   end
@@ -302,8 +302,8 @@ defmodule Image.Plug.Renderer do
     work = fn -> send(caller, {tag, {:loaded, load_in_task(fun)}}) end
 
     with {:ok, task_supervisor} <- running(renderer),
-         {:ok, pid} <- start_task(task_supervisor, work) do
-      await_load(%{pid: pid, monitor: Process.monitor(pid), tag: tag}, timeout)
+         {:ok, pid, monitor} <- start_task(task_supervisor, work) do
+      await_load(%{pid: pid, monitor: monitor, tag: tag}, timeout)
     end
   end
 
@@ -349,16 +349,38 @@ defmodule Image.Plug.Renderer do
     {:error, timed_out(:started, timeout)}
   end
 
+  # The task runs `work` only once the caller watches it, so a task that
+  # ends at once is seen to end with its own reason, not as one that was
+  # never there. It ends without running `work` if the caller ends first.
   defp start_task(task_supervisor, work) do
-    case Task.Supervisor.start_child(task_supervisor, work) do
+    gate = make_ref()
+    caller = self()
+    gated = fn -> run_when_watched(caller, gate, work) end
+
+    case Task.Supervisor.start_child(task_supervisor, gated) do
       {:ok, pid} ->
-        {:ok, pid}
+        monitor = Process.monitor(pid)
+        send(pid, {gate, :watched})
+        {:ok, pid, monitor}
 
       {:error, reason} ->
         {:error,
          Error.new(:internal, "could not start a render task",
            details: %{reason: inspect(reason)}
          )}
+    end
+  end
+
+  defp run_when_watched(caller, gate, work) do
+    caller_monitor = Process.monitor(caller)
+
+    receive do
+      {^gate, :watched} ->
+        Process.demonitor(caller_monitor, [:flush])
+        work.()
+
+      {:DOWN, ^caller_monitor, :process, _pid, _reason} ->
+        :ok
     end
   end
 

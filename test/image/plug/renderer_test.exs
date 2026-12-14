@@ -25,6 +25,13 @@ defmodule Image.Plug.RendererTest do
     Renderer.run(fun, renderer: renderer, timeout: timeout)
   end
 
+  # Without its crash report, the task ends as soon as it starts, which is
+  # when a caller that monitors it too late sees no process at all.
+  defp quiet_exit do
+    Logger.put_process_level(self(), :none)
+    exit(:boom)
+  end
+
   defp stats(renderer) do
     renderer
     |> Renderer.limiter()
@@ -140,9 +147,31 @@ defmodule Image.Plug.RendererTest do
       end)
     end
 
+    test "reports the reason of a task that ends at once", %{renderer: renderer} do
+      capture_log(fn ->
+        for _attempt <- 1..200 do
+          assert {:error, %Error{details: %{reason: reason}}} =
+                   load(&quiet_exit/0, renderer)
+
+          assert reason =~ "boom"
+        end
+      end)
+    end
+
     test "returns :internal when the renderer is not running" do
       assert {:error, %Error{tag: :internal}} = load(fn -> :ok end, :no_such_renderer)
     end
+  end
+
+  test "reports the reason of a render that ends at once", %{renderer: renderer} do
+    capture_log(fn ->
+      for _attempt <- 1..200 do
+        assert {:error, %Error{tag: :pipeline_failed, details: %{reason: reason}}} =
+                 run(&quiet_exit/0, renderer, 1_000)
+
+        assert reason =~ "boom"
+      end
+    end)
   end
 
   test "times out a slow render with :request_timeout and frees its slot", %{renderer: renderer} do
