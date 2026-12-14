@@ -40,7 +40,7 @@ defmodule Image.Plug.MixProject do
       {:image, "~> 1.1"},
       {:image_vision, "~> 0.6", optional: true},
       {:color, "~> 1.3"},
-      {:vix, "~> 0.44 and >= 0.44.1"},
+      {:vix, "~> 0.45"},
       {:telemetry, "~> 1.4"},
       {:req, "~> 0.7", optional: true},
       {:bandit, "~> 1.16", only: [:dev, :test]},
