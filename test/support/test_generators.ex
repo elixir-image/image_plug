@@ -47,8 +47,11 @@ defmodule Image.Plug.TestGenerators do
     member_of(["contain", "cover", "crop", "pad", "scale-down", "squeeze"])
   end
 
+  # The invalid strings are never empty: an empty value is no option at
+  # all, and a property that filtered it out would give up on a seed that
+  # generated it too often.
   def invalid_fit do
-    filter(string(:alphanumeric, max_length: 10), &(&1 not in known_fits()))
+    filter(string(:alphanumeric, min_length: 1, max_length: 10), &(&1 not in known_fits()))
   end
 
   def valid_dpr do
@@ -66,7 +69,7 @@ defmodule Image.Plug.TestGenerators do
   end
 
   def invalid_format do
-    filter(string(:alphanumeric, max_length: 6), &(&1 not in known_formats()))
+    filter(string(:alphanumeric, min_length: 1, max_length: 6), &(&1 not in known_formats()))
   end
 
   def valid_quality do
@@ -82,7 +85,7 @@ defmodule Image.Plug.TestGenerators do
   end
 
   def invalid_metadata do
-    filter(string(:alphanumeric, max_length: 8), &(&1 not in known_metadata()))
+    filter(string(:alphanumeric, min_length: 1, max_length: 8), &(&1 not in known_metadata()))
   end
 
   def valid_anim do
@@ -137,7 +140,7 @@ defmodule Image.Plug.TestGenerators do
   end
 
   def invalid_flip do
-    filter(string(:alphanumeric, max_length: 4), &(&1 not in known_flips()))
+    filter(string(:alphanumeric, min_length: 1, max_length: 4), &(&1 not in known_flips()))
   end
 
   def valid_gravity do

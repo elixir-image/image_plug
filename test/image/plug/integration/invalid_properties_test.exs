@@ -43,13 +43,13 @@ defmodule Image.Plug.Integration.InvalidPropertiesTest do
   end
 
   property "invalid fit returns 400 :invalid_option", %{base_url: base_url} do
-    check all(bad <- invalid_fit(), bad != "", max_runs: 25) do
+    check all(bad <- invalid_fit(), max_runs: 25) do
       assert_invalid("/cdn-cgi/image/width=100,fit=#{bad}/portrait.jpg", base_url)
     end
   end
 
   property "invalid format returns 400 :invalid_option", %{base_url: base_url} do
-    check all(bad <- invalid_format(), bad != "", max_runs: 25) do
+    check all(bad <- invalid_format(), max_runs: 25) do
       assert_invalid("/cdn-cgi/image/format=#{bad}/portrait.jpg", base_url)
     end
   end
@@ -61,7 +61,7 @@ defmodule Image.Plug.Integration.InvalidPropertiesTest do
   end
 
   property "invalid metadata returns 400 :invalid_option", %{base_url: base_url} do
-    check all(bad <- invalid_metadata(), bad != "", max_runs: 25) do
+    check all(bad <- invalid_metadata(), max_runs: 25) do
       assert_invalid("/cdn-cgi/image/metadata=#{bad}/portrait.jpg", base_url)
     end
   end
@@ -73,7 +73,7 @@ defmodule Image.Plug.Integration.InvalidPropertiesTest do
   end
 
   property "invalid flip returns 400 :invalid_option", %{base_url: base_url} do
-    check all(bad <- invalid_flip(), bad != "", max_runs: 25) do
+    check all(bad <- invalid_flip(), max_runs: 25) do
       assert_invalid("/cdn-cgi/image/flip=#{bad}/portrait.jpg", base_url)
     end
   end
