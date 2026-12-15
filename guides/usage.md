@@ -35,7 +35,7 @@ For the URL grammar itself, see the conformance guide for whichever provider you
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.5"},
+    {:image_plug, "~> 0.6"},
     {:req, "~> 0.7"}  # optional, only if you use the HTTP source resolver
   ]
 end

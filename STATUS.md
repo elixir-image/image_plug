@@ -1,5 +1,5 @@
 # Status
 
-**Status:** active, 2026-12-14
+**Status:** active, 2026-12-15
 
-Under development; functional work is tracked in `TODO.md` and designed in `plans/`. Version 0.5.0 is on hex.
+Under development; functional work is tracked in `TODO.md` and designed in `plans/`. Version 0.6.0 is the current release.

@@ -35,7 +35,7 @@ Add `:image_plug` to your dependencies:
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.5"},
+    {:image_plug, "~> 0.6"},
     {:req, "~> 0.7"}  # optional, for the HTTP source resolver
   ]
 end
@@ -160,7 +160,7 @@ To own the process in your own supervision tree instead, set the dependency to `
 
 ```elixir
 # mix.exs
-{:image_plug, "~> 0.5", runtime: false}
+{:image_plug, "~> 0.6", runtime: false}
 
 # lib/my_app/application.ex
 children = [
@@ -253,4 +253,4 @@ The full API reference is on [HexDocs](https://hexdocs.pm/image_plug).
 
 ## License
 
-`image_plug` is released under the Apache License 2.0; see [LICENSE.md](https://github.com/elixir-image/image_plug/blob/v0.5.0/LICENSE.md).
+`image_plug` is released under the Apache License 2.0; see [LICENSE.md](https://github.com/elixir-image/image_plug/blob/v0.6.0/LICENSE.md).

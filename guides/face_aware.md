@@ -66,19 +66,26 @@ The download happens once per cache directory. The first face-aware request load
 
 ## Wiring it into your app
 
-Add `:image_vision` and `:ortex`, the ONNX runtime its face detector runs on, to your dependencies. `:nx` and `:exla` come with `:image_vision`:
+Add `:image_vision` and `:ortex`, the ONNX runtime its face detector runs on, to your dependencies, and `:exla` for the tensor work around each detection. `:nx` comes with `:image_vision`:
 
 ```elixir
 def deps do
   [
-    {:image_plug, "~> 0.5"},
+    {:image_plug, "~> 0.6"},
     {:image_vision, "~> 0.6"},
-    {:ortex, "~> 0.1"}
+    {:ortex, "~> 0.1"},
+    {:exla, "~> 0.12"}
   ]
 end
 ```
 
-Ortex builds its NIF from Rust source, so the build machine needs a Rust toolchain.
+Then make EXLA Nx's default backend in `config/config.exs`:
+
+```elixir
+config :nx, default_backend: EXLA.Backend
+```
+
+Without EXLA, Nx uses its pure-Elixir `Nx.BinaryBackend` and a face detection pass takes about 400 ms instead of 30 ms; `image_vision` 0.7 and later no longer bring EXLA with them. Ortex builds its NIF from Rust source, so the build machine needs a Rust toolchain.
 
 That's it — no further configuration is required. `Image.Plug.FaceAware.available?/0` flips to `true` on next boot and the interpreter starts honouring `gravity: :face` and `Operations.PixelateFaces`. To verify end-to-end, point a Cloudflare URL at a known face image:
 

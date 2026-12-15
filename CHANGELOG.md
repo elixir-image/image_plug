@@ -2,13 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [v0.6.0] — Unreleased
+## [v0.6.0] — 2026-12-15
 
 ### Added
 
 * JPEG XL output: `Format` takes `type: :jxl`, written where libvips has `libjxl` (`Capabilities.jxl_write?/0`) and served as WebP, tagged `jxl->webp`, where it does not. Requires `image ~> 1.3`.
 
 * Cloudinary `f_jxl` and imgix `fm=jxl` write JPEG XL, and Cloudinary `f_auto` prefers it to AVIF and WebP when the `Accept` header names it, as the live CDNs do. `Format` has `:auto_types`, the types `:auto` chooses from.
+
+### Changed
+
+* The face-aware guide adds `:exla` and `config :nx, default_backend: EXLA.Backend`, which `image_vision` 0.7 no longer brings; without them a face detection pass takes about 400 ms instead of 30 ms.
 
 ### Fixed
 
