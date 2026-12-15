@@ -10,15 +10,26 @@ on:
 
 env:
   MIX_ENV: test
-  VIX_COMPILATION_MODE: PRECOMPILED_NIF_AND_LIBVIPS
+  # The libvips build script of Image v1.3.0, and its SHA-256. It builds
+  # libvips with JPEG XL, which the libvips that vix ships precompiled
+  # lacks, for the row that tests JPEG XL output.
+  LIBVIPS_SCRIPT_REF: 3ab712ab77349ad9052784a8042bec093ebbbc02
+  LIBVIPS_SCRIPT_SHA256: 452c29ca6f845afe70ba3533de3806764f811e4ce728b9120c3c0e9756dd7977
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: "Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}${{ matrix.lint && ' (lint)' || '' }}"
+    name: "Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}${{ matrix.lint && ' (lint)' || '' }}${{ matrix.platform_libvips && ' (libvips from source)' || '' }}"
     runs-on: ubuntu-latest
+
+    # Every row but one uses the libvips that vix ships precompiled. The
+    # platform_libvips row compiles vix against libvips built from source
+    # with JPEG XL, so the tests tagged :jxl run there.
+    env:
+      VIX_COMPILATION_MODE: ${{ matrix.platform_libvips && 'PLATFORM_PROVIDED_LIBVIPS' || 'PRECOMPILED_NIF_AND_LIBVIPS' }}
+      VIX_LIBVIPS_PREFIX: ${{ matrix.platform_libvips && format('{0}/_libvips', github.workspace) || '' }}
 
     strategy:
       fail-fast: false
@@ -52,6 +63,9 @@ jobs:
           - elixir: "1.20.5-otp-29"
             otp: "29.2"
             lint: true
+          - elixir: "1.20.5-otp-29"
+            otp: "29.2"
+            platform_libvips: true
 
     steps:
       - name: Checkout
@@ -63,15 +77,52 @@ jobs:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
 
+      # The key names the libvips the vix NIF is linked against, so a row
+      # never restores a build made against the other.
       - name: Restore dependency cache
         uses: actions/cache@v6
         with:
           path: |
             deps
             _build
-          key: mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
+          key: mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ matrix.platform_libvips && 'platform-libvips' || 'precompiled' }}-${{ hashFiles('mix.lock') }}
           restore-keys: |
-            mix-${{ matrix.elixir }}-${{ matrix.otp }}-
+            mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ matrix.platform_libvips && 'platform-libvips' || 'precompiled' }}-
+
+      - name: Fetch the libvips build script
+        if: matrix.platform_libvips
+        run: |
+          script="${RUNNER_TEMP}/image/scripts/build_libvips.sh"
+          mkdir -p "$(dirname "${script}")"
+          curl --fail --silent --show-error --retry 5 --output "${script}" \
+            "https://raw.githubusercontent.com/elixir-image/image/${LIBVIPS_SCRIPT_REF}/scripts/build_libvips.sh"
+          echo "${LIBVIPS_SCRIPT_SHA256}  ${script}" | sha256sum --check
+          chmod +x "${script}"
+          echo "LIBVIPS_SCRIPT=${script}" >> "${GITHUB_ENV}"
+          . /etc/os-release
+          echo "UBUNTU_RELEASE=${ID}${VERSION_ID}" >> "${GITHUB_ENV}"
+
+      - name: Install the libvips build dependencies
+        if: matrix.platform_libvips
+        timeout-minutes: 35
+        run: |
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 update
+          sudo apt-get -y -o Acquire::Retries=5 -o Acquire::http::Timeout=60 \
+            install $("${LIBVIPS_SCRIPT}" --print-apt-packages)
+
+      # On a cache hit the script only checks that every format still
+      # encodes and decodes, and rebuilds if not.
+      - name: Cache the libvips build
+        if: matrix.platform_libvips
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VIX_LIBVIPS_PREFIX }}
+          key: libvips-${{ env.UBUNTU_RELEASE }}-${{ env.LIBVIPS_SCRIPT_SHA256 }}
+
+      - name: Build libvips from source
+        if: matrix.platform_libvips
+        timeout-minutes: 30
+        run: '"${LIBVIPS_SCRIPT}"'
 
       - name: Install dependencies
         run: mix deps.get
@@ -86,6 +137,12 @@ jobs:
 
       - name: Compile (warnings as errors)
         run: mix compile --warnings-as-errors
+
+      # The tests tagged :jxl run only where Image can write JPEG XL, so this
+      # row stops if the build it made cannot.
+      - name: Check that libvips writes JPEG XL
+        if: matrix.platform_libvips
+        run: mix run --no-start -e 'Image.encodes?(:jxl) || System.halt(1)'
 
       - name: Run tests
         run: mix test
