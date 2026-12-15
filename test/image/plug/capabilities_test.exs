@@ -6,10 +6,15 @@ defmodule Image.Plug.CapabilitiesTest do
 
   describe "probe/0" do
     test "stored every probe when the renderer started" do
-      assert %{avif_write?: avif?, tiff_write?: tiff?, jp2_write?: jp2?, gif_write?: gif?} =
-               :persistent_term.get({Capabilities, :capabilities})
+      assert %{
+               avif_write?: avif?,
+               jxl_write?: jxl?,
+               tiff_write?: tiff?,
+               jp2_write?: jp2?,
+               gif_write?: gif?
+             } = :persistent_term.get({Capabilities, :capabilities})
 
-      assert Enum.all?([avif?, tiff?, jp2?, gif?], &is_boolean/1)
+      assert Enum.all?([avif?, jxl?, tiff?, jp2?, gif?], &is_boolean/1)
     end
 
     test "is idempotent and does not replace what is stored" do
@@ -24,7 +29,7 @@ defmodule Image.Plug.CapabilitiesTest do
 
   describe "detect/0" do
     test "probes every capability" do
-      assert %{avif_write?: _, tiff_write?: _, jp2_write?: _, gif_write?: _} =
+      assert %{avif_write?: _, jxl_write?: _, tiff_write?: _, jp2_write?: _, gif_write?: _} =
                Capabilities.detect()
     end
   end
@@ -34,9 +39,14 @@ defmodule Image.Plug.CapabilitiesTest do
       detected = Capabilities.detect()
 
       assert Capabilities.avif_write?() == detected.avif_write?
+      assert Capabilities.jxl_write?() == detected.jxl_write?
       assert Capabilities.tiff_write?() == detected.tiff_write?
       assert Capabilities.jp2_write?() == detected.jp2_write?
       assert Capabilities.gif_write?() == detected.gif_write?
+    end
+
+    test "JPEG XL write is what Image reports" do
+      assert Capabilities.jxl_write?() == Image.encodes?(:jxl)
     end
 
     test "TIFF and GIF write are available on the test build" do

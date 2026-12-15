@@ -11,7 +11,7 @@ defmodule Image.Plug.Capabilities do
   call and store nothing, so code that calls them without the
   application (a test, a script) still gets a correct answer.
 
-  Currently probes AVIF, JP2, TIFF and GIF write support. Adding a probe
+  Currently probes AVIF, JPEG XL, JP2, TIFF and GIF write support. Adding a probe
   for another capability is one new entry in `@probes` and one new
   accessor.
 
@@ -22,7 +22,13 @@ defmodule Image.Plug.Capabilities do
   @probe_key {__MODULE__, :capabilities}
 
   # Each capability and the file suffix whose encoder it probes.
-  @probes [avif_write?: ".avif", tiff_write?: ".tif", jp2_write?: ".jp2", gif_write?: ".gif"]
+  @probes [
+    avif_write?: ".avif",
+    jxl_write?: ".jxl",
+    tiff_write?: ".tif",
+    jp2_write?: ".jp2",
+    gif_write?: ".gif"
+  ]
 
   @doc """
   Performs every capability probe and stores the results.
@@ -70,6 +76,30 @@ defmodule Image.Plug.Capabilities do
   @spec avif_write?() :: boolean()
   def avif_write? do
     capability(:avif_write?)
+  end
+
+  @doc """
+  Returns whether the local libvips can encode JPEG XL.
+
+  Available only when libvips was built with `libjxl`, which the
+  libvips that `vix` ships precompiled is not. A request for JPEG XL is
+  served as WebP when it cannot.
+
+  ### Returns
+
+  * `true` if libvips can write JPEG XL.
+
+  * `false` otherwise.
+
+  ### Example
+
+      iex> is_boolean(Image.Plug.Capabilities.jxl_write?())
+      true
+
+  """
+  @spec jxl_write?() :: boolean()
+  def jxl_write? do
+    capability(:jxl_write?)
   end
 
   @doc """

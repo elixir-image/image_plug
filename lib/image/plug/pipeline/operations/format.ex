@@ -15,15 +15,16 @@ defmodule Image.Plug.Pipeline.Operations.Format do
     has none, whatever the source, as Cloudflare does.
 
   `:unaccepted` is the type encoded when the request's `Accept` header does
-  not name the type asked for. `nil`, the default, encodes `:avif` and
-  `:webp` whatever the header says and lets `:auto` fall back to the format
-  of the source. A type, such as `:png_or_jpeg` for Cloudflare, is encoded
-  instead of an `:avif` or `:webp` the header does not name, and instead of
-  the source's format for `:auto`.
+  not name the type asked for. `nil`, the default, encodes `:avif`, `:jxl`
+  and `:webp` whatever the header says and lets `:auto` fall back to the
+  format of the source. A type, such as `:png_or_jpeg` for Cloudflare, is
+  encoded instead of an `:avif`, `:jxl` or `:webp` the header does not name,
+  and instead of the source's format for `:auto`.
 
   Which one a URL that names no format gets is the provider's choice, as
   the CDNs differ in this. The encoder may substitute a fallback format and add a header noting the substitution
-  (`:avif -> :webp` when libvips lacks AVIF support, and `:gif -> :png` when it lacks GIF).
+  (`:avif -> :webp` when libvips lacks AVIF support, `:jxl -> :webp` when it
+  lacks JPEG XL, and `:gif -> :png` when it lacks GIF).
 
   `:matte` is the colour behind the transparent parts of an image in a
   format without transparency (JPEG).
@@ -74,6 +75,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           | :source
           | :png_or_jpeg
           | :avif
+          | :jxl
           | :webp
           | :jpeg
           | :baseline_jpeg

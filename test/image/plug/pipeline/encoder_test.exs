@@ -271,6 +271,7 @@ defmodule Image.Plug.Pipeline.EncoderTest do
             {:webp, "*/*", "image/jpeg"},
             {:webp, "image/webp;q=0,*/*", "image/jpeg"},
             {:avif, "image/webp,*/*", "image/jpeg"},
+            {:jxl, "image/webp,*/*", "image/jpeg"},
             {:auto, "*/*", "image/jpeg"},
             {:auto, "image/webp,*/*", "image/webp"},
             {:png, "*/*", "image/png"}
@@ -410,6 +411,93 @@ defmodule Image.Plug.Pipeline.EncoderTest do
         assert {:ok, _body, "image/avif"} =
                  Encoder.encode(image, %Operations.Format{type: :avif, quality: 60})
       end
+    end
+  end
+
+  describe "jpeg xl output" do
+    # A bare JPEG XL codestream, or the ISO-BMFF container that holds one.
+    defp jxl?(<<0xFF, 0x0A, _rest::binary>>) do
+      true
+    end
+
+    defp jxl?(<<0, 0, 0, 0x0C, "JXL ", 0x0D, 0x0A, 0x87, 0x0A, _rest::binary>>) do
+      true
+    end
+
+    defp jxl?(_bytes) do
+      false
+    end
+
+    defp jxl_bytes(image, format, encode_options \\ []) do
+      assert {:ok, {:bytes, bytes}, "image/jxl"} =
+               Encoder.encode(image, format, [{:buffer, :bytes} | encode_options])
+
+      IO.iodata_to_binary(bytes)
+    end
+
+    @tag :jxl
+    test "streams and buffers a JPEG XL", %{image: image} do
+      format = %Operations.Format{type: :jxl, quality: 80}
+
+      assert {:ok, {:stream, stream}, "image/jxl"} = Encoder.encode(image, format)
+      assert jxl?(Enum.into(stream, <<>>))
+
+      bytes = jxl_bytes(image, format)
+      assert jxl?(bytes)
+
+      {:ok, decoded} = Image.from_binary(bytes)
+      assert Image.shape(decoded) == Image.shape(image)
+    end
+
+    @tag :jxl
+    test "follows the quality, and writes losslessly when not lossy" do
+      {:ok, photo} = Image.open(Path.expand("../../../fixtures/images/landscape.jpg", __DIR__))
+      low = jxl_bytes(photo, %Operations.Format{type: :jxl, quality: 20})
+      high = jxl_bytes(photo, %Operations.Format{type: :jxl, quality: 95})
+      assert byte_size(low) < byte_size(high)
+
+      lossless = jxl_bytes(photo, %Operations.Format{type: :jxl, lossy: false})
+      {:ok, decoded} = Image.from_binary(lossless)
+      assert Image.shape(decoded) == Image.shape(photo)
+      assert {:ok, +0.0, _difference} = Image.compare(decoded, photo)
+    end
+
+    @tag :jxl
+    test "keeps transparency", %{image: image} do
+      {:ok, translucent} = Image.add_alpha(image, 128)
+      bytes = jxl_bytes(translucent, %Operations.Format{type: :jxl})
+
+      {:ok, decoded} = Image.from_binary(bytes)
+      assert Image.has_alpha?(decoded)
+    end
+
+    @tag :jxl
+    test "is encoded only when the Accept header names it, given an :unaccepted type",
+         %{image: image} do
+      format = %Operations.Format{type: :jxl, unaccepted: :png_or_jpeg}
+
+      assert {:ok, _body, "image/jxl"} = Encoder.encode(image, format, accept: "image/jxl,*/*")
+      assert {:ok, _body, "image/jpeg"} = Encoder.encode(image, format, accept: "*/*")
+    end
+
+    @tag :jxl
+    test "is the format the cache key names" do
+      assert Encoder.written_type(:jxl) == :jxl
+    end
+
+    @tag :no_jxl
+    test "is served as WebP, with the fallback header, when libvips cannot write it",
+         %{image: image} do
+      assert {:ok, {:bytes, bytes}, "image/webp", headers} =
+               Encoder.encode(image, %Operations.Format{type: :jxl}, buffer: :bytes)
+
+      assert {"x-image-plug-format-fallback", "jxl->webp"} in headers
+      assert "RIFF" <> _rest = IO.iodata_to_binary(bytes)
+    end
+
+    @tag :no_jxl
+    test "is named as WebP in the cache key when libvips cannot write it" do
+      assert Encoder.written_type(:jxl) == :webp
     end
   end
 

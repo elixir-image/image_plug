@@ -342,13 +342,14 @@ defmodule Image.Plug.Cache do
   end
 
   # The `Accept` header chooses the format of an `:auto` output, and whether
-  # an AVIF or WebP output that has an `:unaccepted` fallback is encoded.
+  # an AVIF, JPEG XL or WebP output that has an `:unaccepted` fallback is
+  # encoded.
   defp accept_vary(%Pipeline{output: %{type: :auto}}) do
     ["Accept"]
   end
 
   defp accept_vary(%Pipeline{output: %{type: type, unaccepted: unaccepted}})
-       when type in [:avif, :webp] and not is_nil(unaccepted) do
+       when type in [:avif, :jxl, :webp] and not is_nil(unaccepted) do
     ["Accept"]
   end
 

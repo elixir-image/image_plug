@@ -16,7 +16,7 @@ A pluggable Plug-based image server for Elixir. Maps URLs to a canonical image-p
 
 * **Cache-aware** — strong ETag derived from the source's `etag_seed`, the normalised pipeline's fingerprint, any overlays' `etag_seed`s and the versions of the rendering libraries; `If-None-Match` returns 304 without re-encoding; sensible `Cache-Control` defaults; `Vary: Accept` for `format=auto`.
 
-* **Soft AVIF fallback** — if libvips lacks AVIF write support, requests for `format=avif` encode as WebP and the response is tagged with `x-image-plug-format-fallback: avif->webp`. Detected once at boot.
+* **Soft AVIF and JPEG XL fallback** — if libvips lacks AVIF or JPEG XL write support, requests for either encode as WebP and the response is tagged with `x-image-plug-format-fallback: avif->webp` or `jxl->webp`. Detected once at boot.
 
 * **Friendly error policy** — defaults to a placeholder PNG in dev (so broken URLs render visibly in the browser) and in prod to the source re-encoded in its own format (so a transform bug doesn't break the page).
 
@@ -202,6 +202,10 @@ The plug emits two events for each request it is called with, under the configur
 ## AVIF support
 
 AVIF requires libvips built with `libheif` plus an AV1 encoder (`libaom` or `librav1e`). On builds without those, requests for `format=avif` are served as WebP with `x-image-plug-format-fallback: avif->webp`. A warning is logged once at startup. Check at runtime with `Image.Plug.Capabilities.avif_write?/0`.
+
+## JPEG XL support
+
+JPEG XL requires libvips built with `libjxl`, which the libvips that `vix` ships precompiled is not: build libvips yourself and compile `vix` against it with `VIX_COMPILATION_MODE=PLATFORM_PROVIDED_LIBVIPS`. On builds without it, a JPEG XL output is served as WebP with `x-image-plug-format-fallback: jxl->webp`. Check at runtime with `Image.Plug.Capabilities.jxl_write?/0`.
 
 ## Caching
 

@@ -39,15 +39,17 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   ### Format support
 
-  Supports JPEG (baseline + progressive), PNG, WebP, AVIF, TIFF,
-  JP2, GIF, PDF, the Accept-driven `:auto` selection, the source's own
+  Supports JPEG (baseline + progressive), PNG, WebP, AVIF, JPEG XL,
+  TIFF, JP2, GIF, PDF, the Accept-driven `:auto` selection, the source's own
   format (`:source`), and the small `:json` metadata endpoint.
 
-  ### AVIF fallback
+  ### AVIF and JPEG XL fallback
 
   If libvips lacks AVIF write support, requests for `format=avif`
   encode to WebP and the response is tagged with the
-  `x-image-plug-format-fallback: avif->webp` header. The plug
+  `x-image-plug-format-fallback: avif->webp` header. JPEG XL does the
+  same, tagged `jxl->webp`: the libvips that `vix` ships precompiled
+  cannot write it. The plug
   forwards the header set by the encoder. Detection runs once, when
   `Image.Plug.Renderer` starts, via `Image.Plug.Capabilities.probe/0`.
 
@@ -174,7 +176,7 @@ defmodule Image.Plug.Pipeline.Encoder do
         %Operations.Format{type: type, unaccepted: unaccepted} = format,
         encode_options
       )
-      when type in [:avif, :webp] and not is_nil(unaccepted) do
+      when type in [:avif, :jxl, :webp] and not is_nil(unaccepted) do
     accept = Keyword.get(encode_options, :accept)
 
     if accepts?(accept, type) do
@@ -208,6 +210,18 @@ defmodule Image.Plug.Pipeline.Encoder do
         {:error, _} = error ->
           error
       end
+    end
+  end
+
+  # ---------- :jxl (with soft fallback) ----------
+
+  def encode(%Vix.Vips.Image{} = image, %Operations.Format{type: :jxl} = format, encode_options) do
+    if Capabilities.jxl_write?() do
+      do_encode_raster(image, format, encode_options)
+    else
+      image
+      |> do_encode_raster(%{format | type: :webp}, encode_options)
+      |> tag_fallback(:jxl, :webp)
     end
   end
 
@@ -487,7 +501,8 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   # The type an output is encoded to. `Image.Plug` puts it in the cache key,
-  # so the key names the format of the body, or the one it fell back from.
+  # so the key names the format of the body, or the one it fell back from
+  # when the image was too large for it.
   # `animated?` is whether the result keeps the frames of an animation.
   @doc false
   def output_type(format, accept, source_content_type, animated? \\ false)
@@ -511,7 +526,7 @@ defmodule Image.Plug.Pipeline.Encoder do
         _source,
         _animated?
       )
-      when type in [:avif, :webp] and not is_nil(unaccepted) do
+      when type in [:avif, :jxl, :webp] and not is_nil(unaccepted) do
     if accepts?(accept, type) do
       type
     else
@@ -520,6 +535,37 @@ defmodule Image.Plug.Pipeline.Encoder do
   end
 
   def output_type(%Operations.Format{type: type}, _accept, _source_content_type, _animated?) do
+    type
+  end
+
+  # The type written for one that libvips may lack, so that the cache key
+  # names the format of the body whichever libvips the server has.
+  @doc false
+  def written_type(:avif) do
+    if Capabilities.avif_write?() do
+      :avif
+    else
+      :webp
+    end
+  end
+
+  def written_type(:jxl) do
+    if Capabilities.jxl_write?() do
+      :jxl
+    else
+      :webp
+    end
+  end
+
+  def written_type(:gif) do
+    if Capabilities.gif_write?() do
+      :gif
+    else
+      :png
+    end
+  end
+
+  def written_type(type) do
     type
   end
 
@@ -666,6 +712,16 @@ defmodule Image.Plug.Pipeline.Encoder do
      [quality: f.quality]
      |> append_lossy(f.lossy)
      |> append_chroma_subsampling(f.chroma_subsampling)
+     |> append_strip_metadata(f.metadata)}
+  end
+
+  # JPEG XL. libvips writes it only when built with `libjxl`; check with
+  # `Image.Plug.Capabilities.jxl_write?/0`. `Image.stream/2` writes it to
+  # memory first, as libvips cannot write it to a stream.
+  defp format_settings(%Operations.Format{type: :jxl} = f) do
+    {".jxl", "image/jxl",
+     [quality: f.quality]
+     |> append_lossy(f.lossy)
      |> append_strip_metadata(f.metadata)}
   end
 

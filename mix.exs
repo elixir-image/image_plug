@@ -37,7 +37,7 @@ defmodule Image.Plug.MixProject do
   defp deps do
     [
       {:plug, "~> 1.20"},
-      {:image, "~> 1.1"},
+      {:image, "~> 1.3"},
       {:image_vision, "~> 0.6", optional: true},
       {:color, "~> 1.3"},
       {:vix, "~> 0.45"},

@@ -880,10 +880,14 @@ defmodule Image.Plug do
 
   # The format the encoder will emit, for a cache key that differs
   # across negotiated outputs. The encoder makes the same choice with
-  # the same function, so the key always matches the body.
+  # the same function, so the key always matches the body: an AVIF or JPEG
+  # XL that this libvips cannot write is named as the WebP it is served as.
   defp chosen_format(%Pipeline{output: output}, accept, meta, image) do
     animated? = Pipeline.Frames.animated?(image)
-    Pipeline.Encoder.output_type(output, accept, Map.get(meta, :content_type), animated?)
+
+    output
+    |> Pipeline.Encoder.output_type(accept, Map.get(meta, :content_type), animated?)
+    |> Pipeline.Encoder.written_type()
   end
 
   defp normalise_encode({:ok, body, content_type}) do

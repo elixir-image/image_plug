@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file. See [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v0.6.0] — Unreleased
+
+### Added
+
+* JPEG XL output: `Format` takes `type: :jxl`, written where libvips has `libjxl` (`Capabilities.jxl_write?/0`) and served as WebP, tagged `jxl->webp`, where it does not. Requires `image ~> 1.3`.
+
+### Fixed
+
+* An AVIF or GIF output that libvips cannot write has the ETag of the WebP or PNG it is served as, so servers with different libvips builds never share an ETag for different bodies.
+
 ## [v0.5.0] — 2026-12-14
 
 ### Breaking changes

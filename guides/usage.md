@@ -450,6 +450,8 @@ Practical consequence: the same `image_components` markup can target either an `
 
 AVIF write support depends on libvips being built with `libheif` plus an AV1 encoder (`libaom` or `librav1e`). On builds without those, `format=avif` requests serve as WebP and the response carries `x-image-plug-format-fallback: avif->webp`. A warning logs once at startup. Check at runtime with `Image.Plug.Capabilities.avif_write?/0`.
 
+JPEG XL write support depends on libvips being built with `libjxl`, which the libvips that `vix` ships precompiled is not. On builds without it, a JPEG XL output serves as WebP and the response carries `x-image-plug-format-fallback: jxl->webp`. Check at runtime with `Image.Plug.Capabilities.jxl_write?/0`.
+
 If your client code requires AVIF specifically (e.g. you've decided AVIF is your single output format and don't want WebP fallback), validate at boot:
 
 ```elixir

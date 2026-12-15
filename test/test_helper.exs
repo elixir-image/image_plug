@@ -12,4 +12,15 @@
 #
 # A message that is asserted with `assert_receive` may take more than the
 # default 100 ms to arrive on a busy machine.
-ExUnit.start(capture_log: true, assert_receive_timeout: 5_000)
+#
+# Tests tagged `:jxl` need a libvips that writes JPEG XL, which the libvips
+# that vix ships precompiled does not; tests tagged `:no_jxl` check what is
+# served without it. Each runs only where it applies.
+jxl_excluded =
+  if Image.encodes?(:jxl) do
+    [:no_jxl]
+  else
+    [:jxl]
+  end
+
+ExUnit.start(capture_log: true, assert_receive_timeout: 5_000, exclude: jxl_excluded)
