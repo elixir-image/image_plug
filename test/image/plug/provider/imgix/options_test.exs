@@ -322,8 +322,15 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
   end
 
   describe "format" do
-    test "fm=jpg/png/webp/avif/gif" do
-      mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}, {"gif", :gif}]
+    test "fm=jpg/png/webp/avif/jxl/gif" do
+      mapping = [
+        {"jpg", :jpeg},
+        {"png", :png},
+        {"webp", :webp},
+        {"avif", :avif},
+        {"jxl", :jxl},
+        {"gif", :gif}
+      ]
 
       for {wire, atom} <- mapping do
         assert {:ok, %Pipeline{output: %Operations.Format{type: ^atom}}} =
@@ -354,8 +361,10 @@ defmodule Image.Plug.Provider.Imgix.OptionsTest do
                Options.parse("fm=pjpg")
     end
 
-    test "auto=format sets type to :auto" do
-      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} =
+    # The live CDN never chooses JPEG XL, though `fm=jxl` writes it
+    # (measured 2026-12-15).
+    test "auto=format sets type to :auto, choosing AVIF or WebP" do
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto, auto_types: [:avif, :webp]}}} =
                Options.parse("auto=format")
     end
 

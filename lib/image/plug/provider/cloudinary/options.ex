@@ -139,6 +139,7 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
     "png" => :png,
     "webp" => :webp,
     "avif" => :avif,
+    "jxl" => :jxl,
     "gif" => :gif,
     "auto" => :auto
   }
@@ -361,10 +362,14 @@ defmodule Image.Plug.Provider.Cloudinary.Options do
   # without `fl_progressive`, with `q_auto` or no `q_` (measured
   # 2026-12-13, where the account's default quality is automatic). A JPEG
   # samples its colour as a JPEG source does, and keeps it whole otherwise.
-  # No side may be over 65,500 pixels, in any format.
+  # No side may be over 65,500 pixels, in any format. `f_auto` prefers JPEG
+  # XL to AVIF and WebP when the `Accept` header names it, for photos and
+  # transparent images alike, and never chooses it for an animation
+  # (measured 2026-12-15).
   defp initial_output do
     %Operations.Format{
       type: :source,
+      auto_types: [:jxl, :avif, :webp],
       color_profile: :keep,
       progressive: {:above_pixels, 13_000},
       chroma_subsampling: :source,

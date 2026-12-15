@@ -316,18 +316,20 @@ defmodule Image.Plug.Provider.ImageKit.OptionsTest do
       end
     end
 
-    # Measured on the live CDN, 2026-12-13.
+    # Measured on the live CDN, 2026-12-13, and `f-jxl` on 2026-12-15.
     test "f- that ImageKit does not encode, f-gif among them, is ignored" do
       assert {:ok, default} = Options.parse("w-10")
 
-      for f <- ["gif", "PNG", "bogus"] do
+      for f <- ["gif", "jxl", "PNG", "bogus"] do
         assert {:ok, ignored} = Options.parse("w-10,f-" <> f)
         assert {f, ignored.output} == {f, default.output}
       end
     end
 
-    test "f-auto sets type :auto" do
-      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} = Options.parse("f-auto")
+    # The live CDN never chooses JPEG XL (measured 2026-12-15).
+    test "f-auto sets type :auto, choosing AVIF or WebP" do
+      assert {:ok, %Pipeline{output: %Operations.Format{type: :auto, auto_types: [:avif, :webp]}}} =
+               Options.parse("f-auto")
     end
 
     test "q-<int> in 1..100" do

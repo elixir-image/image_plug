@@ -8,11 +8,17 @@ defmodule Image.Plug.Pipeline.Operations.Format do
 
   * `:source` — the format of the source, whatever the client accepts.
 
-  * `:auto` — AVIF or WebP when the request's `Accept` header names one,
-    and otherwise the format of the source, or `:unaccepted` when it is set.
+  * `:auto` — the first of `:auto_types` that the request's `Accept` header
+    names and libvips can write, and otherwise the format of the source, or
+    `:unaccepted` when it is set.
 
   * `:png_or_jpeg` — PNG when the image has an alpha band and JPEG when it
     has none, whatever the source, as Cloudflare does.
+
+  `:auto_types` are the types `:auto` may choose, in order of preference.
+  The default, `[:avif, :webp]`, is what imgix, ImageKit and Cloudflare
+  choose from; Cloudinary prefers JPEG XL to both. An animation keeps its
+  frames, so of these only WebP is chosen for it.
 
   `:unaccepted` is the type encoded when the request's `Accept` header does
   not name the type asked for. `nil`, the default, encodes `:avif`, `:jxl`
@@ -105,6 +111,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
           progressive: nil | boolean() | {:above_pixels, pos_integer()},
           chroma_subsampling: chroma_subsampling(),
           matte: String.t(),
+          auto_types: [:avif | :jxl | :webp],
           unaccepted: nil | type(),
           compress_png: boolean(),
           palette_quality: nil | 1..100,
@@ -124,6 +131,7 @@ defmodule Image.Plug.Pipeline.Operations.Format do
             progressive: nil,
             chroma_subsampling: nil,
             matte: "white",
+            auto_types: [:avif, :webp],
             unaccepted: nil,
             compress_png: false,
             palette_quality: nil,

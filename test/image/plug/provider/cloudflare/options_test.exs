@@ -97,9 +97,12 @@ defmodule Image.Plug.Provider.Cloudflare.OptionsTest do
       end
     end
 
+    # The live CDN answers `format=jxl` with a 400 (measured 2026-12-15).
     test "unknown format errors :invalid_option" do
-      assert {:error, %Error{tag: :invalid_option, details: %{key: "format"}}} =
-               Options.parse("format=bmp")
+      for format <- ["bmp", "jxl"] do
+        assert {:error, %Error{tag: :invalid_option, details: %{key: "format"}}} =
+                 Options.parse("format=#{format}")
+      end
     end
   end
 

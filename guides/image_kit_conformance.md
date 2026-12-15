@@ -69,8 +69,8 @@ Every option ImageKit documents in [the transformation reference](https://imagek
 | Key | Status | Notes |
 |---|---|---|
 | `q-<n>` | ✅ | 1..100. Without it a `Save-Data: on` request header makes the quality 50, as on the live CDN, and the response varies on `Save-Data`. |
-| `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | Any other value, `f-gif` among them, is ignored, as on the live CDN. A JPEG is black behind transparency, except for the corners of a rotation, which are white, as on the live CDN. |
-| `f-auto` | ✅ | Same Accept-driven negotiation as the other providers. It is also what a URL with no `f-` gets, as with ImageKit's automatic format conversion, which is on unless the account turns it off. |
+| `f-jpg` / `f-jpeg` / `f-png` / `f-webp` / `f-avif` | ✅ | Any other value, `f-gif` and `f-jxl` among them, is ignored, as on the live CDN. A JPEG is black behind transparency, except for the corners of a rotation, which are white, as on the live CDN. |
+| `f-auto` | ✅ | AVIF, then WebP, when the `Accept` header names them, and never JPEG XL, as on the live CDN. It is also what a URL with no `f-` gets, as with ImageKit's automatic format conversion, which is on unless the account turns it off. |
 | `lo-true` / `lo-false` (lossless) | ✅ | Sets `Format.lossy`; threaded to libvips for WebP / AVIF (lossless wire format) and PNG. A PNG is a palette unless `lo-true` is given, with fewer colours at a lower quality, as on the live CDN: from about 25 colours at `q-10` to 256 at `q-80` on a photograph. A palette drops an alpha that is wholly opaque, as the live CDN's does. |
 | `pr-true` / `pr-false` (progressive) | ✅ | Sets `Format.progressive`; threaded to libvips on JPEG / PNG. Without it a JPEG is baseline at any size, as on ImageKit. |
 | `cp-true` / `cp-false` | ✅ | The response is in sRGB without a colour profile either way. See [Colour profiles](#colour-profiles). |

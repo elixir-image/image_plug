@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file. See [Keep a
 
 * JPEG XL output: `Format` takes `type: :jxl`, written where libvips has `libjxl` (`Capabilities.jxl_write?/0`) and served as WebP, tagged `jxl->webp`, where it does not. Requires `image ~> 1.3`.
 
+* Cloudinary `f_jxl` and imgix `fm=jxl` write JPEG XL, and Cloudinary `f_auto` prefers it to AVIF and WebP when the `Accept` header names it, as the live CDNs do. `Format` has `:auto_types`, the types `:auto` chooses from.
+
 ### Fixed
 
 * An AVIF or GIF output that libvips cannot write has the ETag of the WebP or PNG it is served as, so servers with different libvips builds never share an ETag for different bodies.

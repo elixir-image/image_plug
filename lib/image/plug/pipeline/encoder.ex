@@ -282,13 +282,13 @@ defmodule Image.Plug.Pipeline.Encoder do
   encodes to, from the request's `Accept` header and the source's
   content type.
 
-  AVIF is chosen when the `Accept` header names `image/avif` and libvips
-  can write it, WebP when it names `image/webp`, and otherwise the
-  source's own format, as `source_format/1` gives it. A type with a
-  quality of 0 (`image/avif;q=0`) is refused, so it is not chosen; any
-  other quality is ignored, as the CDNs ignore it. Wildcards such as
-  `*/*` and `image/*` choose neither: a browser that cannot decode AVIF
-  still sends them.
+  The first of `types` that the `Accept` header names and libvips can
+  write is chosen, and otherwise the source's own format, as
+  `source_format/1` gives it. A type with a quality of 0
+  (`image/avif;q=0`) is refused, so it is not chosen; any other quality
+  is ignored, as the CDNs ignore it. Wildcards such as `*/*` and
+  `image/*` choose none: a browser that cannot decode AVIF still sends
+  them.
 
   ### Arguments
 
@@ -298,9 +298,12 @@ defmodule Image.Plug.Pipeline.Encoder do
   * `source_content_type` is the source image's content type, or `nil`
     for JPEG.
 
+  * `types` is the list of types to choose from, in order of preference.
+    The default is `[:avif, :webp]`; Cloudinary's is `[:jxl, :avif, :webp]`.
+
   ### Returns
 
-  * `:avif`, `:webp`, `:png`, `:gif` or `:jpeg`.
+  * `:avif`, `:jxl`, `:webp`, `:png`, `:gif` or `:jpeg`.
 
   ### Examples
 
@@ -311,48 +314,51 @@ defmodule Image.Plug.Pipeline.Encoder do
       :png
 
   """
-  @spec auto_format(String.t() | nil, String.t() | nil) :: :avif | :webp | :png | :gif | :jpeg
-  def auto_format(accept, source_content_type) do
+  @spec auto_format(String.t() | nil, String.t() | nil, [:avif | :jxl | :webp]) ::
+          :avif | :jxl | :webp | :png | :gif | :jpeg
+  def auto_format(accept, source_content_type, types \\ [:avif, :webp]) do
+    case first_acceptable(types, accept) do
+      nil -> source_format(source_content_type)
+      type -> type
+    end
+  end
+
+  # What `:auto` encodes to: `auto_format/3`, with `:unaccepted` in place of
+  # the source's format when the header names none of the types. An
+  # animation is only ever a type that keeps its frames, as libvips writes
+  # AVIF and JPEG XL as still images.
+  defp negotiated_type(%Operations.Format{} = format, accept, source_content_type, animated?) do
+    types = auto_types(format.auto_types, animated?)
+
+    case first_acceptable(types, accept) do
+      nil -> unaccepted_or_source(format.unaccepted, source_content_type)
+      type -> type
+    end
+  end
+
+  defp auto_types(types, true = _animated?) do
+    Enum.filter(types, &Frames.animates?/1)
+  end
+
+  defp auto_types(types, false = _animated?) do
+    types
+  end
+
+  defp unaccepted_or_source(nil, source_content_type) do
+    source_format(source_content_type)
+  end
+
+  defp unaccepted_or_source(unaccepted, _source_content_type) do
+    unaccepted
+  end
+
+  # The first type that the header names and that libvips can write.
+  defp first_acceptable(types, accept) do
     accepted = accepted_types(accept || "")
 
-    cond do
-      Capabilities.avif_write?() and "image/avif" in accepted -> :avif
-      "image/webp" in accepted -> :webp
-      true -> source_format(source_content_type)
-    end
-  end
-
-  # What `:auto` encodes to: `auto_format/2`, with `:unaccepted` in place of
-  # the source's format when the header names neither AVIF nor WebP. An
-  # animation is never AVIF, which libvips writes as still images.
-  defp negotiated_type(format, accept, source_content_type, true = _animated?) do
-    accept
-    |> without_avif()
-    |> then(&negotiated_type(format, &1, source_content_type, false))
-  end
-
-  defp negotiated_type(%Operations.Format{unaccepted: nil}, accept, source_content_type, false) do
-    auto_format(accept, source_content_type)
-  end
-
-  defp negotiated_type(%Operations.Format{unaccepted: unaccepted}, accept, _source, false) do
-    cond do
-      Capabilities.avif_write?() and accepts?(accept, :avif) -> :avif
-      accepts?(accept, :webp) -> :webp
-      true -> unaccepted
-    end
-  end
-
-  # The header as a client that cannot decode AVIF would send it.
-  defp without_avif(nil) do
-    nil
-  end
-
-  defp without_avif(accept) do
-    accept
-    |> String.split(",")
-    |> Enum.reject(&(media_type(&1) == "image/avif"))
-    |> Enum.join(",")
+    Enum.find(types, fn type ->
+      written_type(type) == type and "image/#{type}" in accepted
+    end)
   end
 
   # The types `:auto` may encode to, in order, when the image is too large for
@@ -391,14 +397,6 @@ defmodule Image.Plug.Pipeline.Encoder do
 
   # The media types an `Accept` header names, less those it refuses with a
   # quality of 0.
-  defp media_type(entry) do
-    entry
-    |> String.split(";")
-    |> hd()
-    |> String.trim()
-    |> String.downcase()
-  end
-
   defp accepted_types(accept) do
     for entry <- String.split(accept, ","),
         [type | parameters] =

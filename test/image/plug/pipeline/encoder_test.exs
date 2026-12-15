@@ -485,6 +485,54 @@ defmodule Image.Plug.Pipeline.EncoderTest do
       assert Encoder.written_type(:jxl) == :jxl
     end
 
+    @tag :jxl
+    test "is the first of :auto_types the Accept header names", %{image: image} do
+      format = %Operations.Format{type: :auto, auto_types: [:jxl, :avif, :webp]}
+      safari = "image/webp,image/avif,image/jxl,image/png,image/*;q=0.8,*/*;q=0.5"
+      avif = Encoder.written_type(:avif)
+
+      for {accept, expected} <- [
+            {safari, :jxl},
+            {"image/jxl;q=0,image/avif,image/webp,*/*", avif},
+            {"image/webp,*/*", :webp},
+            {"*/*", :jpeg}
+          ] do
+        assert Encoder.output_type(format, accept, "image/jpeg") == expected
+      end
+
+      assert {:ok, _body, "image/jxl"} =
+               Encoder.encode(image, format, accept: safari, source_content_type: "image/jpeg")
+
+      assert Encoder.auto_format(safari, "image/jpeg", [:jxl, :webp]) == :jxl
+    end
+
+    @tag :jxl
+    test "is never chosen for an animation" do
+      format = %Operations.Format{type: :auto, auto_types: [:jxl, :avif, :webp]}
+
+      assert Encoder.output_type(format, "image/jxl,image/webp,*/*", "image/gif", true) == :webp
+      assert Encoder.output_type(format, "image/jxl,*/*", "image/webp", true) == :webp
+    end
+
+    test "is not chosen by default, nor by imgix, ImageKit or Cloudflare" do
+      format = %Operations.Format{type: :auto}
+
+      assert Encoder.output_type(format, "image/jxl,*/*", "image/png") == :png
+      assert Encoder.auto_format("image/jxl,image/webp,*/*", "image/png") == :webp
+    end
+
+    @tag :no_jxl
+    test "is passed over by :auto, with no fallback header, when libvips cannot write it",
+         %{image: image} do
+      format = %Operations.Format{type: :auto, auto_types: [:jxl, :webp]}
+
+      assert {:ok, _body, "image/webp"} =
+               Encoder.encode(image, format,
+                 accept: "image/jxl,image/webp,*/*",
+                 source_content_type: "image/jpeg"
+               )
+    end
+
     @tag :no_jxl
     test "is served as WebP, with the fallback header, when libvips cannot write it",
          %{image: image} do

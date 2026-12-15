@@ -521,8 +521,15 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
   end
 
   describe "format" do
-    test "f_jpg/png/webp/avif/gif" do
-      mapping = [{"jpg", :jpeg}, {"png", :png}, {"webp", :webp}, {"avif", :avif}, {"gif", :gif}]
+    test "f_jpg/png/webp/avif/jxl/gif" do
+      mapping = [
+        {"jpg", :jpeg},
+        {"png", :png},
+        {"webp", :webp},
+        {"avif", :avif},
+        {"jxl", :jxl},
+        {"gif", :gif}
+      ]
 
       for {wire, atom} <- mapping do
         assert {:ok, %Pipeline{output: %Operations.Format{type: ^atom}}} =
@@ -539,6 +546,12 @@ defmodule Image.Plug.Provider.Cloudinary.OptionsTest do
 
     test "f_auto sets type :auto" do
       assert {:ok, %Pipeline{output: %Operations.Format{type: :auto}}} = Options.parse("f_auto")
+    end
+
+    # Measured on the live CDN, 2026-12-15.
+    test "f_auto prefers JPEG XL to AVIF and WebP" do
+      assert {:ok, %Pipeline{output: %Operations.Format{auto_types: [:jxl, :avif, :webp]}}} =
+               Options.parse("f_auto")
     end
 
     test "q_<int> in 1..100" do

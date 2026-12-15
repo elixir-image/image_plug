@@ -149,6 +149,7 @@ defmodule Image.Plug.Provider.Imgix.Options do
     "png32" => :png,
     "webp" => :webp,
     "avif" => :avif,
+    "jxl" => :jxl,
     "gif" => :gif
   }
 

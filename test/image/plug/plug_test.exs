@@ -975,6 +975,48 @@ defmodule Image.PlugTest do
       end
     end
 
+    # Measured on the live CDNs, 2026-12-15: Cloudinary's `f_auto` alone
+    # chooses JPEG XL, ahead of AVIF and WebP, and `f_jxl` and `fm=jxl` write
+    # it whatever the request accepts.
+    @tag :jxl
+    test "is JPEG XL for Cloudinary's f_auto, and where the URL names it", %{tmp_dir: tmp_dir} do
+      cloudinary = Image.Plug.Provider.Cloudinary
+
+      for {provider, path} <- @negotiates,
+          file <- ["a.jpg", "a.png"] do
+        path = String.replace(path, ":file", file)
+
+        expected =
+          if provider == cloudinary do
+            "image/jxl"
+          else
+            "image/webp"
+          end
+
+        assert {path, content_type(provider, path, "image/jxl,image/webp,*/*", tmp_dir)} ==
+                 {path, expected}
+      end
+
+      for {provider, path} <- [
+            {cloudinary, "/demo/image/upload/f_jxl/a.png"},
+            {Image.Plug.Provider.Imgix, "/a.png?fm=jxl"}
+          ] do
+        assert {path, content_type(provider, path, "*/*", tmp_dir)} == {path, "image/jxl"}
+      end
+    end
+
+    @tag :no_jxl
+    test "is never JPEG XL where libvips cannot write it", %{tmp_dir: tmp_dir} do
+      for {provider, path} <- [
+            {Image.Plug.Provider.Cloudinary, "/demo/image/upload/f_auto/a.png"},
+            {Image.Plug.Provider.Cloudinary, "/demo/image/upload/f_jxl/a.png"},
+            {Image.Plug.Provider.Imgix, "/a.png?fm=jxl"}
+          ] do
+        assert {path, content_type(provider, path, "image/jxl,image/webp,*/*", tmp_dir)} ==
+                 {path, "image/webp"}
+      end
+    end
+
     # Measured on developers.cloudflare.com, 2026-12-13.
     test "of a Cloudflare URL is PNG with an alpha band and JPEG without", %{tmp_dir: tmp_dir} do
       cloudflare = Image.Plug.Provider.Cloudflare

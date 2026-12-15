@@ -516,7 +516,7 @@ The plug emits two events per request, `start` and then `stop` or `exception`, i
 
 ### Format choice
 
-* `format=auto` is the right default for content images. The `Accept`-header negotiation picks AVIF or WebP when the browser names them, and otherwise the source's own format, and `Vary: Accept` lets caches differentiate.
+* `format=auto` is the right default for content images. The `Accept`-header negotiation picks AVIF or WebP when the browser names them (and, for Cloudinary's `f_auto`, JPEG XL before either), and otherwise the source's own format, and `Vary: Accept` lets caches differentiate.
 
 * Specify `format=jpeg` explicitly for hero/LCP images where you want a single canonical URL across all browsers (avoids `Vary` cache fragmentation).
 

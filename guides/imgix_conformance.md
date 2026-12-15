@@ -66,9 +66,9 @@ Every option imgix documents in [the rendering reference](https://docs.imgix.com
 | Key | Status | Notes |
 |---|---|---|
 | `q` | ✅ | 1..100. |
-| `fm=jpg` / `jpeg` / `pjpg` / `png` / `webp` / `avif` / `gif` | ✅ | Read in any case, and a value imgix does not know is ignored, as on the live CDN. `pjpg` is a progressive JPEG. Any other JPEG is progressive when it has more than 16,384 pixels (128 × 128) and baseline otherwise, as on imgix. |
+| `fm=jpg` / `jpeg` / `pjpg` / `png` / `webp` / `avif` / `jxl` / `gif` | ✅ | Read in any case, and a value imgix does not know is ignored, as on the live CDN. `jxl` is JPEG XL where libvips has `libjxl`, and WebP where it has not. `pjpg` is a progressive JPEG. Any other JPEG is progressive when it has more than 16,384 pixels (128 × 128) and baseline otherwise, as on imgix. |
 | `fm=jp2` / `jxr` / `json` / `blurhash` / `mp4` / `webm` | ❌ | Not encoded. Returns `:unsupported_option`. |
-| `auto=format` | ✅ | AVIF, then WebP, when the `Accept` header names them, and otherwise the source's format. Without it or `fm`, the image keeps the source's format, whatever the `Accept` header names. |
+| `auto=format` | ✅ | AVIF, then WebP, when the `Accept` header names them, and otherwise the source's format. Never JPEG XL, as on the live CDN. Without it or `fm`, the image keeps the source's format, whatever the `Accept` header names. |
 | `auto=compress` | ✅ | Quality 45 unless `q` is given, and a PNG is a JPEG when the image is opaque and a palette PNG otherwise, as on the live CDN. Its smaller sRGB profile is not written, and our JPEG tables differ from the CDN's at every quality. |
 | `auto=enhance` | ⚠️ | Maps to `Image.enhance/2`, a sensible-defaults stack of luminance equalisation + saturation boost + mild sharpen. Imgix's hosted version is ML-driven; output is visually similar but not byte-identical. |
 | `auto=redeye` | ❌ | Returns `:unsupported_option`. |
